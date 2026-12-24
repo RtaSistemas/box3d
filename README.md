@@ -629,7 +629,7 @@ transparent canvas  (template_size)
 | `mvs` | Neo Geo MVS cartridge | 703 × 1 000 px | stretch | left |
 | `arcade` | Arcade cabinet | 665 × 907 px | stretch | left |
 | `dvd` | DVD case | 633 × 907 px | stretch | left |
-| `dvd-hd` | DVD case, high resolution | 1 172 × 2 000 px | stretch | left |
+| `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px | stretch | left |
 | `bluray` | Blu-ray-style case, blue | 1 283 × 2 000 px | stretch | left |
 | `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
 | `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px | stretch | left |
