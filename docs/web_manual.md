@@ -189,6 +189,13 @@ image becomes larger to make room for them.
 
 ---
 
+## Checking the Covers
+
+Click **🔍 Check covers** before a long render. The log lists covers that are small for the profile,
+blurry, blank, unreadable, look alike or would write the same output file. Nothing is changed.
+
+---
+
 ## Running a Render
 
 1. Select a profile.
@@ -305,6 +312,7 @@ The Control Center is backed by a REST API you can call directly:
 |---|---|---|---|
 | `/api/profiles` | `GET` | — | List all profiles with name and dimensions |
 | `/api/validate-path` | `POST` | `{"path": "..."}` | Check if a path is an existing directory |
+| `/api/check` | `POST` | `{"profile": "...", "covers_dir": "..."}` | Report covers that would render badly (returns when done) |
 | `/api/render` | `POST` | `RenderRequest` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | — | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | `{"path": "..."}` | Open a directory in the OS file manager |

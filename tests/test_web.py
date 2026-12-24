@@ -112,6 +112,26 @@ class TestValidatePath:
 
 
 # ===========================================================================
+# POST /api/check
+# ===========================================================================
+
+class TestCheck:
+    def test_reports_lines(self, tmp_path):
+        (tmp_path / "bad.png").write_bytes(b"not an image")
+        resp = client.post("/api/check", json={"profile": "mvs", "covers_dir": str(tmp_path)})
+        assert resp.status_code == 200
+        assert resp.json()["clean"] is False
+        assert "bad.png: unreadable" in resp.json()["lines"][0]
+
+    def test_unknown_profile_and_missing_directory(self, tmp_path):
+        def post(profile, directory):
+            return client.post("/api/check", json={
+                "profile": profile, "covers_dir": str(directory)}).status_code
+        assert post("nope", tmp_path) == 404
+        assert post("mvs", tmp_path / "missing") == 422
+
+
+# ===========================================================================
 # POST /api/render — input validation only (no actual rendering in unit tests)
 # ===========================================================================
 

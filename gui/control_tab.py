@@ -30,7 +30,7 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import WARP_KERNELS, RenderOptions  # noqa: E402
-from core.pipeline import RenderPipeline             # noqa: E402
+from core.pipeline import RenderPipeline, check_covers  # noqa: E402
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
@@ -104,6 +104,17 @@ class ControlTab:
             command=self._start_render,
         )
         self._btn_render.grid(row=r, column=0, sticky="ew", padx=12, pady=(12, 8))
+        r += 1
+
+        self._btn_check = ctk.CTkButton(
+            self._cfg, text="🔍  Check covers",
+            height=30, corner_radius=6,
+            fg_color="transparent", border_color=_BORDER, border_width=1,
+            text_color=_TEXT, hover_color=_PANEL2,
+            font=F(12),
+            command=self._start_check,
+        )
+        self._btn_check.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
         r += 1
 
         # ── Profile ──────────────────────────────────────────────────────────
@@ -731,21 +742,9 @@ class ControlTab:
         marquees_raw = self._marquees_var.get().strip()
         marquees_dir = Path(marquees_raw) if marquees_raw else None
 
-        self._rendering       = True
         self._current_format  = self._format_var.get()
         self._last_output_dir = output_dir
-        self._cancel_event.clear()
-
-        self._btn_render.configure(
-            state="normal", text="⏹  CANCEL",
-            border_color=_ERROR, text_color=_ERROR,
-            command=self._cancel_render,
-        )
-        self._on_status("● RENDERING", _WARN)
-        self._progress_bar.set(0)
-        self._prog_meta_lbl.configure(text="0 / —  ·  0%")
-        self._elapsed_lbl.configure(text="")
-        self._clear_log()
+        self._set_busy("● RENDERING")
 
         profile = self._profiles_map[profile_name]
         self._log(f"▶  Profile: {profile_name}  |  Covers: {covers_dir}")
@@ -822,6 +821,64 @@ class ControlTab:
             "first_stem":      first_stem,
         })
 
+    def _set_busy(self, status: str) -> None:
+        """Reset the progress panel and turn the render button into CANCEL."""
+        self._rendering = True
+        self._cancel_event.clear()
+        self._btn_check.configure(state="disabled")
+        self._btn_render.configure(
+            state="normal", text="⏹  CANCEL",
+            border_color=_ERROR, text_color=_ERROR,
+            command=self._cancel_render,
+        )
+        self._on_status(status, _WARN)
+        self._progress_bar.set(0)
+        self._prog_meta_lbl.configure(text="0 / —  ·  0%")
+        self._elapsed_lbl.configure(text="")
+        self._clear_log()
+
+    def _set_idle(self) -> None:
+        self._rendering = False
+        self._btn_check.configure(state="normal")
+        self._btn_render.configure(
+            state="normal", text="▶  START RENDER",
+            border_color=_ACCENT, text_color=_ACCENT,
+            command=self._start_render,
+        )
+
+    def _start_check(self) -> None:
+        """Report covers that would render badly, without rendering anything."""
+        if self._rendering:
+            return
+        profile = self._profiles_map.get(self._profile_var.get())
+        if profile is None:
+            messagebox.showerror("Error", f"Profile '{self._profile_var.get()}' not found.")
+            return
+        covers_str = self._covers_var.get().strip()
+        if not covers_str or not Path(covers_str).is_dir():
+            messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_str}")
+            return
+
+        self._set_busy("● CHECKING")
+        self._log(f"🔍 Checking covers: {covers_str}")
+        self._log("─" * 52)
+        threading.Thread(
+            target=self._run_check, args=(profile, Path(covers_str)), daemon=True,
+        ).start()
+        self._parent.after(100, self._poll_queue)
+
+    def _run_check(self, profile, covers_dir: Path) -> None:
+        try:
+            report = check_covers(
+                covers_dir, profile, stop_event=self._cancel_event,
+                on_progress=lambda done, total: self._queue.put(
+                    {"type": "check_progress", "done": done, "total": total}),
+            )
+        except Exception as exc:
+            self._queue.put({"type": "fatal", "message": str(exc)})
+            return
+        self._queue.put({"type": "checked", "clean": report.clean, "lines": report.lines()})
+
     def _cancel_render(self) -> None:
         self._cancel_event.set()
         self._btn_render.configure(state="disabled", text="⏹  CANCELLING…")
@@ -836,28 +893,35 @@ class ControlTab:
         if self._rendering:
             self._parent.after(100, self._poll_queue)
 
+    def _set_progress(self, done: int, total: int) -> None:
+        self._prog_meta_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
+        self._progress_bar.set(done / total)
+
     def _handle_event(self, event: dict) -> None:
         etype = event["type"]
 
-        if etype == "progress":
-            done  = event["done"]
-            total = event["total"]
-            pct   = int(done / total * 100) if total else 0
+        if etype == "check_progress":
+            self._set_progress(event["done"], event["total"])
+
+        elif etype == "checked":
+            self._set_idle()
+            self._on_status(
+                "● CHECKED" if event["clean"] else "● CHECKED (SEE LOG)",
+                _OK if event["clean"] else _WARN,
+            )
+            for line in event["lines"]:
+                self._log(line)
+
+        elif etype == "progress":
             icon  = {"ok": "✔", "skip": "⊘", "dry": "◌"}.get(event["status"], "✘")
             t     = f"  ({event['elapsed']}s)" if event["elapsed"] > 0 else ""
             self._log(f"{icon}  {event['stem']}{t}")
-            self._prog_meta_lbl.configure(text=f"{done} / {total}  ·  {pct}%")
-            self._progress_bar.set(done / total if total else 0)
+            self._set_progress(event["done"], event["total"])
             if event["status"] == "ok":
                 self._update_live_preview(event["stem"])
 
         elif etype == "done":
-            self._rendering = False
-            self._btn_render.configure(
-                state="normal", text="▶  START RENDER",
-                border_color=_ACCENT, text_color=_ACCENT,
-                command=self._start_render,
-            )
+            self._set_idle()
             ok = event["failed"] == 0 and not event["breaker_tripped"]
             self._on_status(
                 "● DONE" if ok else "● DONE (ERRORS)",
@@ -874,23 +938,13 @@ class ControlTab:
             self._show_summary(event)
 
         elif etype == "cancelled":
-            self._rendering = False
-            self._btn_render.configure(
-                state="normal", text="▶  START RENDER",
-                border_color=_ACCENT, text_color=_ACCENT,
-                command=self._start_render,
-            )
+            self._set_idle()
             self._on_status("● CANCELLED", _WARN)
             self._log("─" * 52)
             self._log(f"⏹  Render cancelado após {event['done']}/{event['total']} covers.")
 
         elif etype == "fatal":
-            self._rendering = False
-            self._btn_render.configure(
-                state="normal", text="▶  START RENDER",
-                border_color=_ACCENT, text_color=_ACCENT,
-                command=self._start_render,
-            )
+            self._set_idle()
             self._on_status("● ERROR", _ERROR)
             self._log(f"✘  Fatal error: {event['message']}")
 

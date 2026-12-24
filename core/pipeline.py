@@ -26,6 +26,7 @@ from wand.image import Image
 from wand.resource import limits
 
 from core.models import CoverResult, Profile, RenderOptions, RenderSummary
+from core.triage import CoverStats, TriageReport, build_report
 
 log = logging.getLogger("box3d.pipeline")
 
@@ -125,6 +126,64 @@ def _find_asset(directory: Path, stem: str) -> Path | None:
         if f.is_file() and f.stem.lower() == stem_l and f.suffix.lower() in exts:
             return f
     return None
+
+
+def _find_covers(directory: Path) -> list[Path]:
+    """All files under *directory* with an image extension, sorted."""
+    return sorted(
+        f for f in directory.rglob("*")
+        if f.is_file() and f.suffix.lower() in VALID_EXT
+    )
+
+
+def _share_cpu(workers: int) -> None:
+    """Split the CPU between our workers and ImageMagick's own OpenMP threads."""
+    limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+
+
+# ---------------------------------------------------------------------------
+# Pre-batch check
+# ---------------------------------------------------------------------------
+
+def check_covers(
+    covers_dir:  Path,
+    profile:     Profile,
+    workers:     int = 4,
+    on_progress: Callable[[int, int], None] | None = None,
+    stop_event:  Event | None = None,
+) -> TriageReport:
+    """
+    Read every cover and report the ones that would render badly (see ``core.triage``).
+
+    When *stop_event* is set, the report covers only what was read so far.
+    """
+    from engine.measure import measure
+
+    def _measure(path: Path) -> CoverStats:
+        with _safe_open(path) as img:
+            return CoverStats(img.width, img.height, *measure(img))
+
+    covers = _find_covers(covers_dir)
+    _share_cpu(workers)
+    stats:      dict[Path, CoverStats] = {}
+    unreadable: dict[Path, str]        = {}
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(_measure, path): path.relative_to(covers_dir) for path in covers}
+        for done, future in enumerate(as_completed(futures), start=1):
+            rel = futures[future]
+            try:
+                stats[rel] = future.result()
+            except Exception as exc:
+                log.debug("Cannot read %s", rel, exc_info=True)
+                unreadable[rel] = str(exc).strip()
+            if on_progress is not None:
+                on_progress(done, len(covers))
+            if stop_event is not None and stop_event.is_set():
+                pool.shutdown(wait=False, cancel_futures=True)
+                break
+
+    return build_report(stats, unreadable, profile.geometry)
 
 
 class RenderPipeline:
@@ -259,8 +318,7 @@ class RenderPipeline:
             )
 
         total = len(covers)
-        # Split the CPU between our workers and ImageMagick's own OpenMP threads.
-        limits["thread"] = max(1, (os.cpu_count() or 1) // self.options.workers)
+        _share_cpu(self.options.workers)
 
         log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
 
@@ -438,10 +496,7 @@ class RenderPipeline:
         return ok
 
     def _collect(self) -> list[Path]:
-        files = sorted(
-            f for f in self.covers_dir.rglob("*")
-            if f.is_file() and f.suffix.lower() in VALID_EXT
-        )
+        files = _find_covers(self.covers_dir)
         log.info("Covers found: %d", len(files))
         return files
 

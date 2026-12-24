@@ -28,6 +28,7 @@ graph TD
         BOOT["cli/bootstrap.py<br/>path resolution"]
         REG["core/registry.py<br/>ProfileRegistry"]
         PIPE["core/pipeline.py<br/>RenderPipeline"]
+        TRI["core/triage.py<br/>build_report()"]
         MOD["core/models.py<br/>Profile · RenderOptions<br/>RenderSummary · CoverResult"]
     end
 
@@ -35,6 +36,7 @@ graph TD
         COMP["engine/compositor.py<br/>compose_cover()"]
         SPIN["engine/spine_builder.py<br/>build_spine()"]
         PERSP["engine/perspective.py<br/>warp()"]
+        MEAS["engine/measure.py<br/>measure()"]
         GROUND["engine/ground.py<br/>add_ground()"]
         BLEND["engine/blending.py<br/>screen_over · color matrix · alpha"]
     end
@@ -61,6 +63,8 @@ graph TD
     PIPE --> COMP
     PIPE --> MOD
     REG --> MOD
+    PIPE --> TRI
+    PIPE --> MEAS
     COMP --> SPIN
     COMP --> PERSP
     COMP --> BLEND

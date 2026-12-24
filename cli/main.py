@@ -57,6 +57,7 @@ Examples:
   box3d render -p mvs
   box3d render -p arcade -w 8 --rgb 1.1,1.0,0.9
   box3d --profiles-dir ~/my-profiles render -p ps2
+  box3d check -p mvs
   box3d profiles list
   box3d designer
 """
@@ -125,6 +126,16 @@ Examples:
                           help="Number of parallel workers, or 'auto' to use os.cpu_count()")
     render_p.add_argument("--dry-run", action="store_true",
                           help="Simulate pipeline without rendering")
+
+    # --- Check ---
+    check_p = subparsers.add_parser(
+        "check", help="Report small, blurry, blank, unreadable or duplicate covers")
+    check_p.add_argument("--profile", "-p", required=True,
+                         help="Profile the covers are meant for (sets the size they need)")
+    check_p.add_argument("--input", "-i", type=str,
+                         help="Input directory containing covers (default: <data>/inputs/covers)")
+    check_p.add_argument("--workers", "-w", type=_workers_type, default=4,
+                         help="Number of parallel workers, or 'auto' to use os.cpu_count()")
 
     # --- Profiles ---
     prof_p = subparsers.add_parser("profiles", help="Manage profiles")
@@ -294,6 +305,30 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     return 0 if report.failed == 0 else 1
 
 
+def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
+    """Print the pre-batch report.  Exit code 1 when there is something to look at."""
+    try:
+        profile = registry.get(args.profile)
+    except KeyError as exc:
+        log.error("%s", exc)
+        return 1
+
+    covers_dir = Path(args.input) if args.input else _DATA / "inputs" / "covers"
+    if not covers_dir.is_dir():
+        log.error("Input directory not found: %s", covers_dir)
+        return 1
+
+    from core.pipeline import check_covers
+    report = check_covers(
+        covers_dir, profile, workers=max(1, args.workers),
+        on_progress=lambda done, total: print(
+            f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
+            file=sys.stderr, flush=True),
+    )
+    print("\n".join(report.lines()))
+    return 0 if report.clean else 1
+
+
 def cmd_profiles_list(registry: ProfileRegistry) -> int:
     print("\nLoaded Profiles:")
     for name in registry.names():
@@ -403,10 +438,10 @@ def main() -> None:
         return
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "serve"))
+    _check_imagemagick(required=args.command in ("render", "check", "serve"))
 
     registry = None
-    if args.command in ("render", "profiles"):
+    if args.command in ("render", "check", "profiles"):
         try:
             registry = ProfileRegistry(args.profiles_dir).load()
         except ProfileError as exc:
@@ -415,6 +450,9 @@ def main() -> None:
 
     if args.command == "render":
         sys.exit(cmd_render(args, registry))
+
+    elif args.command == "check":
+        sys.exit(cmd_check(args, registry))
 
     elif args.command == "profiles":
         if args.profiles_cmd == "list":

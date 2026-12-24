@@ -1580,6 +1580,105 @@ class TestGround:
 
 
 # ---------------------------------------------------------------------------
+# Pre-batch cover check
+# ---------------------------------------------------------------------------
+
+class TestCoverCheck:
+    """Tests for engine.measure, core.triage and ``box3d check``."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def covers(cls, tmp_path_factory):
+        """One cover of every kind the check must tell apart."""
+        from core.pipeline import _encode
+        d = tmp_path_factory.mktemp("check")
+        cover = load(ASSETS / "cover.webp")
+        (d / "good.webp").write_bytes((ASSETS / "cover.webp").read_bytes())
+        (d / "sub").mkdir()
+        with cover.clone() as img:
+            img.transform(resize="700x")
+            (d / "sub" / "copy.png").write_bytes(_encode(img, "png"))
+        with load(ASSETS / "marquee.webp") as img:
+            img.resize(200, 280)
+            (d / "tiny.png").write_bytes(_encode(img, "png"))
+        with load(PROFILES / "mvs" / "template.png") as img:
+            # Enlarged from very few pixels: large enough, but out of focus.
+            img.resize(24, 36)
+            img.resize(800, 1200)
+            (d / "soft.png").write_bytes(_encode(img, "png"))
+        (d / "flat.png").write_bytes(_encode(solid((800, 1200), (200, 30, 30, 255)), "png"))
+        (d / "broken.jpg").write_bytes(b"not an image")
+        (d / "broken.png").write_bytes((d / "flat.png").read_bytes())
+        return d
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def report(cls, covers):
+        from core.pipeline import check_covers
+        return check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"), workers=2)
+
+    def test_each_problem_is_found(self, report):
+        assert report.total == 7 and not report.clean
+        assert set(report.problems) == {
+            "tiny.png", "soft.png", "flat.png", "broken.jpg", "broken.png"}
+        assert report.problems["tiny.png"][0].startswith("small (200x280")
+        assert report.problems["soft.png"] == ["blurry"]
+        assert report.problems["flat.png"] == ["blank"]
+        assert report.problems["broken.jpg"][0].startswith("unreadable (")
+
+    def test_resized_copy_is_a_look_alike_and_blanks_are_not(self, report):
+        assert report.similar == [["good.webp", "sub/copy.png"]]
+
+    def test_two_covers_with_one_output_name(self, report):
+        assert report.conflicts == [["broken.jpg", "broken.png"]]
+
+    def test_lines_mention_every_finding(self, report):
+        text = "\n".join(report.lines())
+        for name in ("tiny.png", "soft.png", "sub/copy.png", "broken.jpg"):
+            assert name in text
+        assert "7 cover(s) checked" in report.lines()[-1]
+
+    def test_calm_but_sharp_artwork_is_not_blurry(self):
+        """The dvd template is mostly flat areas; relative sharpness must accept it."""
+        from core.triage import _MIN_SHARPNESS
+        from engine.measure import measure
+        assert measure(load(PROFILES / "dvd" / "template.png"))[1] > _MIN_SHARPNESS
+
+    def test_small_depends_on_the_profile(self):
+        from dataclasses import replace
+        from core.triage import CoverStats, build_report
+        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        stats = {Path("a.png"): CoverStats(600, 900, 0.2, 0.4, 1)}
+        assert build_report(stats, {}, geom).clean
+        q = geom.cover_quad
+        big = replace(q, **{k: tuple(3 * v for v in getattr(q, k)) for k in ("tl", "tr", "br", "bl")})
+        assert not build_report(stats, {}, replace(geom, cover_quad=big)).clean
+
+    def test_stop_event_ends_the_check_early(self, covers):
+        from threading import Event
+        from core.pipeline import check_covers
+        stop = Event(); stop.set()
+        report = check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+                              workers=1, stop_event=stop)
+        assert report.total == 1
+
+    def test_cli_exit_codes(self, covers, tmp_path, capsys):
+        import shutil
+        from cli.main import build_parser, cmd_check
+        registry = ProfileRegistry(PROFILES).load()
+
+        def run(directory):
+            return cmd_check(build_parser().parse_args(
+                ["check", "-p", "mvs", "-i", str(directory)]), registry)
+
+        assert run(covers) == 1
+        assert "blurry" in capsys.readouterr().out
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "cover.webp")
+        assert run(tmp_path) == 0
+        assert run(tmp_path / "missing") == 1
+
+
+# ---------------------------------------------------------------------------
 # --no-spine and granular logo flags
 # ---------------------------------------------------------------------------
 

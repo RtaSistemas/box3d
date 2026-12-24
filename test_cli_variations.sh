@@ -57,6 +57,8 @@ VARS=(
   "--profile mvs --shadow --reflection"
 )
 
+$BOX3D_CMD check --profile mvs --input "$COVERS_DIR" > /dev/null
+
 for v in "${VARS[@]}"; do
   echo "  Executando: render $v --dry-run"
   $BOX3D_CMD render $v --input "$COVERS_DIR" --dry-run > /dev/null

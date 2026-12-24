@@ -26,6 +26,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Cover check** (`box3d check -p <profile>`, `POST /api/check`, "Check covers" button in the GUI
+  and web UI) — reports covers that are small for the profile, blurry, blank, unreadable, look
+  alike or would write the same output file. It only reports; nothing is changed or skipped.
 - **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI, web
   API, web UI and GUI. Both are off by default and follow the slanted base of any profile. The
   canvas grows to make room for them.

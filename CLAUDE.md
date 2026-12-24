@@ -32,13 +32,15 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 |---|---|
 | `core/models.py` | Domain dataclasses (`Profile`, `ProfileGeometry`, `SpineLayout` frozen; `RenderOptions` mutable with `__post_init__` validation) |
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
+| `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
+| `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
-| `cli/main.py` | argparse setup, CLI command handlers (`render`, `profiles`, `designer`, `serve`), logging config |
+| `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`, `designer`, `serve`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
@@ -189,6 +191,7 @@ box3d serve --host 0.0.0.0 --port 9000
 | GET | `/api/profiles` | List discovered profiles with dimensions |
 | POST | `/api/validate-path` | Check directory existence |
 | POST | `/api/render` | Start async batch render |
+| POST | `/api/check` | Pre-batch cover check |
 | GET | `/api/progress` | Server-Sent Events stream (real-time progress) |
 | POST | `/api/open-folder` | Open native file manager |
 | GET | `/api/preview/{filename}` | Serve rendered images |
@@ -310,6 +313,8 @@ box3d render --profile <name>
   --verbose               DEBUG-level logging
   --log-file <path>       Write log to file
 
+box3d check --profile <name>  Report small, blurry, blank, unreadable or duplicate covers
+                              (--input, --workers; exit code 1 when something is found)
 box3d profiles list       List all discovered profiles
 box3d profiles validate   Check template.png exists for each profile
 box3d designer            Open Box3D Designer Pro in browser

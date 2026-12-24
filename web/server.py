@@ -114,6 +114,11 @@ class RenderRequest(BaseModel):
     ] | None = Field(None, description="[r, g, b] channel scale factors (0.0–5.0)")
 
 
+class CheckRequest(BaseModel):
+    profile:    str = Field(..., description="Profile the covers are meant for")
+    covers_dir: str = Field(..., description="Absolute path to input covers directory")
+
+
 class OpenFolderRequest(BaseModel):
     path: str | None = Field(None, description="Directory to open (default: last output dir)")
 
@@ -212,6 +217,30 @@ async def progress_stream() -> StreamingResponse:
                 break
 
     return StreamingResponse(_generate(), media_type="text/event-stream")
+
+
+@app.post("/api/check", summary="Report covers that would render badly")
+def check(payload: CheckRequest) -> JSONResponse:
+    """Return ``{"clean": bool, "lines": [...]}`` once every cover has been read."""
+    if _render_lock.locked():
+        return JSONResponse(
+            {"status": "busy", "detail": "A render is already in progress."},
+            status_code=409,
+        )
+    try:
+        profile = _get_registry().get(payload.profile)
+    except (KeyError, ProfileError) as exc:
+        return JSONResponse({"status": "error", "detail": str(exc)}, status_code=404)
+    covers_dir = Path(payload.covers_dir)
+    if not covers_dir.is_dir():
+        return JSONResponse(
+            {"status": "error", "detail": f"Covers directory not found: {covers_dir}"},
+            status_code=422,
+        )
+
+    from core.pipeline import check_covers
+    report = check_covers(covers_dir, profile)
+    return JSONResponse({"clean": report.clean, "lines": report.lines()})
 
 
 @app.post("/api/render", summary="Start an async render job")

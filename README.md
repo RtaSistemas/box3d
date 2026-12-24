@@ -51,6 +51,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Faithful colours** | The template is blended in sRGB, the space it was authored in, so the artwork is not washed out |
 | **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
 | **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
+| **Cover check** | `box3d check` reports small, blurry, blank, unreadable and duplicate covers before a batch |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
@@ -255,6 +256,27 @@ box3d render -p mvs --workers auto
 
 ---
 
+### `check`
+
+```bash
+box3d check --profile mvs                 # check data/inputs/covers/
+box3d check -p mvs -i ~/covers -w auto
+```
+
+Reads every cover before a long batch and reports the ones to look at. It never changes or skips
+a file. Exit code `1` means that something was found.
+
+| Finding | Meaning |
+|---|---|
+| `small` | The cover must be enlarged more than 1.25x to fill the box face of that profile |
+| `blurry` | Visibly out of focus |
+| `blank` | Practically a single colour |
+| `unreadable` | Corrupt, truncated or not a supported image |
+| `look alike` | Nearly the same picture as another cover (a hint: series covers can look alike) |
+| `same output file` | For example `game.png` and `game.jpg`: only one render survives |
+
+---
+
 ### `profiles`
 
 ```bash
@@ -329,6 +351,7 @@ box3d serve
 |---|---|---|
 | `/api/profiles` | `GET` | List profiles with name and dimensions |
 | `/api/validate-path` | `POST` | Check if a path resolves to an existing directory |
+| `/api/check` | `POST` | Report covers that would render badly |
 | `/api/render` | `POST` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | Open a directory in the OS file manager |
@@ -490,12 +513,14 @@ box3d/
 ├── core/                ← Domain types and orchestration — no rendering logic
 │   ├── models.py        ← Frozen dataclasses: Profile, RenderOptions, RenderSummary, …
 │   ├── registry.py      ← Plugin discovery, JSON validation, path-traversal protection
+│   ├── triage.py        ← Pre-batch cover check: turns measurements into findings
 │   └── pipeline.py      ← Batch render orchestrator (ThreadPoolExecutor + circuit breaker)
 │
 ├── engine/              ← Pure rendering primitives — no I/O, no profiles, no global state
 │   ├── perspective.py   ← ImageMagick perspective distort (EWA) + stretch/fit/crop
 │   ├── blending.py      ← screen_over, scale_alpha, apply_color_matrix, smooth_alpha
 │   ├── spine_builder.py ← 2-D spine strip: sample → blur → darken → logo composite
+│   ├── measure.py       ← Contrast, sharpness and fingerprint of a cover
 │   ├── ground.py        ← Shadow and reflection under the finished box
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │

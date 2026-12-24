@@ -25,6 +25,7 @@ const inputOutput    = $('input-output');
 const inputMarquees  = $('input-marquees');
 const btnRender      = $('btn-render');
 const btnLabel       = $('btn-label');
+const btnCheck       = $('btn-check');
 
 const cardIdle       = $('card-idle');
 const cardProgress   = $('card-progress');
@@ -164,6 +165,7 @@ function _updateRenderButton() {
     .filter(e => e.required)
     .every(e => e.el.classList.contains('path-valid'));
   btnRender.disabled = !ok;
+  btnCheck.disabled  = !inputCovers.classList.contains('path-valid');
 }
 
 // ─── Folder buttons ─────────────────────────────────────────────────────────
@@ -250,6 +252,32 @@ function _buildPayload() {
     reflection:    $('opt-reflection').checked,
     rgb_matrix:    _getRgbMatrix(),
   };
+}
+
+async function checkCovers() {
+  if (_rendering) return;
+
+  _setRendering(true, '⏳ CHECKING…');
+  _resetProgress();
+  _showProgressPanel();
+  _appendLog('🔍 Checking covers…');
+
+  try {
+    const res = await fetch('/api/check', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        profile:    profileSelect.value,
+        covers_dir: inputCovers.value.trim(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Unknown error');
+    data.lines.forEach(_appendLog);
+  } catch (err) {
+    _appendLog(`✘ Check failed: ${err.message}`);
+  }
+  _setRendering(false);
 }
 
 async function startRender() {
@@ -387,7 +415,7 @@ function _showProgressPanel() {
 
 // ─── Form lock/unlock ────────────────────────────────────────────────────────
 
-function _setRendering(state) {
+function _setRendering(state, label = '⏳ RENDERING…') {
   _rendering = state;
 
   // Disable/enable all inputs
@@ -399,7 +427,8 @@ function _setRendering(state) {
   if (state) {
     btnRender.classList.add('rendering');
     btnRender.disabled    = true;
-    btnLabel.textContent  = '⏳ RENDERING…';
+    btnCheck.disabled     = true;
+    btnLabel.textContent  = label;
   } else {
     btnRender.classList.remove('rendering');
     btnLabel.textContent = '▶ START RENDER';
@@ -489,6 +518,7 @@ PATH_INPUTS.forEach(entry => {
 profileSelect.addEventListener('change', _onProfileChange);
 
 btnRender.addEventListener('click', startRender);
+btnCheck.addEventListener('click', checkCovers);
 
 btnCloseModal.addEventListener('click', () => {
   summaryOverlay.classList.add('hidden');
