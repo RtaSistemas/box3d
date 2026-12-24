@@ -26,6 +26,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
+  the game title on spines without a game logo. The text comes from the file name, the size is
+  automatic. Bundled font: Barlow Condensed Bold (OFL); `--title-font` selects another.
 - **Cover check** (`box3d check -p <profile>`, `POST /api/check`, "Check covers" button in the GUI
   and web UI) — reports covers that are small for the profile, blurry, blank, unreadable, look
   alike or would write the same output file. It only reports; nothing is changed or skipped.

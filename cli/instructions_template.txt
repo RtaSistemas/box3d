@@ -90,6 +90,8 @@ RENDER COMMAND — ALL OPTIONS
         --reflection           Fading reflection below the box (enlarges the canvas)
 
   LOGOS
+        --spine-title          Write the game title on spines without a game logo
+        --title-font  <file>   TTF/OTF font for the title (implies --spine-title)
         --no-logos             Disable all logo overlays
         --no-rotate            Force all logo rotations to 0°
         --top-logo    <file>   Override top spine logo

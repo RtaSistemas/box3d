@@ -1679,6 +1679,92 @@ class TestCoverCheck:
 
 
 # ---------------------------------------------------------------------------
+# Spine title
+# ---------------------------------------------------------------------------
+
+class TestSpineTitle:
+    """Tests for engine.title and --spine-title / --title-font."""
+
+    @pytest.mark.parametrize("stem, title", [
+        ("Street Fighter II (USA) [!]",               "Street Fighter II"),
+        ("Legend of Zelda, The - Oracle (Europe)",    "The Legend of Zelda - Oracle"),
+        ("King of Fighters, The (Japan)",             "The King of Fighters"),
+        ("Hello, The Game",                           "Hello, The Game"),
+        ("super_mario_world",                         "super mario world"),
+        ("Poke\u0301mon",                             "Pok\u00e9mon"),
+        ("(USA)",                                     "(USA)"),
+    ])
+    def test_title_from_file_name(self, stem, title):
+        from core.pipeline import title_from_stem
+        assert title_from_stem(stem) == title
+
+    @pytest.mark.parametrize("text", ["Go", "Street Fighter II", "The King of Fighters 98 - The Slugfest"])
+    def test_covers_the_slot_so_that_it_is_only_ever_shrunk(self, text):
+        from engine.title import render_title
+        img = render_title(text, 281, 79)
+        assert img.width >= 281 or img.height >= 79
+
+    def test_two_lines_only_when_letters_get_larger(self):
+        from engine.title import render_title
+        short, long = render_title("Final Fight", 281, 79), render_title("Teenage Mutant Ninja Turtles", 281, 79)
+        assert short.width / short.height > 3
+        assert long.width / long.height < 3
+
+    def test_white_letters_with_dark_outline(self):
+        from engine.title import render_title
+        a = pixels(render_title("Go", 281, 79))
+        opaque = a[a[..., 3] == 255][:, :3]
+        assert (opaque.min(1) > 250).any() and (opaque.max(1) < 5).any()
+
+    def test_special_characters_are_literal(self, tmp_path, monkeypatch):
+        """ImageMagick reads '@file' and expands '%w' in some text operators."""
+        from engine.title import render_title
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "x").write_text("a much longer text than the name of the file")
+        assert render_title("@x", 281, 79).width < 2 * render_title("ox", 281, 79).width
+        assert render_title("%w", 281, 79).signature != render_title("1", 281, 79).signature
+
+    def test_missing_glyphs_are_reported(self, caplog):
+        from engine.title import render_title
+        assert render_title("ドラゴン 3", 281, 79) is None
+        assert "--title-font" in caplog.text
+        assert render_title("Ação é Coração", 281, 79) is not None
+
+    def _render(self, tmp_path, *flags, marquee=False):
+        import shutil
+        from cli.main import build_parser, cmd_render
+        for name in ("covers", "marquees"):
+            (tmp_path / name).mkdir(exist_ok=True)
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "Game (USA).webp")
+        if marquee:
+            shutil.copy(ASSETS / "marquee.webp", tmp_path / "marquees" / "Game (USA).webp")
+        out  = tmp_path / "out"
+        args = build_parser().parse_args([
+            "render", "-p", "mvs", "-f", "png", "-i", str(tmp_path / "covers"),
+            "-o", str(out), "--marquees-dir", str(tmp_path / "marquees"), *flags])
+        code = cmd_render(args, ProfileRegistry(PROFILES).load())
+        files = list(out.glob("*.png"))
+        return code, load(files[0]).signature if files else None
+
+    def test_title_appears_only_without_a_logo(self, tmp_path):
+        plain  = self._render(tmp_path)
+        titled = self._render(tmp_path, "--spine-title")
+        assert plain[0] == titled[0] == 0 and plain != titled
+        for flag in ("--no-logos", "--no-game-logo", "--no-spine"):
+            assert self._render(tmp_path, flag) == self._render(tmp_path, flag, "--spine-title")
+        assert self._render(tmp_path, marquee=True) == \
+            self._render(tmp_path, "--spine-title", marquee=True)
+
+    def test_title_font_implies_title_and_is_validated(self, tmp_path):
+        from engine.title import DEFAULT_FONT
+        titled = self._render(tmp_path, "--spine-title")
+        assert self._render(tmp_path, "--title-font", str(DEFAULT_FONT)) == titled
+        fake = tmp_path / "fake.ttf"; fake.write_bytes(b"not a font")
+        from core.pipeline import _is_font
+        assert _is_font(DEFAULT_FONT) and not _is_font(fake) and not _is_font(tmp_path / "none.ttf")
+
+
+# ---------------------------------------------------------------------------
 # --no-spine and granular logo flags
 # ---------------------------------------------------------------------------
 

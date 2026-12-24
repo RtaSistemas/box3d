@@ -37,6 +37,7 @@ graph TD
         SPIN["engine/spine_builder.py<br/>build_spine()"]
         PERSP["engine/perspective.py<br/>warp()"]
         MEAS["engine/measure.py<br/>measure()"]
+        TITLE["engine/title.py<br/>render_title()"]
         GROUND["engine/ground.py<br/>add_ground()"]
         BLEND["engine/blending.py<br/>screen_over · color matrix · alpha"]
     end
@@ -69,6 +70,7 @@ graph TD
     COMP --> PERSP
     COMP --> BLEND
     COMP --> GROUND
+    COMP --> TITLE
     SPIN --> PERSP
     SPIN --> BLEND
 ```

@@ -112,6 +112,10 @@ Examples:
                           help="Disable per-game marquee logo only (keeps fixed logos)")
     render_p.add_argument("--no-fixed-logos", action="store_true",
                           help="Disable fixed top/bottom system logos only (keeps game marquee)")
+    render_p.add_argument("--spine-title", action="store_true",
+                          help="Write the game title (from the file name) on spines without a game logo")
+    render_p.add_argument("--title-font", type=str,
+                          help="TTF/OTF font for the spine title (implies --spine-title)")
     render_p.add_argument("--top-logo",    type=str,
                           help="Path to top spine logo override")
     render_p.add_argument("--bottom-logo", type=str,
@@ -269,6 +273,8 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         no_spine         = args.no_spine,
         shadow           = args.shadow,
         reflection       = args.reflection,
+        spine_title      = args.spine_title or args.title_font is not None,
+        title_font       = Path(args.title_font) if args.title_font is not None else None,
         output_format    = args.output_format,
         skip_existing    = args.skip_existing,
         workers          = max(1, args.workers),

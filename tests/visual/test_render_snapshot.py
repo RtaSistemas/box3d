@@ -103,6 +103,7 @@ def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image:
         top_logo     = top_logo,
         bottom_logo  = bottom_logo,
         template_img = template,
+        title        = case.title,
     )
 
 

@@ -124,6 +124,7 @@ jobs:
             --strip \
             --name ${{ matrix.build_name }} \
             --add-data "profiles:profiles" \
+            --add-data "engine/fonts:engine/fonts" \
             --add-data "cli/instructions_template.txt:cli" \
             --add-data "web/ui:web/ui" \
             --add-data "tools:tools" \
@@ -149,6 +150,7 @@ jobs:
             --onefile `
             --name ${{ matrix.build_name }} `
             --add-data "profiles;profiles" `
+            --add-data "engine/fonts;engine/fonts" `
             --add-data "cli/instructions_template.txt;cli" `
             --add-data "web/ui;web/ui" `
             --add-data "tools;tools" `
@@ -176,6 +178,7 @@ jobs:
             --noconsole \
             --name ${{ matrix.gui_build_name }} \
             --add-data "profiles:profiles" \
+            --add-data "engine/fonts:engine/fonts" \
             --add-data "cli/instructions_template.txt:cli" \
             --additional-hooks-dir hooks \
             --runtime-hook hooks/rthook_imagemagick.py \
@@ -209,6 +212,7 @@ jobs:
             --icon assets/box3d.ico `
             --name ${{ matrix.gui_build_name }} `
             --add-data "profiles;profiles" `
+            --add-data "engine/fonts;engine/fonts" `
             --add-data "cli/instructions_template.txt;cli" `
             --additional-hooks-dir hooks `
             --runtime-hook hooks/rthook_imagemagick.py `
@@ -239,7 +243,7 @@ jobs:
           mkdir -p smoke/in && cp tests/assets/cover.webp smoke/in/
           cp dist/${{ matrix.build_name }}* smoke/
           cd smoke
-          ./${{ matrix.build_name }} render --profile mvs --input in --output out
+          ./${{ matrix.build_name }} render --profile mvs --input in --output out --spine-title
           test -s out/cover.webp
           grep -h "Library" data/output/logs/imagemagick_diagnostic_*.log | grep -i "_MEI"
 

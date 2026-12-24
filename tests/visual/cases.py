@@ -26,10 +26,11 @@ class SnapshotCase:
     spine_source: str | None = None
     cover_fit:    str | None = None
     ground:       bool       = False   # shadow + reflection
+    title:        str | None = None    # drawn instead of the game logo
 
 
 # ---------------------------------------------------------------------------
-# 7 representative cases — profile × modifier coverage
+# 8 representative cases — profile × modifier coverage
 # ---------------------------------------------------------------------------
 
 CASES: list[SnapshotCase] = [
@@ -44,4 +45,5 @@ CASES: list[SnapshotCase] = [
     SnapshotCase("mvs_no_rotate",   no_rotate=True),
     SnapshotCase("mvs_no_logos",    with_logos=False),
     SnapshotCase("mvs_ground",      ground=True),
+    SnapshotCase("mvs_title",       with_logos=False, title="The King of Fighters 98"),
 ]

@@ -250,6 +250,7 @@ function _buildPayload() {
     no_logos:      $('opt-no-logos').checked,
     shadow:        $('opt-shadow').checked,
     reflection:    $('opt-reflection').checked,
+    spine_title:   $('opt-spine-title').checked,
     rgb_matrix:    _getRgbMatrix(),
   };
 }

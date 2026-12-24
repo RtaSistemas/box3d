@@ -182,6 +182,11 @@ Simulates the pipeline without writing any files. Use this to verify inputs are 
 
 Disables all logo overlays on the spine (game logo, top logo, bottom logo).
 
+#### Spine Title
+
+Writes the game title on spines that have no game logo. The title is the cover's file name without
+tags such as `(USA)` or `[!]`.
+
 #### Shadow / Reflection
 
 Stand the box on a transparent ground with a soft shadow and/or a fading reflection. The output
@@ -339,6 +344,7 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
   "no_logos":      false,
   "shadow":        false,
   "reflection":    false,
+  "spine_title":   false,
   "rgb_matrix":    null
 }
 ```

@@ -45,6 +45,9 @@ Issues     = "https://github.com/Rtasistemas/box3d/issues"
 where  = ["."]
 include = ["core*", "engine*", "cli*", "web*", "gui*"]
 
+[tool.setuptools.package-data]
+engine = ["fonts/*"]
+
 [tool.pytest.ini_options]
 testpaths        = ["tests"]
 pythonpath       = ["."]

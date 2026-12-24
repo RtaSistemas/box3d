@@ -104,6 +104,7 @@ class RenderRequest(BaseModel):
     no_spine:         bool  = Field(False, description="Skip spine strip — render cover face only")
     shadow:           bool  = Field(False, description="Add a soft shadow under the box")
     reflection:       bool  = Field(False, description="Add a fading reflection below the box")
+    spine_title:      bool  = Field(False, description="Write the title on spines without a game logo")
     template_opacity: float = Field(1.0, ge=0.0, le=1.0,
                                     description="Template lighting opacity (0.0=none, 1.0=full)")
     warp_kernel: WarpKernel = Field(
@@ -302,6 +303,7 @@ async def start_render(
         no_spine         = payload.no_spine,
         shadow           = payload.shadow,
         reflection       = payload.reflection,
+        spine_title      = payload.spine_title,
         output_format    = payload.output_format,
         skip_existing    = payload.skip_existing,
         workers          = payload.workers,

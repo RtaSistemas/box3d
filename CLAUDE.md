@@ -38,6 +38,7 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
+| `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, outlined; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`, `designer`, `serve`), logging config |
@@ -69,7 +70,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 
 ## Key Design Principles
 
-1. **Engine modules are pure functions** — Accept and return `wand.image.Image` objects (sRGB + alpha) and never modify their arguments. No disk I/O, no `os.environ`, no global state mutations. Thread-safe by construction.
+1. **Engine modules are pure functions** — Accept and return `wand.image.Image` objects (sRGB + alpha) and never modify their arguments. No disk I/O (except the font file in `title.py`), no `os.environ`, no global state mutations. Thread-safe by construction.
 
 2. **I/O boundary is `core/pipeline.py` only** — All intermediate images live in RAM. Output is written via atomic temp+rename (`Path.replace()`); no partial files survive a crash.
 
@@ -307,6 +308,8 @@ box3d render --profile <name>
   --no-spine              Skip spine strip entirely — render cover face only
   --shadow                Soft shadow under the box (enlarges the canvas)
   --reflection            Fading reflection below the box (enlarges the canvas)
+  --spine-title           Write the title (from the file name) on spines without a game logo
+  --title-font <file>     TTF/OTF font for the title (implies --spine-title; default: Barlow Condensed Bold)
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)

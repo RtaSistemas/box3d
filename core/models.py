@@ -176,6 +176,8 @@ class RenderOptions:
     no_spine:         bool = False               # skip spine strip entirely
     shadow:           bool = False               # soft shadow under the box
     reflection:       bool = False               # mirrored, fading reflection on the ground
+    spine_title:      bool = False               # write the game title when it has no logo
+    title_font:       Path | None = None         # None = the bundled font
 
     output_format:  OutFormat = "webp"
     skip_existing:  bool      = False

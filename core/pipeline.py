@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -126,6 +128,26 @@ def _find_asset(directory: Path, stem: str) -> Path | None:
         if f.is_file() and f.stem.lower() == stem_l and f.suffix.lower() in exts:
             return f
     return None
+
+
+def title_from_stem(stem: str) -> str:
+    """
+    Turn a file name into a game title.
+
+    ``Legend of Zelda, The - Oracle (USA) [!]`` → ``The Legend of Zelda - Oracle``
+    """
+    # macOS stores accents as separate characters, which fonts do not combine.
+    name  = unicodedata.normalize("NFC", stem).replace("_", " ")
+    title = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", name)
+    title = re.sub(r"^(.+?), (The|An|A)(?=\s*$|\s+-)", r"\2 \1", title, flags=re.IGNORECASE)
+    return " ".join(title.split()) or " ".join(name.split())
+
+
+def _is_font(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as f:
+        return f.read(4) in (b"\x00\x01\x00\x00", b"true", b"OTTO", b"ttcf")
 
 
 def _find_covers(directory: Path) -> list[Path]:
@@ -438,6 +460,10 @@ class RenderPipeline:
             cover_img     = _safe_open(cover_path)
             game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
 
+            title = None
+            if self.options.spine_title and not self._skip_game_logo:
+                title = title_from_stem(cover_path.stem)
+
             # --- Pure composition (zero I/O) ---
             result_img = compose_cover(
                 cover_img    = cover_img,
@@ -447,6 +473,7 @@ class RenderPipeline:
                 top_logo     = top_logo_img,
                 bottom_logo  = bottom_logo_img,
                 template_img = template_img,
+                title        = title,
             )
 
             # --- Disk write: atomic temp+rename ---
@@ -491,6 +518,10 @@ class RenderPipeline:
             if path is not None and not path.exists():
                 log.error("--%s-logo: file not found: %s", label, path)
                 ok = False
+        font = self.options.title_font
+        if font is not None and not _is_font(font):
+            log.error("--title-font: not a TTF or OTF font file: %s", font)
+            ok = False
         if self._marquees_explicit and self.marquees_dir and not self.marquees_dir.is_dir():
             log.warning("Marquees directory not found: %s — no game logos", self.marquees_dir)
         return ok

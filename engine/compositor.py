@@ -23,6 +23,7 @@ from engine.blending import (
 from engine.ground import add_ground
 from engine.perspective import fit_box, warp
 from engine.spine_builder import build_spine
+from engine.title import render_title
 
 
 def compose_cover(
@@ -33,9 +34,12 @@ def compose_cover(
     top_logo:     Image | None = None,
     bottom_logo:  Image | None = None,
     template_img: Image | None = None,
+    title:        str | None = None,
 ) -> Image:
     """
     Compose a complete 3-D box from pre-loaded images.
+
+    *title* is written on the spine when there is no *game_logo*.
 
     Pure function: no disk I/O, no side effects.
     Returns the final composited RGBA image.
@@ -55,6 +59,16 @@ def compose_cover(
 
     spine_strip: Image | None = None
     if not options.no_spine:
+        if game_logo is None and title:
+            slot  = layout.game
+            # The slot is measured on the upright spine; the text runs along it.
+            along = slot.rotate % 180 == 90
+            game_logo = render_title(
+                title,
+                width  = slot.max_h if along else slot.max_w,
+                height = slot.max_w if along else slot.max_h,
+                font   = options.title_font,
+            )
         spine_strip = build_spine(
             cover        = cover_img,
             geom         = geom,

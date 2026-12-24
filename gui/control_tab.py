@@ -300,6 +300,7 @@ class ControlTab:
         self._no_spine_var      = ctk.BooleanVar(value=False)
         self._shadow_var        = ctk.BooleanVar(value=False)
         self._reflection_var    = ctk.BooleanVar(value=False)
+        self._spine_title_var   = ctk.BooleanVar(value=False)
 
         flags_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
         flags_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
@@ -314,6 +315,7 @@ class ControlTab:
             ("No spine",        self._no_spine_var),
             ("Shadow",          self._shadow_var),
             ("Reflection",      self._reflection_var),
+            ("Spine title (no logo)", self._spine_title_var),
         ]:
             ctk.CTkCheckBox(
                 flags_frame, text=text, variable=var,
@@ -733,6 +735,7 @@ class ControlTab:
             no_spine         = self._no_spine_var.get(),
             shadow           = self._shadow_var.get(),
             reflection       = self._reflection_var.get(),
+            spine_title      = self._spine_title_var.get(),
             output_format    = self._format_var.get(),                    # type: ignore[assignment]
             skip_existing    = self._skip_var.get(),
             workers          = workers,
@@ -1105,6 +1108,7 @@ class ControlTab:
             ("no_spine",        self._no_spine_var),
             ("shadow",          self._shadow_var),
             ("reflection",      self._reflection_var),
+            ("spine_title",     self._spine_title_var),
         ]:
             if (v := cfg.get(key)) is not None:
                 var.set(bool(v))
@@ -1136,6 +1140,7 @@ class ControlTab:
             "no_spine":        self._no_spine_var.get(),
             "shadow":          self._shadow_var.get(),
             "reflection":      self._reflection_var.get(),
+            "spine_title":     self._spine_title_var.get(),
         })
         _save_config_file(cfg)
 

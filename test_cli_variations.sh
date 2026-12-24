@@ -55,6 +55,7 @@ VARS=(
   "--profile mvs --no-rotate --no-logos --output-format png"
   "--profile arcade --workers 8 --skip-existing"
   "--profile mvs --shadow --reflection"
+  "--profile dvd --spine-title"
 )
 
 $BOX3D_CMD check --profile mvs --input "$COVERS_DIR" > /dev/null

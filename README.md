@@ -51,6 +51,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Faithful colours** | The template is blended in sRGB, the space it was authored in, so the artwork is not washed out |
 | **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
 | **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
+| **Spine title** | `--spine-title` writes the game name on spines without a logo, as large as fits, on one or two lines |
 | **Cover check** | `box3d check` reports small, blurry, blank, unreadable and duplicate covers before a batch |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
@@ -231,6 +232,8 @@ box3d render --profile <name> [options]
 | `--shadow` | | — | Soft shadow where the box touches the ground (canvas grows on the sides and bottom) |
 | `--reflection` | | — | Fading reflection below the box (canvas grows at the bottom) |
 | `--no-logos` | `-l` | — | Skip all spine logo overlays |
+| `--spine-title` | | — | Write the game title, taken from the file name, on spines without a game logo |
+| `--title-font` | | Barlow Condensed Bold | TTF/OTF font for the title (implies `--spine-title`) |
 | `--top-logo` | | — | Override path to top spine logo |
 | `--bottom-logo` | | — | Override path to bottom spine logo |
 | `--marquees-dir` | | `data/inputs/marquees/` | Per-game marquee directory |
@@ -521,6 +524,7 @@ box3d/
 │   ├── blending.py      ← screen_over, scale_alpha, apply_color_matrix, smooth_alpha
 │   ├── spine_builder.py ← 2-D spine strip: sample → blur → darken → logo composite
 │   ├── measure.py       ← Contrast, sharpness and fingerprint of a cover
+│   ├── title.py         ← Game title for spines without a logo (bundled font in fonts/)
 │   ├── ground.py        ← Shadow and reflection under the finished box
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │
@@ -837,4 +841,5 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The bundled spine title font, Barlow Condensed, is under the
+[SIL Open Font License](engine/fonts/BarlowCondensed-OFL.txt).
