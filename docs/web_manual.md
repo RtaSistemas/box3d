@@ -343,7 +343,7 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
   "marquees_dir":  null,
   "workers":       4,
   "blur_radius":   20,
-  "darken_alpha":  180,
+  "darken_alpha":  null,
   "cover_fit":     null,
   "spine_source":  null,
   "output_format": "webp",

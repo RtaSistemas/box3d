@@ -412,7 +412,7 @@ graph LR
         PROF["Profile\nname: str\nroot: Path\ngeometry: ProfileGeometry\nlayout: SpineLayout\ntemplate_path: Path"]
         GEOM["ProfileGeometry\ntemplate_w/h\nspine_w/h, cover_w/h\nspine_quad: Quad\ncover_quad: Quad\nspine_source_frac\nspine_source, cover_fit"]
         LAY["SpineLayout\ngame: LogoSlot\ntop: LogoSlot\nbottom: LogoSlot\nlogo_alpha: float"]
-        OPT["RenderOptions\nblur_radius: int\ndarken_alpha: int\nrgb_matrix: str\ncover_fit: str\nspine_source: str\noutput_format: str\nworkers: int\nskip_existing: bool\ndry_run: bool"]
+        OPT["RenderOptions\nblur_radius: int\ndarken_alpha: int or None\nrgb_matrix: str\ncover_fit: str\nspine_source: str\noutput_format: str\nworkers: int\nskip_existing: bool\ndry_run: bool"]
         RES["CoverResult\nstem: str\nstatus: ok|skip|error|dry\nelapsed: float\nerror: str|None"]
         SUM["RenderSummary\ntotal, succeeded\nskipped, failed, dry\nelapsed_time: float\nerrors: list[str]\nbreaker_tripped: bool"]
     end

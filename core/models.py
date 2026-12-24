@@ -115,6 +115,9 @@ class ProfileGeometry:
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
+    # Opacity of the black layer over the blurred cover on the spine (0–255).
+    spine_darken:      int = 180
+
     def __post_init__(self):
         """OOM Hardening Policy Validation"""
         max_dim = 8192
@@ -131,6 +134,8 @@ class ProfileGeometry:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
         if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
             raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb colour")
+        if not 0 <= self.spine_darken <= 255:
+            raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
 
 
 @dataclass(frozen=True)
@@ -178,7 +183,7 @@ class RenderOptions:
     Separated from the profile so that geometry stays immutable.
     """
     blur_radius:      int        = 20
-    darken_alpha:     int        = 180
+    darken_alpha:     int | None = None      # overrides profile default (spine_darken)
     rgb_matrix:       str | None = None
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default

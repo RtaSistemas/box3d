@@ -224,7 +224,7 @@ box3d render --profile <name> [options]
 | `--output` | `-o` | `data/output/converted/` | Output directory |
 | `--workers` | `-w` | `4` | Parallel threads, or `auto` for `os.cpu_count()` |
 | `--blur-radius` | `-b` | `20` | Gaussian blur on spine background (`≥ 0`) |
-| `--darken` | `-d` | `180` | Spine dark overlay alpha (`0`–`255`) |
+| `--darken` | `-d` | profile default | Spine dark overlay alpha (`0`–`255`); overrides the `spine_darken` of the profile |
 | `--rgb` | `-R` | `1.0,1.0,1.0` | RGB channel multipliers, comma-separated (e.g. `0.9,0.9,1.1`) |
 | `--cover-fit` | `-c` | *(profile default)* | `stretch` · `fit` · `crop` |
 | `--spine-source` | | *(profile default)* | Edge sampled for spine: `left` · `right` · `center` |
@@ -345,7 +345,7 @@ box3d serve
 |---|---|
 | **Profile** | Dropdown auto-populated from `profiles/`; shows template dimensions |
 | **Paths** | Three path inputs (covers / output / marquees) with real-time directory validation; `📂` button opens each folder in the native file manager |
-| **Options** | Workers, blur radius, darken alpha, cover fit, spine source, output format, RGB tint picker |
+| **Options** | Workers, blur radius, darken alpha (`auto` = profile), cover fit, spine source, output format, RGB tint picker |
 | **RGB tint** | Colour picker maps to `[r, g, b]` channel multipliers; neutral (#808080) sends `null` (no tinting) |
 | **Start Render** | Locked while rendering; sends `POST /api/render` then opens an SSE stream |
 | **Live progress** | Progress bar + per-cover log driven by real-time Server-Sent Events |
@@ -730,6 +730,7 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `cover` | `{width, height}` | yes | On-screen size of the cover face |
 | `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
 | `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title then has no outline: white on a dark colour, grey on a light one |
+| `spine_darken` | int | no | Darkness of the blurred spine, `0` (as the cover) to `255` (black); default `180`. `gba` and `superfamicom` use `60`. `--darken` overrides it |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |

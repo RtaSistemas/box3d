@@ -49,7 +49,7 @@ class TestModels:
     def test_render_options_defaults(self):
         opts = RenderOptions()
         assert opts.blur_radius  == 20
-        assert opts.darken_alpha == 180
+        assert opts.darken_alpha is None      # the profile decides
         assert opts.output_format == "webp"
         assert opts.workers == 4
         assert opts.no_rotate is False
@@ -198,6 +198,28 @@ class TestRegistry:
         path = tmp_path / "dvd" / "profile.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_color": value}))
         assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
+
+    @pytest.mark.parametrize("value, ok", [(0, True), (255, True), (-1, False), (256, False), ("x", False)])
+    def test_spine_darken_is_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_darken": value}))
+        assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
+
+    @pytest.mark.parametrize("profile, option, used", [
+        ("dvd", None, 180), ("gba", None, 60), ("gba", 200, 200), ("gba", 0, 0)])
+    def test_the_profile_sets_the_spine_darkness_unless_overridden(self, monkeypatch, profile, option, used):
+        from core.pipeline import _safe_open
+        from engine import compositor
+        p, seen = ProfileRegistry(PROFILES).load().get(profile), {}
+        def spy(**kw):
+            seen.update(kw)
+            return build_spine(**kw)
+        monkeypatch.setattr(compositor, "build_spine", spy)
+        compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(darken_alpha=option),
+                                 template_img=_safe_open(p.template_path))
+        assert seen["darken_alpha"] == used
 
     def test_spine_color_replaces_the_cover_and_keeps_logos(self):
         from dataclasses import replace

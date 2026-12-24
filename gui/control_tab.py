@@ -178,7 +178,7 @@ class ControlTab:
 
         self._workers_var          = ctk.StringVar(value="4")
         self._blur_var             = ctk.StringVar(value="20")
-        self._darken_var           = ctk.StringVar(value="180")
+        self._darken_var           = ctk.StringVar(value="auto")   # auto = profile default
         self._template_opacity_var = ctk.StringVar(value="100")
 
         for col, (lbl, var) in enumerate([
@@ -715,11 +715,12 @@ class ControlTab:
             return
 
         try:
-            darken = int(self._darken_var.get() or 180)
-            if not (0 <= darken <= 255):
+            darken_raw = self._darken_var.get().strip()
+            darken     = None if darken_raw in ("", "auto") else int(darken_raw)
+            if darken is not None and not (0 <= darken <= 255):
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Error", "Darken alpha must be an integer between 0 and 255.")
+            messagebox.showerror("Error", "Darken alpha must be an integer between 0 and 255, or 'auto' for the profile default.")
             return
 
         try:
@@ -1087,7 +1088,7 @@ class ControlTab:
             ("title_names",       self._names_var),
             ("workers",           self._workers_var),
             ("blur",              self._blur_var),
-            ("darken",            self._darken_var),
+            ("spine_darken",      self._darken_var),   # "darken" in old files is just the old default
             ("template_opacity",  self._template_opacity_var),
             ("cover_fit",         self._cover_fit_var),
             ("spine_source",      self._spine_source_var),
@@ -1136,7 +1137,7 @@ class ControlTab:
             "title_names":   self._names_var.get(),
             "workers":       self._workers_var.get(),
             "blur":              self._blur_var.get(),
-            "darken":            self._darken_var.get(),
+            "spine_darken":      self._darken_var.get(),
             "template_opacity":  self._template_opacity_var.get(),
             "cover_fit":     self._cover_fit_var.get(),
             "spine_source":  self._spine_source_var.get(),

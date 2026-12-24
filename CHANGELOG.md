@@ -27,6 +27,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
+  `gba` and `superfamicom` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
+  the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the
+  darken value saved by earlier versions.
 - **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
   title then has no outline: white on a dark colour, grey on a light one.
 - **Seven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
@@ -64,6 +68,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Web UI: a darken value of 0 was sent as 180.
 - **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
   a gap; the jagged edge of the tray is smooth too.
 - **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the

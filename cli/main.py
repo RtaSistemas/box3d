@@ -84,8 +84,8 @@ Examples:
                           help="Output directory (default: <data>/output/converted)")
     render_p.add_argument("--blur-radius", "-b", type=int, default=20,
                           help="Spine background blur radius (0-100)")
-    render_p.add_argument("--darken", "-d", type=int, default=180,
-                          help="Spine dark overlay alpha (0-255)")
+    render_p.add_argument("--darken", "-d", type=int,
+                          help="Spine dark overlay alpha 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="RGB multiplier matrix, e.g. '1.1,1.0,0.9'")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
@@ -231,7 +231,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         log.error("Drop your cover images there, or pass --input to specify a different path.")
         return 1
 
-    if not (0 <= args.darken <= 255):
+    if args.darken is not None and not (0 <= args.darken <= 255):
         log.error("--darken %d is out of bounds (0-255).", args.darken)
         return 1
 

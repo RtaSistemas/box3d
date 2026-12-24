@@ -78,7 +78,7 @@ RENDER COMMAND — ALL OPTIONS
 
   SPINE APPEARANCE
     -b, --blur-radius <n>      Gaussian blur on spine background  (default: 20, must be >= 0)
-    -d, --darken      <n>      Dark overlay intensity 0–255       (default: 180)
+    -d, --darken      <n>      Dark overlay intensity 0–255       (default: set by the profile)
         --rgb <R,G,B>          RGB channel multipliers, comma-separated (default: 1.0,1.0,1.0)
                                Example: --rgb 1.1,1.0,0.9  (warm tone)
                                Values > 1 brighten, < 1 darken. Must be >= 0.

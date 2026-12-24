@@ -241,7 +241,7 @@ function _buildPayload() {
     marquees_dir:  inputMarquees.value.trim() || null,
     workers:       parseInt($('opt-workers').value, 10) || 4,
     blur_radius:   parseInt($('opt-blur').value,    10) || 20,
-    darken_alpha:  parseInt($('opt-darken').value,  10) || 180,
+    darken_alpha:  $('opt-darken').value === '' ? null : parseInt($('opt-darken').value, 10),
     cover_fit:     $('opt-cover-fit').value || null,
     spine_source:  $('opt-spine-source').value || null,
     output_format: $('opt-format').value,

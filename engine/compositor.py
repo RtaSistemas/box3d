@@ -77,7 +77,7 @@ def compose_cover(
             geom         = geom,
             layout       = layout,
             blur_radius  = options.blur_radius,
-            darken_alpha = options.darken_alpha,
+            darken_alpha = geom.spine_darken,
             game_logo    = game_logo,
             top_logo     = top_logo,
             bottom_logo  = bottom_logo,
@@ -156,6 +156,7 @@ def _effective_geometry(profile: Profile, options: RenderOptions) -> ProfileGeom
     overrides = {}
     if options.cover_fit    is not None: overrides["cover_fit"]    = options.cover_fit
     if options.spine_source is not None: overrides["spine_source"] = options.spine_source
+    if options.darken_alpha is not None: overrides["spine_darken"] = options.darken_alpha
     return dataclasses.replace(geom, **overrides) if overrides else geom
 
 

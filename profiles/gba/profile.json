@@ -53,6 +53,7 @@
   },
   "spine_source_frac": 0.2,
   "spine_source": "right",
+  "spine_darken": 60,
   "cover_aspect": 1.0,
   "cover_fit": "stretch",
   "spine_layout": {

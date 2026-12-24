@@ -272,6 +272,7 @@ No code changes required.
   "spine_source": "left",
   "cover_aspect": <float: real width / height of the printed cover, optional>,
   "spine_color": <"#rrggbb": plain spine instead of the blurred cover, optional>,
+  "spine_darken": <0–255: dark layer over the blurred spine, optional, default 180>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
   "spine_layout": {
@@ -295,7 +296,7 @@ box3d render --profile <name>
   --output <dir>          Output directory (default: data/output/converted)
   --workers <n|auto>      Parallel workers (default: 4; "auto" = os.cpu_count())
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
-  --darken <n>            Spine dark overlay alpha 0–255 (default: 180)
+  --darken <n>            Spine dark overlay alpha 0–255 (profile default: spine_darken, or 180)
   --rgb <R,G,B>           RGB channel scaling (default: 1.0,1.0,1.0)
   --cover-fit <mode>      stretch | fit | crop (profile default)
   --spine-source <mode>   left | right | center (profile default)

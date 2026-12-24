@@ -88,7 +88,8 @@ class RenderRequest(BaseModel):
     marquees_dir: str | None = Field(None, description="Path to marquees directory (optional)")
     workers:      int  = Field(4,    ge=1, description="Parallel worker threads")
     blur_radius:  int  = Field(20,   ge=0, le=100, description="Spine background blur radius (0-100)")
-    darken_alpha: int  = Field(180,  ge=0, le=255, description="Spine dark overlay alpha")
+    darken_alpha: int | None = Field(
+        None, ge=0, le=255, description="Spine dark overlay alpha (None = profile default)")
     cover_fit:    Literal["stretch", "fit", "crop"] | None = Field(None, description="Cover fit mode")
     spine_source: str | None = Field(
         None,
