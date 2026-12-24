@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name        = "box3d"
-version     = "3.0.0rc1"
+version     = "3.0.8rc1"
 description = "Arcade game 3D box art generator — plugin profiles, rendered with ImageMagick"
 readme      = "README.md"
 license     = { text = "MIT" }
