@@ -11,9 +11,11 @@ MSE_THRESHOLD   Mean squared error per element.  5.0 tolerates ±2-pixel
                 in Gaussian blur and perspective warp resampling while still
                 catching any meaningful regression.
 
-MAX_DIFF        Maximum single-element absolute difference.  20 (~8% of
+MAX_DIFF        Maximum single-element absolute difference.  25 (~10% of
                 full range) flags gross per-pixel corruption that low MSE
-                might not catch if errors are spatially isolated.
+                might not catch if errors are spatially isolated.  The
+                baselines come from ImageMagick 6.9; version 7 differs by up
+                to 22 on a few spine-logo pixels (MSE 0.01).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from wand.image import Image
 from tests.helpers import load, pixels
 
 MSE_THRESHOLD: float = 5.0
-MAX_DIFF:      float = 20.0
+MAX_DIFF:      float = 25.0
 
 
 def load_rgba(path: Path) -> np.ndarray:

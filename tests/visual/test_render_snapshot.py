@@ -29,7 +29,7 @@ On failure, two files are written to ``tests/visual/diff/``:
 Thresholds (defined in utils.py)
 ---------------------------------
 MSE_THRESHOLD = 5.0  — mean squared error per element
-MAX_DIFF      = 20.0 — maximum single-element absolute difference
+MAX_DIFF      = 25.0 — maximum single-element absolute difference
 """
 
 from __future__ import annotations
