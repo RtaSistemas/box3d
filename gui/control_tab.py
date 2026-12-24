@@ -1018,7 +1018,7 @@ class ControlTab:
             self._set_idle()
             self._on_status("● CANCELLED", _WARN)
             self._log("─" * 52)
-            self._log(f"⏹  Render cancelado após {event['done']}/{event['total']} covers.")
+            self._log(f"⏹  Render cancelled after {event['done']}/{event['total']} covers.")
 
         elif etype == "fatal":
             self._set_idle()

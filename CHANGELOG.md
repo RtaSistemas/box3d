@@ -35,6 +35,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `profile.json` is opened too, and the author is kept.
 - Typing a path in the GUI no longer freezes the window while the folder is read.
 - The GUI follows the cover fit of the profile (`auto`) instead of always using `stretch`.
+- All the texts of the GUI are in English.
 
 ### Changed
 

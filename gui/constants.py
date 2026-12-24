@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import platform
 
-_VERSION   = "3.0.8RC"
+from core.version import __version__ as _VERSION  # noqa: F401  (shown in the header)
 
 # ── Colour palette ────────────────────────────────────────────────────────────
 _BG      = "#0b0e14"

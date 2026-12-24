@@ -172,7 +172,7 @@ class DesignerTab:
         ).grid(row=0, column=1, sticky="ew", padx=(3, 0))
 
         ctk.CTkButton(
-            io_btns, text="▶ Usar no Control",
+            io_btns, text="▶ Use in Control",
             height=30, corner_radius=4,
             fg_color="transparent", border_color=_ACCENT2, border_width=1,
             text_color=_ACCENT2, hover_color=_PANEL2,
@@ -877,17 +877,17 @@ class DesignerTab:
         name = self._name_var.get().strip() or "profile"
         if not re.match(r"^[a-zA-Z0-9_-]+$", name):
             messagebox.showerror(
-                "Nome inválido",
-                f"O nome '{name}' é inválido.\n"
-                "Use apenas letras, números, underscores e hífens.",
+                "Invalid name",
+                f"The name '{name}' is not valid.\n"
+                "Use only letters, digits, underscores and hyphens.",
             )
             return
 
         types = {o["type"] for o in self._engine.objects}
         if "spine" not in types or "cover" not in types:
             messagebox.showerror(
-                "Profile incompleto",
-                "O profile precisa ter pelo menos um objeto spine e um cover.",
+                "Incomplete profile",
+                "The profile needs a spine and a cover.",
             )
             return
 
@@ -895,14 +895,14 @@ class DesignerTab:
             extras = self._gather_extras()
             data   = self._engine.build_profile(name, extras)
         except Exception as exc:
-            messagebox.showerror("Erro ao gerar profile", str(exc))
+            messagebox.showerror("Cannot build the profile", str(exc))
             return
 
         profile_dir = _PROFILES / name
         if profile_dir.exists():
             if not messagebox.askyesno(
-                "Sobrescrever?",
-                f"O profile '{name}' já existe.\nDeseja sobrescrever?",
+                "Overwrite?",
+                f"The profile '{name}' already exists.\nOverwrite it?",
             ):
                 return
 
@@ -912,7 +912,7 @@ class DesignerTab:
                 json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
             )
         except Exception as exc:
-            messagebox.showerror("Erro ao instalar", f"Não foi possível salvar o profile:\n{exc}")
+            messagebox.showerror("Install Error", f"Cannot save the profile:\n{exc}")
             return
 
         if self._template_path and self._template_path.is_file():
@@ -921,12 +921,12 @@ class DesignerTab:
             except shutil.SameFileError:
                 pass   # a profile imported from profiles/ and installed over itself
             except Exception as exc:
-                messagebox.showwarning("Aviso", f"Não foi possível copiar o template:\n{exc}")
+                messagebox.showwarning("Warning", f"Cannot copy the template:\n{exc}")
         else:
             messagebox.showwarning(
-                "Sem template",
-                f"Profile instalado sem template.png.\n"
-                f"Copie um template.png para profiles/{name}/ antes de renderizar.",
+                "No template",
+                "The profile was installed without template.png.\n"
+                f"Copy a template.png to profiles/{name}/ before rendering.",
             )
 
         self._on_install(name)
