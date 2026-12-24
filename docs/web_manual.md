@@ -73,8 +73,7 @@ Built-in profiles:
 |---|---|---|
 | `mvs` | Neo Geo MVS cartridge | 703 × 1 000 px |
 | `arcade` | Arcade cabinet | 665 × 907 px |
-| `dvd` | Standard DVD case | 633 × 907 px |
-| `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px |
+| `dvd` | DVD case | 1 109 × 2 000 px |
 | `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px |
 | `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px |
 | `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px |

@@ -95,14 +95,14 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
-DRAWN_PROFILES = ["dvd-hd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes"]
+DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes"]
 
 
 class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", "dvd", *DRAWN_PROFILES}
+        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES}
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -144,7 +144,7 @@ class TestRegistry:
     def test_get_dvd_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
         p   = reg.get("dvd")
-        assert p.geometry.spine_w == 72
+        assert p.geometry.spine_w == 136
 
     def test_a_cover_with_the_real_proportions_is_not_cut(self):
         """The on-screen size is foreshortened; crop and fit must not use it."""
@@ -159,7 +159,7 @@ class TestRegistry:
         from core.pipeline import _safe_open
         from engine.compositor import compose_cover
         p     = ProfileRegistry(PROFILES).load().get("dvd")
-        cover = solid((705, 1000), (200, 60, 60, 255))
+        cover = solid((round(p.geometry.cover_aspect * 1000), 1000), (200, 60, 60, 255))
         a, b, c = (pixels(compose_cover(cover, p, RenderOptions(cover_fit=m),
                                         template_img=_safe_open(p.template_path))).astype(int)
                    for m in ("stretch", "crop", "fit"))

@@ -1,32 +1,79 @@
 {
   "name": "dvd",
-  "description": "DVD case box",
+  "description": "DVD case (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
-
-  "template_size": { "width": 633, "height": 907 },
-
-  "spine": { "width": 72, "height": 848 },
-  "cover": { "width": 471, "height": 848 },
-
+  "template_size": {
+    "width": 1109,
+    "height": 2000
+  },
+  "spine": {
+    "width": 136,
+    "height": 1836
+  },
+  "cover": {
+    "width": 986,
+    "height": 1836
+  },
   "spine_quad": {
-    "tl": [4,   48], "tr": [72,  26],
-    "br": [72,  878], "bl": [4, 854]
+    "tl": [
+      8,
+      119
+    ],
+    "tr": [
+      95,
+      129
+    ],
+    "br": [
+      109,
+      1965
+    ],
+    "bl": [
+      24,
+      1938
+    ]
   },
   "cover_quad": {
-    "tl": [72,   26], "tr": [544, 106],
-    "br": [544, 798], "bl": [72,  880]
+    "tl": [
+      95,
+      129
+    ],
+    "tr": [
+      1081,
+      45
+    ],
+    "br": [
+      1068,
+      1756
+    ],
+    "bl": [
+      109,
+      1965
+    ]
   },
-
-  "spine_source_frac": 0.20,
+  "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 0.705,
+  "cover_aspect": 0.717,
   "cover_fit": "stretch",
-
   "spine_layout": {
-    "game":   { "max_w": 58, "max_h": 232, "center_y": 453, "rotate": -90 },
-    "top":    { "max_w": 34, "max_h": 40,  "center_y": 150, "rotate": -90 },
-    "bottom": { "max_w": 34, "max_h": 40,  "center_y": 777, "rotate": -90 },
-    "logo_alpha": 0.85
+    "game": {
+      "max_w": 101,
+      "max_h": 1212,
+      "center_y": 1010,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 98,
+      "max_h": 184,
+      "center_y": 138,
+      "rotate": 0
+    },
+    "bottom": {
+      "max_w": 82,
+      "max_h": 129,
+      "center_y": 1744,
+      "rotate": 0
+    },
+    "logo_alpha": 1.0
   }
 }

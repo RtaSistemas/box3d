@@ -556,8 +556,8 @@ box3d/
 │   │       ├── logo_bottom.png
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
-│   ├── dvd/             ← DVD case  633 × 907 px
-│   └── …                ← seven more, see Built-in profiles
+│   ├── dvd/             ← DVD case  1109 × 2000 px
+│   └── …                ← six more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
@@ -628,8 +628,7 @@ transparent canvas  (template_size)
 |---|---|---|---|---|
 | `mvs` | Neo Geo MVS cartridge | 703 × 1 000 px | stretch | left |
 | `arcade` | Arcade cabinet | 665 × 907 px | stretch | left |
-| `dvd` | DVD case | 633 × 907 px | stretch | left |
-| `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px | stretch | left |
+| `dvd` | DVD case | 1 109 × 2 000 px | stretch | left |
 | `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px | stretch | left |
 | `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px | stretch | left |
 | `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |

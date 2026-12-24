@@ -16,6 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
   `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI, web API and GUI. The GUI
   resets an old saved value to the default.
+- **`dvd` profile redrawn** in 1109 × 2000 px (was 633 × 907 px); files rendered with it are larger.
 - The cover is warped straight from the original pixels instead of being resized first.
 - The startup report is now `imagemagick_diagnostic_*.log`; `render` and `serve` stop with a clear
   message when ImageMagick is missing.
@@ -28,8 +29,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
   title then has no outline: white on a dark colour, grey on a light one.
-- **Seven new profiles** — `dvd-hd`, `bluray`, `switch`, `wii` (white), `wii-red`,
-  `superfamicom` and `snes`: original drawings, 1600 to 2000 px high.
+- **Six new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom` and
+  `snes`: original drawings, 1600 to 2000 px high.
 - **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
 - **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
