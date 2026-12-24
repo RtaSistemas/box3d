@@ -1,0 +1,79 @@
+{
+  "name": "case-red",
+  "description": "Red case with Switch-like proportions (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1034,
+    "height": 2000
+  },
+  "spine": {
+    "width": 104,
+    "height": 1811
+  },
+  "cover": {
+    "width": 911,
+    "height": 1810
+  },
+  "spine_quad": {
+    "tl": [
+      11,
+      136
+    ],
+    "tr": [
+      71,
+      149
+    ],
+    "br": [
+      89,
+      1960
+    ],
+    "bl": [
+      32,
+      1933
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      98,
+      148
+    ],
+    "tr": [
+      1009,
+      53
+    ],
+    "br": [
+      991,
+      1762
+    ],
+    "bl": [
+      115,
+      1958
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "cover_aspect": 0.613,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 83,
+      "max_h": 598,
+      "center_y": 942,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 64,
+      "max_h": 181,
+      "center_y": 290,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 64,
+      "max_h": 181,
+      "center_y": 1612,
+      "rotate": -90
+    },
+    "logo_alpha": 0.9
+  }
+}

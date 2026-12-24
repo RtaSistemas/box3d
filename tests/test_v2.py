@@ -95,15 +95,37 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
+DRAWN_PROFILES = ["dvd-hd", "bluray", "case-white", "case-red", "cardboard", "cardboard-wide"]
+
+
 class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", "dvd"}
+        assert set(reg.names()) == {"mvs", "arcade", "dvd", *DRAWN_PROFILES}
 
-    def test_profile_count(self):
-        reg = ProfileRegistry(PROFILES).load()
-        assert len(reg) == 3
+    @pytest.mark.parametrize("name", DRAWN_PROFILES)
+    def test_drawn_profile_shows_the_whole_cover(self, name):
+        """The template matches its JSON, frames the box and leaves the cover visible."""
+        from core.pipeline import _safe_open
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get(name)
+        g = p.geometry
+        template = _safe_open(p.template_path)
+        assert template.size == (g.template_w, g.template_h)
+        for x, y in g.cover_quad.as_list() + g.spine_quad.as_list():
+            assert 0 <= x <= g.template_w and 0 <= y <= g.template_h
+
+        out = pixels(compose_cover(solid((300, 300), (200, 40, 40, 255)), p,
+                                   RenderOptions(), template_img=template))
+        assert out[0, 0, 3] == 0                              # outside the box
+        pts = g.cover_quad.as_list()
+        for u in (0.1, 0.5, 0.9):
+            for v in (0.1, 0.5, 0.9):
+                x, y = (sum(w * p_[i] for w, p_ in zip(
+                    ((1-u)*(1-v), u*(1-v), u*v, (1-u)*v), pts)) for i in (0, 1))
+                r, gr, _, a = (int(c) for c in out[int(y), int(x)])
+                assert a == 255 and r - gr > 80               # still clearly red
 
     def test_get_mvs_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -128,9 +150,10 @@ class TestRegistry:
         """The on-screen size is foreshortened; crop and fit must not use it."""
         for p in ProfileRegistry(PROFILES).load().all():
             aspect = p.geometry.cover_aspect
+            w      = aspect * 1000
             for mode in ("crop", "fit"):
-                x0, y0, x1, y1 = fit_box(705, 1000, aspect, 1, mode)
-                assert abs(x0) < 1 and abs(y0) < 1 and abs(x1 - 705) < 1 and abs(y1 - 1000) < 1
+                x0, y0, x1, y1 = fit_box(w, 1000, aspect, 1, mode)
+                assert abs(x0) < 1 and abs(y0) < 1 and abs(x1 - w) < 1 and abs(y1 - 1000) < 1
 
     def test_crop_and_fit_equal_stretch_for_a_matching_cover(self):
         from core.pipeline import _safe_open

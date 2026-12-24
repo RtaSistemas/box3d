@@ -1,0 +1,79 @@
+{
+  "name": "cardboard",
+  "description": "Upright cardboard box (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1260,
+    "height": 2000
+  },
+  "spine": {
+    "width": 311,
+    "height": 1846
+  },
+  "cover": {
+    "width": 1072,
+    "height": 1846
+  },
+  "spine_quad": {
+    "tl": [
+      6,
+      111
+    ],
+    "tr": [
+      182,
+      148
+    ],
+    "br": [
+      201,
+      1994
+    ],
+    "bl": [
+      32,
+      1914
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      182,
+      148
+    ],
+    "tr": [
+      1254,
+      38
+    ],
+    "br": [
+      1230,
+      1759
+    ],
+    "bl": [
+      201,
+      1994
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "cover_aspect": 0.713,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 249,
+      "max_h": 609,
+      "center_y": 960,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 193,
+      "max_h": 185,
+      "center_y": 295,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 193,
+      "max_h": 185,
+      "center_y": 1643,
+      "rotate": -90
+    },
+    "logo_alpha": 0.9
+  }
+}

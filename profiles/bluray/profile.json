@@ -1,0 +1,79 @@
+{
+  "name": "bluray",
+  "description": "Blue Blu-ray-style case (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1283,
+    "height": 2000
+  },
+  "spine": {
+    "width": 133,
+    "height": 1601
+  },
+  "cover": {
+    "width": 1133,
+    "height": 1600
+  },
+  "spine_quad": {
+    "tl": [
+      14,
+      346
+    ],
+    "tr": [
+      89,
+      365
+    ],
+    "br": [
+      110,
+      1966
+    ],
+    "bl": [
+      37,
+      1931
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      119,
+      363
+    ],
+    "tr": [
+      1252,
+      231
+    ],
+    "br": [
+      1233,
+      1718
+    ],
+    "bl": [
+      138,
+      1963
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "cover_aspect": 0.87,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 106,
+      "max_h": 528,
+      "center_y": 833,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 82,
+      "max_h": 160,
+      "center_y": 256,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 82,
+      "max_h": 160,
+      "center_y": 1425,
+      "rotate": -90
+    },
+    "logo_alpha": 0.9
+  }
+}

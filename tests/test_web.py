@@ -46,7 +46,7 @@ class TestGetProfiles:
         assert isinstance(data["profiles"], list)
 
     def test_builtin_profiles_present(self):
-        """All three built-in profiles (mvs, arcade, dvd) must be listed."""
+        """The photographic built-in profiles must be listed."""
         data = client.get("/api/profiles").json()
         names = {p["name"] for p in data["profiles"]}
         assert {"mvs", "arcade", "dvd"}.issubset(names)

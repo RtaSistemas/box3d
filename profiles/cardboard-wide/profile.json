@@ -1,0 +1,79 @@
+{
+  "name": "cardboard-wide",
+  "description": "Landscape cardboard box (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1608,
+    "height": 1500
+  },
+  "spine": {
+    "width": 302,
+    "height": 1279
+  },
+  "cover": {
+    "width": 1432,
+    "height": 1279
+  },
+  "spine_quad": {
+    "tl": [
+      6,
+      171
+    ],
+    "tr": [
+      170,
+      215
+    ],
+    "br": [
+      190,
+      1494
+    ],
+    "bl": [
+      30,
+      1421
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      170,
+      215
+    ],
+    "tr": [
+      1602,
+      41
+    ],
+    "br": [
+      1581,
+      1201
+    ],
+    "bl": [
+      190,
+      1494
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "cover_aspect": 1.402,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 242,
+      "max_h": 422,
+      "center_y": 665,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 187,
+      "max_h": 128,
+      "center_y": 205,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 187,
+      "max_h": 128,
+      "center_y": 1138,
+      "rotate": -90
+    },
+    "logo_alpha": 0.9
+  }
+}

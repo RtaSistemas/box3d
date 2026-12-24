@@ -26,6 +26,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Six new profiles** — `dvd-hd`, `bluray`, `case-white` (DS-like), `case-red` (Switch-like),
+  `cardboard` and `cardboard-wide`: original drawings, 1500 to 2000 px high.
 - **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
 - **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes

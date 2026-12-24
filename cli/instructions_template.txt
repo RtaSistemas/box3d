@@ -19,7 +19,7 @@ FOLDER STRUCTURE
   │   │       ├── logo_bottom.png    system logo — bottom of spine
   │   │       └── logo_game.png      fallback game logo (optional)
   │   ├── arcade/  (same structure)
-  │   └── dvd/     (same structure)
+  │   └── ...      (one folder per profile)
   └── data/
       ├── inputs/
       │   ├── covers/       ← PUT YOUR COVER IMAGES HERE
@@ -67,7 +67,7 @@ RENDER COMMAND — ALL OPTIONS
   box3d render --profile <name> [options]
 
   REQUIRED
-    -p, --profile <name>       Profile to use (mvs | arcade | dvd | custom)
+    -p, --profile <name>       Profile to use (see: box3d profiles list)
 
   INPUT / OUTPUT
     -i, --input   <dir>        Cover images directory

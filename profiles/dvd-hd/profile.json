@@ -1,0 +1,79 @@
+{
+  "name": "dvd-hd",
+  "description": "DVD case, high resolution (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1172,
+    "height": 2000
+  },
+  "spine": {
+    "width": 122,
+    "height": 1796
+  },
+  "cover": {
+    "width": 1038,
+    "height": 1794
+  },
+  "spine_quad": {
+    "tl": [
+      11,
+      149
+    ],
+    "tr": [
+      80,
+      164
+    ],
+    "br": [
+      101,
+      1960
+    ],
+    "bl": [
+      34,
+      1929
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      107,
+      163
+    ],
+    "tr": [
+      1145,
+      55
+    ],
+    "br": [
+      1125,
+      1734
+    ],
+    "bl": [
+      127,
+      1957
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "cover_aspect": 0.707,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 98,
+      "max_h": 593,
+      "center_y": 934,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 76,
+      "max_h": 180,
+      "center_y": 287,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 76,
+      "max_h": 180,
+      "center_y": 1598,
+      "rotate": -90
+    },
+    "logo_alpha": 0.9
+  }
+}
