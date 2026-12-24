@@ -95,7 +95,7 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
-DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes"]
+DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba"]
 
 
 class TestRegistry:

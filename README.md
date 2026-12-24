@@ -557,7 +557,7 @@ box3d/
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
 │   ├── dvd/             ← DVD case  1109 × 2000 px
-│   └── …                ← six more, see Built-in profiles
+│   └── …                ← seven more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
@@ -635,8 +635,9 @@ transparent canvas  (template_size)
 | `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
+| `gba` | Square cardboard box, GBA-like, curved top flap | 2 038 × 2 000 px | stretch | right |
 
-The last seven are original drawings, without brands or third-party artwork.
+The last eight are original drawings, without brands or third-party artwork.
 
 ### Folder structure
 
