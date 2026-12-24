@@ -4,76 +4,76 @@
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1283,
+    "width": 1210,
     "height": 2000
   },
   "spine": {
-    "width": 133,
-    "height": 1601
+    "width": 139,
+    "height": 1692
   },
   "cover": {
-    "width": 1133,
-    "height": 1600
+    "width": 1085,
+    "height": 1692
   },
   "spine_quad": {
     "tl": [
-      14,
-      346
+      10,
+      264
     ],
     "tr": [
-      89,
-      365
+      98,
+      276
     ],
     "br": [
-      110,
-      1966
+      112,
+      1968
     ],
     "bl": [
-      37,
-      1931
+      26,
+      1941
     ]
   },
   "cover_quad": {
     "tl": [
-      119,
-      363
+      98,
+      276
     ],
     "tr": [
-      1252,
-      231
+      1183,
+      173
     ],
     "br": [
-      1233,
-      1718
+      1169,
+      1738
     ],
     "bl": [
-      138,
-      1963
+      112,
+      1968
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 0.87,
+  "cover_aspect": 0.859,
   "cover_fit": "stretch",
   "spine_layout": {
     "game": {
-      "max_w": 106,
-      "max_h": 528,
-      "center_y": 833,
+      "max_w": 103,
+      "max_h": 1117,
+      "center_y": 931,
       "rotate": -90
     },
     "top": {
-      "max_w": 82,
-      "max_h": 160,
-      "center_y": 256,
-      "rotate": -90
+      "max_w": 100,
+      "max_h": 169,
+      "center_y": 127,
+      "rotate": 0
     },
     "bottom": {
-      "max_w": 82,
-      "max_h": 160,
-      "center_y": 1425,
-      "rotate": -90
+      "max_w": 83,
+      "max_h": 118,
+      "center_y": 1607,
+      "rotate": 0
     },
-    "logo_alpha": 0.9
+    "logo_alpha": 1.0
   }
 }
