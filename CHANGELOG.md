@@ -63,6 +63,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
+  a gap; the jagged edge of the tray is smooth too.
 - **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the
   face, which perspective narrows, so a correct DVD cover lost 21 % of its width. Profiles now have
   `cover_aspect`, which both Designers can edit; a profile without it logs a warning.
