@@ -34,6 +34,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The shadow of the large profiles renders about five times faster and looks the same.
+- Batches with thousands of marquees no longer list the marquees folder again for every cover.
 
 ## [3.0.8RC] — 2026-12
 

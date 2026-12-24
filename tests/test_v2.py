@@ -2569,3 +2569,22 @@ class TestReviewFixes:
                 assert fast.size == exact.size
                 difference = pixels(fast).astype(int) - pixels(exact)
         assert abs(difference[..., 3]).max() <= 4
+
+    def test_marquees_folder_is_listed_once(self, covers, tmp_path, monkeypatch):
+        """Listing it for every cover took minutes with thousands of marquees."""
+        import shutil
+        import core.pipeline as cp
+        marquees = tmp_path / "marquees"
+        marquees.mkdir()
+        shutil.copy(ASSETS / "marquee.webp", marquees / "GAME.webp")
+        for name in ("a", "b"):
+            shutil.copy(covers / "game.webp", covers / f"{name}.webp")
+        profile = ProfileRegistry(PROFILES).load().get("mvs")
+        assert cp.missing_marquees(covers, marquees, profile) == (3, ["a", "b"])
+        assert cp.missing_marquees(covers, None, profile) == (3, ["a", "b", "game"])
+
+        listed, index = [], cp._index_assets
+        monkeypatch.setattr(cp, "_index_assets", lambda d: listed.append(d) or index(d))
+        report = cp.RenderPipeline(profile, covers, tmp_path / "out", RenderOptions(workers=1),
+                                   marquees_dir=marquees).run()
+        assert report.succeeded == 3 and listed.count(marquees) == 1

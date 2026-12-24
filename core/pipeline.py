@@ -19,6 +19,7 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cached_property
 from pathlib import Path
 from threading import Event, Lock
 
@@ -132,16 +133,25 @@ def _encode(img: Image, output_format: str) -> bytes:
     return img.make_blob("png32")
 
 
-def _find_asset(directory: Path, stem: str) -> Path | None:
-    """Find the first file with *stem* in any supported extension."""
-    if not directory.is_dir():
-        return None
-    stem_l = stem.lower()
-    exts   = {e.lower() for e in VALID_EXT}
-    for f in sorted(directory.iterdir()):
-        if f.is_file() and f.stem.lower() == stem_l and f.suffix.lower() in exts:
-            return f
-    return None
+def _index_assets(directory: Path) -> dict[str, Path]:
+    """Map the lower-case stem of every image in *directory* to its (first) file."""
+    index: dict[str, Path] = {}
+    if directory.is_dir():
+        for f in sorted(directory.iterdir()):
+            if f.suffix.lower() in VALID_EXT and f.is_file():
+                index.setdefault(f.stem.lower(), f)
+    return index
+
+
+def missing_marquees(
+    covers_dir: Path, marquees_dir: Path | None, profile: Profile,
+) -> tuple[int, list[str]]:
+    """Return the number of covers and the names of those that would get no game logo."""
+    covers = _find_covers(covers_dir)
+    if "logo_game" in _index_assets(profile.root / "assets"):
+        return len(covers), []
+    marquees = _index_assets(marquees_dir) if marquees_dir else {}
+    return len(covers), [c.stem for c in covers if c.stem.lower() not in marquees]
 
 
 def _is_font(path: Path) -> bool:
@@ -318,17 +328,28 @@ class RenderPipeline:
         3. None  — spine rendered without a game logo.
         """
         # Stage 1: dynamic marquee matched by cover filename stem
-        path = _find_asset(self.marquees_dir, stem)
+        path = self._marquees.get(stem.lower())
 
         # Stage 2: profile-level fallback — logo_game.* inside assets/
         if path is None:
-            path = _find_asset(self.profile.root / "assets", "logo_game")
-
-        if path is None:
-            return None
+            return self._fallback_logo
 
         try:
             return _safe_open(path)
+        except Exception as exc:
+            log.warning("Cannot open game logo '%s': %s", path, exc)
+            return None
+
+    # Read once per pipeline: folders with thousands of marquees are slow to list.
+    @cached_property
+    def _marquees(self) -> dict[str, Path]:
+        return _index_assets(self.marquees_dir)
+
+    @cached_property
+    def _fallback_logo(self) -> Image | None:
+        path = _index_assets(self.profile.root / "assets").get("logo_game")
+        try:
+            return _safe_open(path) if path else None
         except Exception as exc:
             log.warning("Cannot open game logo '%s': %s", path, exc)
             return None
