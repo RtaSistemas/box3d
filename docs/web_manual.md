@@ -76,11 +76,11 @@ Built-in profiles:
 | `dvd` | Standard DVD case | 633 × 907 px |
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px |
 | `bluray` | Blu-ray-style case, blue | 1 210 × 2 000 px |
-| `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px |
-| `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px |
-| `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px |
-| `cardboard` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
-| `cardboard-wide` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px |
+| `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px |
+| `switch` | Clear case, Switch-like proportions | 977 × 2 000 px |
+| `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px |
+| `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
+| `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px |
 
 To add a custom profile, drop a directory into `profiles/` with a `profile.json` and `template.png`. It appears in the dropdown on the next page load.
 

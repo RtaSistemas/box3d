@@ -1,6 +1,6 @@
 {
-  "name": "case-clear",
-  "description": "Clear case with Switch-like proportions (original drawing)",
+  "name": "switch2",
+  "description": "Red case with Switch-2-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
@@ -9,69 +9,70 @@
   },
   "spine": {
     "width": 119,
-    "height": 1822
+    "height": 1860
   },
   "cover": {
-    "width": 856,
-    "height": 1822
+    "width": 867,
+    "height": 1860
   },
   "spine_quad": {
     "tl": [
       9,
-      124
+      108
     ],
     "tr": [
       86,
-      133
+      117
     ],
     "br": [
       97,
-      1955
+      1977
     ],
     "bl": [
       22,
-      1932
+      1953
     ]
   },
   "cover_quad": {
     "tl": [
       86,
-      133
+      117
     ],
     "tr": [
-      942,
-      60
+      953,
+      44
     ],
     "br": [
-      930,
-      1774
+      941,
+      1792
     ],
     "bl": [
       97,
-      1955
+      1977
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 0.624,
+  "spine_color": "#c21019",
+  "cover_aspect": 0.62,
   "cover_fit": "stretch",
   "spine_layout": {
     "game": {
       "max_w": 88,
-      "max_h": 1203,
-      "center_y": 1002,
+      "max_h": 1228,
+      "center_y": 1023,
       "rotate": -90
     },
     "top": {
       "max_w": 86,
-      "max_h": 182,
-      "center_y": 137,
+      "max_h": 186,
+      "center_y": 140,
       "rotate": 0
     },
     "bottom": {
       "max_w": 71,
-      "max_h": 128,
-      "center_y": 1731,
+      "max_h": 130,
+      "center_y": 1767,
       "rotate": 0
     },
     "logo_alpha": 1.0

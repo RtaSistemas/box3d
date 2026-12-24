@@ -631,11 +631,11 @@ transparent canvas  (template_size)
 | `dvd` | DVD case | 633 × 907 px | stretch | left |
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px | stretch | left |
 | `bluray` | Blu-ray-style case, blue | 1 210 × 2 000 px | stretch | left |
-| `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
-| `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px | stretch | left |
-| `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
-| `cardboard` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
-| `cardboard-wide` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
+| `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
+| `switch` | Clear case, Switch-like proportions | 977 × 2 000 px | stretch | left |
+| `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
+| `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
+| `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
 
 The last seven are original drawings, without brands or third-party artwork.
 
