@@ -233,13 +233,13 @@ class ControlTab:
         sel_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
         r += 1
 
-        self._cover_fit_var    = ctk.StringVar(value="stretch")
+        self._cover_fit_var    = ctk.StringVar(value="auto")   # auto = profile default
         self._spine_source_var = ctk.StringVar(value="auto")
         self._format_var       = ctk.StringVar(value="webp")
         self._warp_kernel_var  = ctk.StringVar(value=WARP_KERNELS[0])
 
         for col, (lbl, var, vals) in enumerate([
-            ("Cover fit",    self._cover_fit_var,    ["stretch", "fit", "crop"]),
+            ("Cover fit",    self._cover_fit_var,    ["auto", "stretch", "fit", "crop"]),
             ("Spine source", self._spine_source_var, ["auto", "left", "right", "center"]),
             ("Format",       self._format_var,       ["webp", "png"]),
             ("Warp kernel",  self._warp_kernel_var,  list(WARP_KERNELS)),
@@ -760,16 +760,16 @@ class ControlTab:
             messagebox.showerror("Error", "Opacity must be an integer between 0 and 100.")
             return None
 
-        spine_raw = self._spine_source_var.get()
-        spine_src = None if spine_raw in ("", "auto") else spine_raw   # type: ignore[assignment]
+        def _or_profile(var: ctk.StringVar) -> str | None:
+            return None if var.get() in ("", "auto") else var.get()
 
         options = RenderOptions(
             blur_radius      = blur,
             darken_alpha     = darken,
             rgb_matrix       = self._get_rgb_matrix(),
             template_opacity = template_opacity,
-            cover_fit        = self._cover_fit_var.get() or None,         # type: ignore[assignment]
-            spine_source     = spine_src,
+            cover_fit        = _or_profile(self._cover_fit_var),      # type: ignore[assignment]
+            spine_source     = _or_profile(self._spine_source_var),   # type: ignore[assignment]
             warp_kernel      = self._warp_kernel_var.get(),
             no_spine         = self._no_spine_var.get(),
             shadow           = self._shadow_var.get(),
@@ -1161,7 +1161,7 @@ class ControlTab:
             ("blur",              self._blur_var),
             ("spine_darken",      self._darken_var),   # "darken" in old files is just the old default
             ("template_opacity",  self._template_opacity_var),
-            ("cover_fit",         self._cover_fit_var),
+            ("fit",               self._cover_fit_var),   # "cover_fit" in old files is just the old default
             ("spine_source",      self._spine_source_var),
             ("output_format",     self._format_var),
             ("warp_kernel",       self._warp_kernel_var),
@@ -1210,7 +1210,7 @@ class ControlTab:
             "blur":              self._blur_var.get(),
             "spine_darken":      self._darken_var.get(),
             "template_opacity":  self._template_opacity_var.get(),
-            "cover_fit":     self._cover_fit_var.get(),
+            "fit":           self._cover_fit_var.get(),
             "spine_source":  self._spine_source_var.get(),
             "output_format": self._format_var.get(),
             "warp_kernel":   self._warp_kernel_var.get(),

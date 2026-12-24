@@ -34,6 +34,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   cut the title. The W and H fields are now the flat size, X and Y move the object, the template beside
   `profile.json` is opened too, and the author is kept.
 - Typing a path in the GUI no longer freezes the window while the folder is read.
+- The GUI follows the cover fit of the profile (`auto`) instead of always using `stretch`.
 
 ### Changed
 

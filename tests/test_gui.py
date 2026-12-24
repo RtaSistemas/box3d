@@ -147,3 +147,15 @@ class TestControl:
         wait(app, lambda: "1/2" in tab._marq_summary_lbl.cget("text"))
         assert len(calls) == 1
         assert tab._marq_detail_box.get("1.0", "end").strip() == "✘ b"
+
+    def test_cover_fit_follows_the_profile_unless_chosen(self, app, tab):
+        assert tab._build_pipeline().options.cover_fit is None
+        tab._cover_fit_var.set("crop")
+        assert tab._build_pipeline().options.cover_fit == "crop"
+        tab._cover_fit_var.set("auto")
+
+    def test_saved_default_of_older_versions_is_ignored(self, app, tab):
+        import gui.config as config
+        config.save_config({"cover_fit": "stretch"})
+        tab._restore_config()
+        assert tab._cover_fit_var.get() == "auto"
