@@ -7,6 +7,7 @@ that the Designer tab can live alongside without file-size concerns.
 """
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import queue
@@ -38,6 +39,8 @@ from .constants import (                             # noqa: E402
     _ACCENT, _ACCENT2, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
 from .fonts import F                                 # noqa: E402
+
+log = logging.getLogger(__name__)
 
 
 class ControlTab:
