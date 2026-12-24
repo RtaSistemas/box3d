@@ -197,10 +197,12 @@ class TestRegistry:
         from core.pipeline import RenderPipeline
         p = ProfileRegistry(PROFILES).load().get("dvd")
         p = replace(p, geometry=replace(p.geometry, cover_aspect=None))
-        shutil.copy(ASSETS / "cover.webp", tmp_path / "c.webp")
+        covers = tmp_path / "covers"
+        covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "c.webp")
         for mode, warned in ((None, False), ("crop", True)):
             caplog.clear()
-            RenderPipeline(p, tmp_path, tmp_path / "out",
+            RenderPipeline(p, covers, tmp_path / "out",
                            RenderOptions(dry_run=True, cover_fit=mode)).run()
             assert ("no cover_aspect" in caplog.text) is warned
 
@@ -2446,3 +2448,29 @@ class TestTestCover:
         assert run("--test") == 0
         assert run("--test", "beta", "-f", "png") == 0
         assert sorted(f.name for f in out.iterdir()) == ["box3d-test.png", "box3d-test.webp"]
+
+
+class TestReviewFixes:
+    """Regression tests for the faults found by the review of December 2026."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        d.mkdir()
+        shutil.copy(ASSETS / "cover.webp", d / "game.webp")
+        return d
+
+    @pytest.mark.parametrize("sub", ["", "out", "a/b"])
+    def test_output_inside_the_covers_is_refused(self, covers, sub):
+        """game.webp was replaced by its own box."""
+        from core.pipeline import RenderPipeline
+        before = (covers / "game.webp").read_bytes()
+        pipe   = RenderPipeline(ProfileRegistry(PROFILES).load().get("mvs"), covers,
+                                covers / sub, RenderOptions())
+        report = pipe.run()
+        assert report.total == 0 and "outside the covers directory" in report.errors[0]
+        with pytest.raises(ValueError, match="outside the covers directory"):
+            pipe.render_test()
+        assert [f.name for f in covers.rglob("*")] == ["game.webp"]
+        assert (covers / "game.webp").read_bytes() == before

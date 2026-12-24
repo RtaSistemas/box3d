@@ -808,7 +808,6 @@ class ControlTab:
         pipeline = self._build_pipeline()
         if pipeline is None:
             return
-        pipeline.output_dir.mkdir(parents=True, exist_ok=True)
 
         self._current_format  = pipeline.options.output_format
         self._last_output_dir = pipeline.output_dir

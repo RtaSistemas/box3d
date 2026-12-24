@@ -340,8 +340,8 @@ class RenderPipeline:
         cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
         """
         cover = _pick_cover(self.covers_dir, name)
-        if not self._validate():
-            raise ValueError("Validation failed — see log for details")
+        if problems := self._validate():
+            raise ValueError("; ".join(problems))
         if self.options.spine_title and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
         _share_cpu(1)
@@ -395,12 +395,11 @@ class RenderPipeline:
         log.info("  Warp     : %s", get_backend_label(self.options.warp_kernel))
         log.info("=" * 62)
 
-        if not self._validate():
-            log.error("Validation failed — aborting.")
+        if problems := self._validate():
             return RenderSummary(
                 total=0, succeeded=0, skipped=0, failed=0, dry=0,
                 elapsed_time=time.perf_counter() - t_start,
-                errors=["Validation failed — see log for details"],
+                errors=problems,
             )
 
         geom = self.profile.geometry
@@ -595,34 +594,29 @@ class RenderPipeline:
             log.error("✘  %s: %s", rel, msg, exc_info=True)
             return CoverResult(stem=stem, status="error", elapsed=elapsed, error=msg)
 
-    def _validate(self) -> bool:
-        ok = True
+    def _validate(self) -> list[str]:
+        """Return the reasons why the batch cannot start; empty when it can."""
+        problems = []
         if not self.profile.template_path.exists():
-            log.error("Template not found: %s", self.profile.template_path)
-            ok = False
+            problems.append(f"Template not found: {self.profile.template_path}")
         if not self.covers_dir.exists():
-            log.error("Covers directory not found: %s", self.covers_dir)
-            ok = False
-        else:
-            sample = next(
-                (f for f in self.covers_dir.rglob("*")
-                 if f.is_file() and f.suffix.lower() in VALID_EXT),
-                None,
-            )
-            if sample is None:
-                log.error("No valid images in covers directory: %s", self.covers_dir)
-                ok = False
+            problems.append(f"Covers directory not found: {self.covers_dir}")
+        elif self.output_dir.resolve().is_relative_to(self.covers_dir.resolve()):
+            # The boxes would replace the covers, or be taken for covers next time.
+            problems.append("The output directory must be outside the covers directory: "
+                            f"{self.output_dir}")
+        elif not any(f.is_file() and f.suffix.lower() in VALID_EXT
+                     for f in self.covers_dir.rglob("*")):
+            problems.append(f"No valid images in covers directory: {self.covers_dir}")
         for label, path in self.logo_paths.items():
             if path is not None and not path.exists():
-                log.error("--%s-logo: file not found: %s", label, path)
-                ok = False
+                problems.append(f"--{label}-logo: file not found: {path}")
         font = self.options.title_font
         if font is not None and not _is_font(font):
-            log.error("--title-font: not a TTF or OTF font file: %s", font)
-            ok = False
+            problems.append(f"--title-font: not a TTF or OTF font file: {font}")
         if self._marquees_explicit and self.marquees_dir and not self.marquees_dir.is_dir():
             log.warning("Marquees directory not found: %s — no game logos", self.marquees_dir)
-        return ok
+        return problems
 
     def _collect(self) -> list[Path]:
         files = _find_covers(self.covers_dir)

@@ -19,6 +19,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the GUI:
   copies the covers that are small for the profile to a directory, to enlarge them with another program.
 
+### Fixed
+
+- The output directory can no longer be the covers directory or inside it: a box with the same name and
+  format replaced the original cover, and the next batch made boxes of boxes.
+
 ## [3.0.8RC] — 2026-12
 
 ### Changed
