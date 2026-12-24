@@ -44,7 +44,7 @@ jobs:
         run: pytest tests/ -v --tb=short
 
   # ------------------------------------------------------------------
-  # Build: compile standalone executables and publish the GitHub Release.
+  # Build: compile and smoke-test the standalone executables.
   # Runs only after the test gate passes.
   #
   # Wand loads ImageMagick at runtime via ctypes, which PyInstaller cannot
@@ -56,13 +56,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: test
 
-    # This job writes to GitHub Releases.
-    permissions:
-      contents: write
-
     strategy:
-      # Upload every platform even if one build fails, so the Release
-      # page is as complete as possible for partial failures.
+      # Let both builds finish, so one run shows every problem.
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
@@ -256,12 +251,36 @@ jobs:
             -Path dist\${{ matrix.gui_build_name }} `
             -DestinationPath dist\${{ matrix.gui_build_name }}.zip
 
-      - name: Upload CLI asset to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Keep the executables for the publish job
+        uses: actions/upload-artifact@v4
         with:
-          files: ${{ matrix.artifact_path }}
+          name: ${{ matrix.build_name }}
+          path: |
+            ${{ matrix.artifact_path }}
+            ${{ matrix.gui_artifact_path }}
+          if-no-files-found: error
 
-      - name: Upload GUI asset to GitHub Release
+  # ------------------------------------------------------------------
+  # Publish: create the GitHub Release only when every build passed.
+  # ------------------------------------------------------------------
+  publish:
+    name: Publish release
+    runs-on: ubuntu-24.04
+    needs: build
+
+    # This job writes to GitHub Releases.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the executables
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.gui_artifact_path }}
+          files: dist/*
+          fail_on_unmatched_files: true
