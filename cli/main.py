@@ -21,6 +21,7 @@ from cli.bootstrap import (
     _bootstrap_data_dir, _bootstrap_instructions,
 )
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
+from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
 from core.models   import CoverResult, RenderOptions, RenderSummary, WARP_KERNELS
 from core.registry import ProfileRegistry, ProfileError
@@ -363,6 +364,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
 
 def _check_imagemagick(*, required: bool) -> None:
     """Write the startup diagnostic; exit when rendering needs a missing ImageMagick."""
+    if required:
+        ensure_imagemagick()
     report = write_imagemagick_diagnostic(_DATA / "output" / "logs")
     if required and (problem := imagemagick_error()):
         log.error("%s\nDiagnostic report: %s", problem, report)

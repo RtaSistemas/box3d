@@ -435,7 +435,8 @@ twice: resized to the face size, then warped.
 
 - **Positive:** One engine and one result everywhere; sharper detail and clean edges.
 - **Positive:** Far less code: no coordinate caches, locks, feathering or backend selection.
-- **Negative:** ImageMagick must be installed on the system. The standalone executables bundle it.
+- **Negative:** ImageMagick must be present. The standalone executables bundle it, and on Linux
+  x86-64 a pinned, hash-checked AppImage is downloaded when the library is missing.
 - **Negative (breaking):** `--warp-kernel` values changed to ImageMagick filters.
 - **Security:** ImageMagick can interpret script formats. `_safe_open()` therefore detects the
   format from the file content and only ever starts the PNG, JPEG, WebP, BMP or TIFF decoder.

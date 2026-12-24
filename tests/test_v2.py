@@ -1416,7 +1416,7 @@ class TestDiagnostics:
         """Without ImageMagick the report is still written and names the problem."""
         from unittest.mock import patch
         from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
-        with patch.dict(sys.modules, {"wand.version": None}):
+        with patch.dict(sys.modules, {"wand.api": None}):
             assert "not available" in imagemagick_error()
             text = write_imagemagick_diagnostic(tmp_path).read_text(encoding="utf-8")
         assert "Status  : ImageMagick is not available" in text
@@ -1436,6 +1436,66 @@ class TestDiagnostics:
              pytest.raises(SystemExit) as exc:
             cli_main.main()
         assert exc.value.code == 1
+
+
+class TestImageMagickInstall:
+    """Tests for cli.imagemagick (no network: the download is faked)."""
+
+    _FAKE = b"""#!/bin/sh
+mkdir -p squashfs-root/usr/lib/ImageMagick-7.1.2/config-Q16HDRI squashfs-root/usr/etc/ImageMagick-7
+"""
+
+    @pytest.fixture
+    def im(self, tmp_path, monkeypatch):
+        import hashlib, io
+        import cli.imagemagick as im
+        self.downloads = []
+
+        def urlopen(url, timeout):
+            self.downloads.append(url)
+            return io.BytesIO(self._FAKE)
+
+        monkeypatch.setattr(im, "_TOOLS", tmp_path / "tools")
+        monkeypatch.setattr(im, "_SHA256", hashlib.sha256(self._FAKE).hexdigest())
+        monkeypatch.setattr(im.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(im, "_library_loads", lambda: False)
+        monkeypatch.setattr(im, "_can_install", lambda: True)
+        # setenv first, so monkeypatch restores both variables afterwards
+        monkeypatch.setenv("MAGICK_HOME", "unset")
+        monkeypatch.setenv("MAGICK_CONFIGURE_PATH", "unset")
+        return im
+
+    def test_nothing_is_downloaded_when_the_library_loads(self, im, monkeypatch):
+        import os
+        monkeypatch.setattr(im, "_library_loads", lambda: True)
+        im.ensure_imagemagick()
+        assert self.downloads == [] and os.environ["MAGICK_HOME"] == "unset"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="the fake AppImage is a shell script")
+    def test_installs_once_and_points_wand_at_it(self, im):
+        import os
+        im.ensure_imagemagick()
+        im.ensure_imagemagick()
+        usr = im._TOOLS / f"imagemagick-{im._VERSION}" / "usr"
+        assert len(self.downloads) == 1
+        assert os.environ["MAGICK_HOME"] == str(usr)
+        assert "config-Q16HDRI" in os.environ["MAGICK_CONFIGURE_PATH"]
+        assert [p.name for p in im._TOOLS.iterdir()] == [f"imagemagick-{im._VERSION}"]
+
+    def test_wrong_hash_is_never_executed(self, im, monkeypatch, caplog):
+        import os
+        monkeypatch.setattr(im, "_SHA256", "0" * 64)
+        monkeypatch.setattr(im.subprocess, "run", lambda *a, **k: pytest.fail("executed"))
+        im.ensure_imagemagick()
+        assert "SHA-256" in caplog.text
+        assert list(im._TOOLS.iterdir()) == [] and os.environ["MAGICK_HOME"] == "unset"
+
+    def test_offline_is_reported_without_raising(self, im, monkeypatch, caplog):
+        def offline(url, timeout):
+            raise OSError("network unreachable")
+        monkeypatch.setattr(im.urllib.request, "urlopen", offline)
+        im.ensure_imagemagick()
+        assert "network unreachable" in caplog.text
 
 
 # ---------------------------------------------------------------------------

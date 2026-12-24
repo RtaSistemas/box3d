@@ -12,6 +12,7 @@ build/
 data/output/converted/
 data/output/temp/
 data/output/logs/
+data/tools/
 
 # User inputs (large / personal)
 data/inputs/covers/

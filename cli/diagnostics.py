@@ -26,6 +26,7 @@ _REQUIRED_FORMATS = ("PNG", "JPEG", "WEBP", "BMP", "TIFF")
 def imagemagick_error() -> str | None:
     """Return why rendering is impossible, or ``None`` when ImageMagick is usable."""
     try:
+        import wand.api   # noqa: F401  (wand.version alone imports without the library)
         from wand.version import formats
     except ImportError as exc:
         return f"ImageMagick is not available: {exc}"

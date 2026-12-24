@@ -10,8 +10,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **BREAKING — ImageMagick is now the only image engine** (ADR-010). It must be installed on the
-  system; the standalone executables bundle it. Pillow, NumPy and pyvips no longer render
+- **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
+  bundle it and Linux x86-64 downloads it; elsewhere it must be installed. Pillow, NumPy and pyvips no longer render
   anything and there is no fallback. The `[quality]` extra is gone.
 - **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
   `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI, web API and GUI. The GUI
@@ -26,6 +26,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Automatic ImageMagick installation on Linux x86-64** (`cli/imagemagick.py`) — when the library
+  is missing, the first render downloads the official AppImage, checks its SHA-256 and extracts it
+  to `data/tools/`. The system package is preferred when present.
 - **`--no-spine` flag** (`cli/main.py`, `web/server.py`, `gui/control_tab.py`,
   `RenderOptions.no_spine`) — Skips spine strip generation and warp entirely.
   Renders only the perspective-warped cover face with template compositing.

@@ -66,7 +66,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | Component | Version |
 |---|---|
 | Python | 3.11 or later |
-| ImageMagick library | 6.9 or 7 |
+| ImageMagick library | 6.9 or 7 (downloaded automatically on Linux x86-64) |
 | Wand | ≥ 0.6.13 (installed by pip) |
 | OS | Linux · macOS · Windows |
 | **Web extra** (optional) | FastAPI ≥ 0.111, Uvicorn ≥ 0.29, httpx ≥ 0.27 |
@@ -77,7 +77,11 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 
 ### ImageMagick
 
-The ImageMagick library (6.9 or 7) must be installed on the system:
+**Linux x86-64:** nothing to install. If the library is missing, box3d downloads the official
+AppImage (33 MB, SHA-256 checked) on the first render and extracts it to `data/tools/`; FUSE is
+not needed. The system package is used when present and renders about twice as fast.
+
+On other platforms, or to use the system package, install ImageMagick 6.9 or 7:
 
 ```bash
 sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu

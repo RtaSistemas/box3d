@@ -40,6 +40,7 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `profiles`, `designer`, `serve`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
+| `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
 | `web/server.py` | Optional FastAPI HTTP API + SSE progress stream + static SPA mount |
 | `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
@@ -93,7 +94,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 
 ### Setup
 
-The ImageMagick library (6.9 or 7) must be installed on the system:
+On Linux x86-64 `cli/imagemagick.py` downloads ImageMagick when it is missing. Elsewhere, or for the faster system package, install version 6.9 or 7:
 
 ```bash
 sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu
