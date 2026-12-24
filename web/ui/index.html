@@ -168,10 +168,15 @@
       </div>
 
       <!-- Action -->
-      <button id="btn-check" class="btn-secondary" disabled
-              title="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers">
-        🔍 Check covers
-      </button>
+      <div class="field test-row">
+        <button id="btn-check" class="btn-secondary" disabled
+                title="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers">
+          🔍 Check covers
+        </button>
+        <input id="input-small" type="text" placeholder="copy small to…" aria-label="Copy small covers to"
+               title="Optional directory that receives a copy of the small covers, to enlarge them"
+               autocomplete="off" spellcheck="false">
+      </div>
       <div class="field test-row">
         <button id="btn-test" class="btn-secondary" disabled
                 title="Render one cover with the options above, without saving it">

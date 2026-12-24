@@ -8,6 +8,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the web UI and
+  GUI: copies the covers that are small for the profile to a directory, to enlarge them with another program.
+
 ## [3.0.8RC] — 2026-12
 
 ### Changed

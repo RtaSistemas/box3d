@@ -132,6 +132,21 @@ class TestCheck:
         assert resp.json()["clean"] is False
         assert "bad.png: unreadable" in resp.json()["lines"][0]
 
+    def test_copies_the_small_covers(self, tmp_path):
+        from wand.image import Image
+        covers, dest = tmp_path / "in", tmp_path / "small"
+        covers.mkdir()
+        with Image(filename=str(Path(__file__).parent / "assets" / "cover.webp")) as img:
+            img.resize(200, 280)
+            img.save(filename=str(covers / "tiny.png"))
+
+        def post(directory):
+            return client.post("/api/check", json={
+                "profile": "mvs", "covers_dir": str(covers), "copy_small": str(directory)})
+        assert any("1 small cover(s) copied" in line for line in post(dest).json()["lines"])
+        assert (dest / "tiny.png").is_file()
+        assert post(covers / "small").status_code == 422
+
     def test_unknown_profile_and_missing_directory(self, tmp_path):
         def post(profile, directory):
             return client.post("/api/check", json={

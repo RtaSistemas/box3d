@@ -270,6 +270,7 @@ box3d render -p mvs --workers auto
 ```bash
 box3d check --profile mvs                 # check data/inputs/covers/
 box3d check -p mvs -i ~/covers -w auto
+box3d check -p dvd -i ~/covers --copy-small ~/small
 ```
 
 Reads every cover before a long batch and reports the ones to look at. It never changes or skips
@@ -284,6 +285,16 @@ a file. Exit code `1` means that something was found.
 | `unreadable` | Corrupt, truncated or not a supported image |
 | `look alike` | Nearly the same picture as another cover (a hint: series covers can look alike) |
 | `same output file` | For example `game.png` and `game.jpg`: only one render survives |
+
+**Small covers.** `--copy-small DIR` copies them to `DIR` with their subfolders, so that you can enlarge them
+with a program made for that. `DIR` must be outside the covers directory. A cover that is already in `DIR`,
+with any extension, is kept: running the check again never replaces an enlarged one. Then render `DIR` first
+and the rest after it, into the same output:
+
+```bash
+box3d render -p dvd -i ~/small  -o ~/boxes
+box3d render -p dvd -i ~/covers -o ~/boxes --skip-existing
+```
 
 ---
 

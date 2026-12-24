@@ -185,17 +185,23 @@ def check_covers(
     workers:     int = 4,
     on_progress: Callable[[int, int], None] | None = None,
     stop_event:  Event | None = None,
+    copy_small:  Path | None = None,
 ) -> TriageReport:
     """
     Read every cover and report the ones that would render badly (see ``core.triage``).
 
     When *stop_event* is set, the report covers only what was read so far.
+    *copy_small* is a directory that receives a copy of the small covers, to be
+    enlarged with another program.  Raises ``ValueError`` when it is inside *covers_dir*.
     """
     from engine.measure import measure
 
     def _measure(path: Path) -> CoverStats:
         with _safe_open(path) as img:
             return CoverStats(img.width, img.height, *measure(img))
+
+    if copy_small is not None and copy_small.resolve().is_relative_to(covers_dir.resolve()):
+        raise ValueError("The directory for the small covers must be outside the covers directory")
 
     covers = _find_covers(covers_dir)
     _share_cpu(workers)
@@ -217,7 +223,29 @@ def check_covers(
                 pool.shutdown(wait=False, cancel_futures=True)
                 break
 
-    return build_report(stats, unreadable, profile.geometry)
+    report = build_report(stats, unreadable, profile.geometry)
+    if copy_small is not None and not (stop_event is not None and stop_event.is_set()):
+        report.copied = _copy_small(report.small, covers_dir, copy_small)
+    return report
+
+
+def _copy_small(small: list[Path], covers_dir: Path, dest: Path) -> str:
+    """Copy the covers, keeping subfolders; one already there may be enlarged and stays."""
+    def key(rel: Path) -> str:
+        return rel.with_suffix("").as_posix().lower()   # enlarging can change the extension
+
+    present = {key(p.relative_to(dest)) for p in _find_covers(dest)}
+    copied  = 0
+    for rel in small:
+        if key(rel) in present:
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(target, (covers_dir / rel).read_bytes(), f".{rel.name}.tmp")
+        present.add(key(rel))
+        copied += 1
+    kept = len(small) - copied
+    return f"→  {copied} small cover(s) copied to {dest}" + (f", {kept} already there" if kept else "")
 
 
 class RenderPipeline:

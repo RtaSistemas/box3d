@@ -1812,6 +1812,49 @@ class TestCoverCheck:
                               workers=1, stop_event=stop)
         assert report.total == 1
 
+    def test_small_covers_are_copied_once(self, covers, tmp_path):
+        """A second check must not put the small original beside its enlarged version."""
+        import shutil
+        from core.pipeline import check_covers
+        profile = ProfileRegistry(PROFILES).load().get("mvs")
+        src, dest = tmp_path / "in", tmp_path / "small"
+        shutil.copytree(covers, src)
+        (src / "sub" / "tiny.png").write_bytes((src / "tiny.png").read_bytes())
+        before = {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
+
+        def files():
+            return sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+
+        assert "2 small cover(s) copied" in check_covers(src, profile, copy_small=dest).copied
+        assert files() == ["sub/tiny.png", "tiny.png"]
+        assert (dest / "tiny.png").read_bytes() == before[src / "tiny.png"]
+        (dest / "tiny.png").unlink()
+        (dest / "tiny.webp").write_bytes(b"enlarged")
+        report = check_covers(src, profile, copy_small=dest)
+        assert "0 small cover(s) copied" in report.copied and "2 already there" in report.copied
+        assert files() == ["sub/tiny.png", "tiny.webp"]
+        assert report.copied in report.lines()
+        assert before == {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
+
+    def test_small_covers_cannot_go_into_the_covers_directory(self, covers):
+        from cli.main import build_parser, cmd_check
+        from core.pipeline import check_covers
+        registry = ProfileRegistry(PROFILES).load()
+        for dest in (covers, covers / "small"):
+            with pytest.raises(ValueError, match="outside"):
+                check_covers(covers, registry.get("mvs"), copy_small=dest)
+        assert cmd_check(build_parser().parse_args(
+            ["check", "-p", "mvs", "-i", str(covers), "--copy-small", str(covers / "small")]), registry) == 1
+        assert not (covers / "small").exists()
+
+    def test_cancelled_check_copies_nothing(self, covers, tmp_path):
+        from threading import Event
+        from core.pipeline import check_covers
+        stop = Event(); stop.set()
+        check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+                     stop_event=stop, copy_small=tmp_path / "small")
+        assert not (tmp_path / "small").exists()
+
     def test_cli_exit_codes(self, covers, tmp_path, capsys):
         import shutil
         from cli.main import build_parser, cmd_check

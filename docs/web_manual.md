@@ -211,6 +211,10 @@ image becomes larger to make room for them.
 Click **🔍 Check covers** before a long render. The log lists covers that are small or have the
 wrong shape for the profile, blurry, blank, unreadable, look alike or would write the same output file. Nothing is changed.
 
+The field beside the button is optional: a directory, outside the covers directory, that receives a copy of the
+small covers. Enlarge them there with another program and render that directory first; then render the
+others into the same output with **Skip existing** on. Covers already in the directory are never replaced.
+
 ---
 
 ## Testing One Cover
@@ -337,7 +341,7 @@ The Control Center is backed by a REST API you can call directly:
 |---|---|---|---|
 | `/api/profiles` | `GET` | — | List all profiles with name and dimensions |
 | `/api/validate-path` | `POST` | `{"path": "..."}` | Check if a path is an existing directory |
-| `/api/check` | `POST` | `{"profile": "...", "covers_dir": "..."}` | Report covers that would render badly (returns when done) |
+| `/api/check` | `POST` | `{"profile": "...", "covers_dir": "...", "copy_small": null}` | Report covers that would render badly (returns when done); `copy_small`: directory for a copy of the small ones |
 | `/api/test-cover` | `POST` | Same as `/api/render`, plus `"cover": "part of a file name"` | Returns the image of one cover; `X-Cover` holds its file name |
 | `/api/render` | `POST` | `RenderRequest` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | — | SSE stream of per-cover progress events |

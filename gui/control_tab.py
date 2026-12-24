@@ -109,16 +109,24 @@ class ControlTab:
         self._btn_render.grid(row=r, column=0, sticky="ew", padx=12, pady=(12, 8))
         r += 1
 
+        check_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
+        check_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
+        check_row.grid_columnconfigure(1, weight=1)
+        r += 1
         self._btn_check = ctk.CTkButton(
-            self._cfg, text="🔍  Check covers",
+            check_row, text="🔍  Check covers",
             height=30, corner_radius=6,
             fg_color="transparent", border_color=_BORDER, border_width=1,
             text_color=_TEXT, hover_color=_PANEL2,
             font=F(12),
             command=self._start_check,
         )
-        self._btn_check.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        r += 1
+        self._btn_check.grid(row=0, column=0, sticky="w")
+        self._small_entry = ctk.CTkEntry(
+            check_row, height=30, placeholder_text="copy small covers to…",
+            fg_color=_PANEL2, border_color=_BORDER, text_color=_TEXT, font=F(12),
+        )
+        self._small_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
 
         test_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
         test_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
@@ -916,18 +924,20 @@ class ControlTab:
             messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_str}")
             return
 
+        small = self._small_entry.get().strip()
         self._set_busy("● CHECKING")
         self._log(f"🔍 Checking covers: {covers_str}")
         self._log("─" * 52)
         threading.Thread(
-            target=self._run_check, args=(profile, Path(covers_str)), daemon=True,
+            target=self._run_check,
+            args=(profile, Path(covers_str), Path(small) if small else None), daemon=True,
         ).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_check(self, profile, covers_dir: Path) -> None:
+    def _run_check(self, profile, covers_dir: Path, copy_small: Path | None) -> None:
         try:
             report = check_covers(
-                covers_dir, profile, stop_event=self._cancel_event,
+                covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small,
                 on_progress=lambda done, total: self._queue.put(
                     {"type": "check_progress", "done": done, "total": total}),
             )

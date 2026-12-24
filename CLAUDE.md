@@ -326,6 +326,7 @@ box3d render --profile <name>
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
+  --copy-small <dir>      Copy the small covers there, to enlarge them with another program
 box3d profiles list       List all discovered profiles
 box3d profiles validate   Check template.png exists for each profile
 box3d designer            Open Box3D Designer Pro in browser

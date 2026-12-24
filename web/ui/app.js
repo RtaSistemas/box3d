@@ -273,6 +273,7 @@ async function checkCovers() {
       body:    JSON.stringify({
         profile:    profileSelect.value,
         covers_dir: inputCovers.value.trim(),
+        copy_small: $('input-small').value.trim() || null,
       }),
     });
     const data = await res.json();

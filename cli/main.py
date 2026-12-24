@@ -147,6 +147,10 @@ Examples:
     check_p.add_argument("--workers", "-w", type=_workers_type, default=4,
                          help="Number of parallel workers, or 'auto' to use os.cpu_count()")
 
+    check_p.add_argument("--copy-small", type=Path, metavar="DIR",
+                         help="Copy the small covers to DIR, to enlarge them with another program; "
+                              "covers already in DIR are kept")
+
     # --- Profiles ---
     prof_p = subparsers.add_parser("profiles", help="Manage profiles")
     prof_p.add_argument("profiles_cmd", choices=["list", "validate"],
@@ -347,12 +351,16 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     from core.pipeline import check_covers
-    report = check_covers(
-        covers_dir, profile, workers=max(1, args.workers),
-        on_progress=lambda done, total: print(
-            f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
-            file=sys.stderr, flush=True),
-    )
+    try:
+        report = check_covers(
+            covers_dir, profile, workers=max(1, args.workers), copy_small=args.copy_small,
+            on_progress=lambda done, total: print(
+                f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
+                file=sys.stderr, flush=True),
+        )
+    except (ValueError, OSError) as exc:
+        log.error("%s", exc)
+        return 1
     print("\n".join(report.lines()))
     return 0 if report.clean else 1
 

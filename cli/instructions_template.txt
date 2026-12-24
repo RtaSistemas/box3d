@@ -128,6 +128,7 @@ OTHER COMMANDS
 --------------
 
   box3d check -p mvs        Report small, blurry, blank, unreadable or duplicate covers
+                            (--copy-small DIR copies the small ones, to enlarge them)
   box3d profiles list       List all available profiles with geometry info
   box3d profiles validate   Check each profile for missing files / OOM bounds
   box3d designer            Open the visual profile editor in the browser

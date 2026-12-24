@@ -130,6 +130,7 @@ class TestCoverRequest(RenderRequest):
 class CheckRequest(BaseModel):
     profile:    str = Field(..., description="Profile the covers are meant for")
     covers_dir: str = Field(..., description="Absolute path to input covers directory")
+    copy_small: str | None = Field(None, description="Directory that receives a copy of the small covers")
 
 
 class OpenFolderRequest(BaseModel):
@@ -252,7 +253,11 @@ def check(payload: CheckRequest) -> JSONResponse:
         )
 
     from core.pipeline import check_covers
-    report = check_covers(covers_dir, profile)
+    try:
+        report = check_covers(
+            covers_dir, profile, copy_small=Path(payload.copy_small) if payload.copy_small else None)
+    except (ValueError, OSError) as exc:
+        return JSONResponse({"status": "error", "detail": str(exc)}, status_code=422)
     return JSONResponse({"clean": report.clean, "lines": report.lines()})
 
 
