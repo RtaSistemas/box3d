@@ -59,20 +59,20 @@
   "spine_layout": {
     "top": {
       "max_w": 231,
-      "max_h": 635,
-      "center_y": 381,
+      "max_h": 508,
+      "center_y": 286,
       "rotate": -90
     },
     "game": {
-      "max_w": 210,
-      "max_h": 476,
-      "center_y": 969,
+      "max_w": 273,
+      "max_h": 651,
+      "center_y": 913,
       "rotate": -90
     },
     "bottom": {
       "max_w": 126,
-      "max_h": 222,
-      "center_y": 1382,
+      "max_h": 206,
+      "center_y": 1405,
       "rotate": -90
     },
     "logo_alpha": 1.0
