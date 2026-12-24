@@ -1,78 +1,78 @@
 {
   "name": "cardboard",
-  "description": "Upright cardboard box (original drawing)",
+  "description": "Upright cardboard box, Super Famicom-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1240,
+    "width": 1086,
     "height": 2000
   },
   "spine": {
-    "width": 312,
-    "height": 1851
+    "width": 298,
+    "height": 1988
   },
   "cover": {
-    "width": 1041,
-    "height": 1851
+    "width": 891,
+    "height": 1988
   },
   "spine_quad": {
     "tl": [
       6,
-      109
+      80
     ],
     "tr": [
-      192,
-      143
+      189,
+      6
     ],
     "br": [
-      207,
+      189,
       1994
     ],
     "bl": [
-      27,
-      1922
+      6,
+      1930
     ]
   },
   "cover_quad": {
     "tl": [
-      192,
-      143
+      189,
+      6
     ],
     "tr": [
-      1233,
-      36
+      1080,
+      185
     ],
     "br": [
-      1214,
-      1767
+      1080,
+      1823
     ],
     "bl": [
-      207,
+      189,
       1994
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 0.713,
+  "cover_aspect": 0.55,
   "cover_fit": "stretch",
   "spine_layout": {
-    "game": {
-      "max_w": 156,
-      "max_h": 1111,
-      "center_y": 1018,
+    "top": {
+      "max_w": 179,
+      "max_h": 676,
+      "center_y": 417,
       "rotate": -90
     },
-    "top": {
-      "max_w": 225,
-      "max_h": 185,
-      "center_y": 139,
-      "rotate": 0
+    "game": {
+      "max_w": 185,
+      "max_h": 716,
+      "center_y": 1153,
+      "rotate": -90
     },
     "bottom": {
-      "max_w": 187,
-      "max_h": 130,
-      "center_y": 1758,
-      "rotate": 0
+      "max_w": 149,
+      "max_h": 278,
+      "center_y": 1749,
+      "rotate": -90
     },
     "logo_alpha": 1.0
   }
