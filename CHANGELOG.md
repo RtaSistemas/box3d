@@ -27,6 +27,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - One invalid `profile.json` no longer stops the program, and `profiles validate` reports every profile that
   cannot be used and why: wrong values, logo slots outside the spine, a template of another size.
 - A profile without `spine_layout` and with a spine shorter than 780 px failed on every cover.
+- `box3d check > report.txt` no longer stops on Windows because of the symbols in the report.
 
 ## [3.0.8RC] — 2026-12
 

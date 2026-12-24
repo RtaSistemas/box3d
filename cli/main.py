@@ -397,6 +397,11 @@ def _check_imagemagick(*, required: bool) -> None:
 
 
 def main() -> None:
+    # A redirected output on Windows may not have the symbols of the reports.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     _bootstrap_data_dir()
     _bootstrap_instructions()
 

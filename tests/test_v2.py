@@ -2516,3 +2516,13 @@ class TestReviewFixes:
     def test_builtin_profiles_pass_validation(self):
         from cli.main import cmd_profiles_validate
         assert cmd_profiles_validate(ProfileRegistry(PROFILES).load()) == 0
+
+    def test_report_survives_an_output_without_unicode(self, tmp_path):
+        """`box3d check > report.txt` stopped with UnicodeEncodeError on Windows."""
+        import os, subprocess
+        with solid_rgb((60, 90), (255, 0, 0)) as img:
+            (tmp_path / "tiny.png").write_bytes(img.make_blob("png"))
+        done = subprocess.run(
+            [sys.executable, "-m", "cli.main", "check", "-p", "mvs", "-i", str(tmp_path)],
+            cwd=ROOT, env=os.environ | {"PYTHONIOENCODING": "cp1252"}, capture_output=True)
+        assert b"1 cover(s) checked" in done.stdout and b"Traceback" not in done.stderr
