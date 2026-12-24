@@ -1,0 +1,114 @@
+"""
+tests/test_gui.py — Desktop GUI
+=================================
+Opens the real window, so it needs the ``[gui]`` extra and a display; it is
+skipped without them.  On a server: ``xvfb-run -a pytest tests/test_gui.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT))
+
+pytest.importorskip("tkinter")
+pytest.importorskip("customtkinter")
+import tkinter   # noqa: E402
+
+try:
+    tkinter.Tk().destroy()
+except tkinter.TclError:
+    pytest.skip("no display", allow_module_level=True)
+
+from core.registry import ProfileRegistry, _load_profile   # noqa: E402
+
+ASSETS   = ROOT / "tests" / "assets"
+PROFILES = ROOT / "profiles"
+NAMES    = ProfileRegistry(PROFILES).load().names()
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    import gui.config as config
+    config._CONFIG_PATH = tmp_path_factory.mktemp("cfg") / "gui_config.json"
+    from gui.app import App
+    window = App()
+    yield window
+    window.destroy()
+
+
+@pytest.fixture(autouse=True)
+def dialogs(monkeypatch):
+    """Record the message boxes, which would wait for a click for ever."""
+    from tkinter import messagebox
+    shown: list[str] = []
+    for name in ("showerror", "showwarning", "showinfo", "askyesno"):
+        monkeypatch.setattr(messagebox, name, lambda title, text: shown.append(text) or True)
+    return shown
+
+
+def wait(app, done, seconds=30):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "timed out"
+        app.update()
+        time.sleep(0.02)
+
+
+class TestDesigner:
+
+    @pytest.fixture
+    def tab(self, app, monkeypatch):
+        from tkinter import filedialog
+        tab = app._designer_tab
+
+        def load(path: Path) -> None:
+            monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(path))
+            tab._import_profile()
+
+        tab.load = load
+        return tab
+
+    def export(self, tab, tmp_path, name):
+        data = tab._engine.build_profile(name, tab._gather_extras())
+        (tmp_path / "profile.json").write_text(json.dumps(data), encoding="utf-8")
+        return _load_profile(tmp_path, tmp_path / "profile.json")
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_import_and_export_change_nothing(self, tab, tmp_path, dialogs, name):
+        """The spine of cd went from 194 to 44 px wide and its title was cut."""
+        tab.load(PROFILES / name / "profile.json")
+        before = _load_profile(tmp_path, PROFILES / name / "profile.json")
+        after  = self.export(tab, tmp_path, name)
+        assert (after.geometry, after.layout) == (before.geometry, before.layout)
+        assert tab._template_path == PROFILES / name / "template.png"
+        assert not dialogs
+
+    def test_fields_move_the_quad_and_set_the_flat_size(self, tab, tmp_path):
+        tab.load(PROFILES / "cd" / "profile.json")
+        before = self.export(tab, tmp_path, "cd").geometry
+        spine  = tab._engine.objects[0]
+        tab._engine.selected = spine
+        tab._on_select(spine)
+        assert tab._prop_vars["w"].get() == "194"
+        tab._prop_vars["x"].set(str(round(spine["x"]) + 10))
+        tab._prop_vars["w"].set("200")
+        after = self.export(tab, tmp_path, "cd").geometry
+        assert after.spine_w == 200 and after.spine_h == before.spine_h
+        assert after.spine_quad.tl == (before.spine_quad.tl[0] + 10, before.spine_quad.tl[1])
+
+    def test_new_object_takes_the_size_drawn(self, tab):
+        tab.load(PROFILES / "mvs" / "profile.json")
+        tab._engine.clear_all()
+        for kind in ("spine", "cover"):
+            tab._add_object(kind)
+        spine = tab._engine.objects[0]
+        data  = tab._engine.build_profile("new", tab._gather_extras())
+        assert data["spine"] == {"width": spine["w"], "height": spine["h"]}

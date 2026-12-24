@@ -42,6 +42,7 @@ class DesignerTab:
         self._cur_obj: dict | None          = None
         self._updating_ui  = False
         self._template_path: Path | None    = None
+        self._author       = ""   # not shown; kept from an imported profile
         self._on_install   = on_install_cb or (lambda name: None)
         self._canvas_bg_var: ctk.StringVar  = ctk.StringVar(value=_PANEL2)
 
@@ -514,7 +515,8 @@ class DesignerTab:
             self._quad_section.grid_remove()
             self._slots_section.grid_remove()
         else:
-            self._sel_lbl.configure(text=f"Selected: {obj['type'].upper()}")
+            flat = "\nW × H: flat size, without perspective" if obj.get("quad") else ""
+            self._sel_lbl.configure(text=f"Selected: {obj['type'].upper()}{flat}")
             self._props_frame.grid()
             self._refresh_props(obj)
             if obj["type"] in ("spine", "cover"):
@@ -541,8 +543,9 @@ class DesignerTab:
     def _refresh_props(self, obj: dict) -> None:
         self._updating_ui = True
         try:
-            for k in ("x", "y", "w", "h"):
-                self._prop_vars[k].set(str(round(obj.get(k, 0))))
+            w, h = obj.get("size") or (obj["w"], obj["h"])
+            for k, value in (("x", obj["x"]), ("y", obj["y"]), ("w", w), ("h", h)):
+                self._prop_vars[k].set(str(round(value)))
         finally:
             self._updating_ui = False
 
@@ -566,8 +569,9 @@ class DesignerTab:
             val = float(self._prop_vars[key].get())
         except ValueError:
             return
-        self._cur_obj[key] = val
-        self._engine.redraw()
+        self._engine.set_property(self._cur_obj, key, val)
+        if self._cur_obj.get("quad"):
+            self._refresh_quad(self._cur_obj)
 
     def _on_quad_change(self, corner: str, axis: str) -> None:
         if self._updating_ui or not self._cur_obj or not self._engine:
@@ -615,14 +619,17 @@ class DesignerTab:
         if not path:
             return
         try:
-            img = Image.open(path).convert("RGBA")
-            self._template_path = Path(path)
-            if self._engine:
-                self._engine.set_template(img)
-                self._engine.fit_to_screen()
-            self._tpl_info_lbl.configure(text=f"{Path(path).name}  ({img.width}×{img.height})")
+            self._open_template(Path(path))
         except Exception as exc:
             messagebox.showerror("Error", f"Cannot load image:\n{exc}")
+
+    def _open_template(self, path: Path) -> None:
+        img = Image.open(path).convert("RGBA")
+        self._template_path = path
+        if self._engine:
+            self._engine.set_template(img)
+            self._engine.fit_to_screen()
+        self._tpl_info_lbl.configure(text=f"{path.name}  ({img.width}×{img.height})")
 
     def _fix_template_alpha(self) -> None:
         """Anti-alias the loaded template's alpha channel and save it in place."""
@@ -681,10 +688,14 @@ class DesignerTab:
             return
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
+            template = Path(path).with_name("template.png")
+            if template.is_file():
+                self._open_template(template)
             if self._engine:
                 self._engine.import_profile(data)
             self._name_var.set(data.get("name", Path(path).stem))
             self._desc_var.set(data.get("description", ""))
+            self._author = data.get("author", "")
             self._spine_src_var.set(data.get("spine_source", "left"))
             self._cover_fit_var.set(data.get("cover_fit", "stretch"))
             self._spine_frac_var.set(str(data.get("spine_source_frac", 0.20)))
@@ -694,13 +705,14 @@ class DesignerTab:
             sl = data.get("spine_layout", {})
             self._logo_alpha_var.set(str(sl.get("logo_alpha", 0.85)))
             dh_map = {"game": "320", "top": "120", "bottom": "80"}
-            dy_map = {"game": "500", "top": "160", "bottom": "840"}
+            spine_h = data["spine"]["height"]   # same defaults as core/registry.py
+            dy_map  = {"game": .52 * spine_h, "top": .17 * spine_h, "bottom": .89 * spine_h}
             for slot in ("game", "top", "bottom"):
                 s  = sl.get(slot, {})
                 sv = self._slot_vars[slot]
                 sv["max_w"].set(str(s.get("max_w", 80)))
                 sv["max_h"].set(str(s.get("max_h", int(dh_map[slot]))))
-                sv["center_y"].set(str(s.get("center_y", int(dy_map[slot]))))
+                sv["center_y"].set(str(s.get("center_y", round(dy_map[slot]))))
                 sv["rotate"].set(str(s.get("rotate", 0)))
             self._update_obj_list()
             self._update_json_preview()
@@ -773,6 +785,7 @@ class DesignerTab:
             "spine_darken":      _int(self._spine_darken_var, 180),
             "spine_layout":      sl,
             "description":       self._desc_var.get().strip(),
+            "author":            self._author,
         }
 
     # =========================================================================
@@ -905,6 +918,8 @@ class DesignerTab:
         if self._template_path and self._template_path.is_file():
             try:
                 shutil.copy2(self._template_path, profile_dir / "template.png")
+            except shutil.SameFileError:
+                pass   # a profile imported from profiles/ and installed over itself
             except Exception as exc:
                 messagebox.showwarning("Aviso", f"Não foi possível copiar o template:\n{exc}")
         else:

@@ -136,7 +136,10 @@ python -m cli.main render --profile mvs
 # Unit + integration tests — always run this
 pytest tests/test_v2.py -v
 
-# Full suite (adds the visual snapshots)
+# GUI tests: need the [gui] extra and a display (skipped without them)
+xvfb-run -a pytest tests/test_gui.py -v
+
+# Full suite (adds the GUI and the visual snapshots)
 pytest tests/ -v
 
 # Visual report: every profile and option, page template in tests/visual_report.html
@@ -197,9 +200,9 @@ The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, d
 ### Install command used in CI
 
 ```bash
-sudo apt-get install -y libmagickwand-6.q16-dev
-pip install -e ".[dev]"
-pytest tests/ -v --tb=short
+sudo apt-get install -y libmagickwand-6.q16-dev xvfb libtk8.6
+pip install -e ".[dev,gui]"
+xvfb-run -a pytest tests/ -v --tb=short
 ```
 
 ---

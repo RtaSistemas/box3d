@@ -29,19 +29,22 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
-      - name: Install ImageMagick
+      - name: Install ImageMagick, and a virtual display for the GUI tests
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev
+          sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev xvfb libtk8.6
 
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
-      - name: Install package with dev dependencies
-        run: python -m pip install -e ".[dev]"
+      - name: Install package with dev + gui dependencies
+        run: python -m pip install -e ".[dev,gui]"
 
       - name: Run test suite
-        run: pytest tests/ -v --tb=short
+        # The first command fails when the GUI tests would be skipped.
+        run: |
+          xvfb-run -a python -c "import customtkinter; customtkinter.CTk().destroy()"
+          xvfb-run -a pytest tests/ -v --tb=short
 
   # ------------------------------------------------------------------
   # Build: compile and smoke-test the standalone executables.

@@ -30,6 +30,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `box3d check > report.txt` no longer stops on Windows because of the symbols in the report.
 - The standalone executables update the built-in profiles that were never edited. Until now a folder used with
   an older version kept the old `mvs`, `arcade` and `dvd`. Edited profiles are still never touched.
+- **Designer** — importing and exporting a profile changed the size of the spine and of the cover, and could
+  cut the title. The W and H fields are now the flat size, X and Y move the object, the template beside
+  `profile.json` is opened too, and the author is kept.
 
 ### Changed
 

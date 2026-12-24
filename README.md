@@ -484,6 +484,7 @@ box3d/
 │
 └── tests/
     ├── test_v2.py       ← unit + integration tests
+    ├── test_gui.py      ← the real window (skipped without a display)
     ├── visual/          ← snapshot tests against committed PNG baselines
     ├── run_visual_tests.py  ← visual report (page: visual_report.html)
     └── assets/          ← Fixtures: cover, marquee, logos, templates
@@ -727,10 +728,16 @@ pytest tests/test_v2.py -v
 ```
 
 
+### GUI tests
+
+```bash
+xvfb-run -a pytest tests/test_gui.py -v    # skipped without the [gui] extra or a display
+```
+
 ### Full suite
 
 ```bash
-pytest tests/ -v               # adds the visual snapshots
+pytest tests/ -v               # adds the GUI and the visual snapshots
 ```
 
 ### Visual report
