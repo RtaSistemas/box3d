@@ -640,7 +640,7 @@ transparent canvas  (template_size)
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
 | `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px | stretch | right |
-| `cd` | CD jewel case with a black tray strip | 1 463 × 1 600 px | stretch | right |
+| `cd` | CD jewel case with a black tray strip, white spine | 1 631 × 1 600 px | stretch | left |
 | `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px | stretch | left |
 | `ds` | Black DS-size case | 1 562 × 1 600 px | stretch | right |
 | `3ds` | White 3DS-size case | 1 577 × 1 600 px | stretch | left |

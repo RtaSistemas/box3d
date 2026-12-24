@@ -1,80 +1,80 @@
 {
   "name": "cd",
-  "description": "Standard CD jewel case with a black tray strip (original drawing)",
+  "description": "CD jewel case with a black tray strip (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1463,
+    "width": 1631,
     "height": 1600
   },
   "spine": {
-    "width": 124,
-    "height": 1524
+    "width": 194,
+    "height": 1523
   },
   "cover": {
-    "width": 1160,
-    "height": 1490
+    "width": 1317,
+    "height": 1499
   },
   "spine_quad": {
     "tl": [
-      9,
-      51
+      22,
+      70
     ],
     "tr": [
-      63,
-      37
+      66,
+      43
     ],
     "br": [
-      63,
-      1563
+      66,
+      1568
     ],
     "bl": [
-      9,
-      1549
+      22,
+      1541
     ]
   },
   "cover_quad": {
     "tl": [
-      270,
-      54
+      269,
+      55
     ],
     "tr": [
-      1431,
-      149
+      1587,
+      133
     ],
     "br": [
-      1431,
-      1451
+      1587,
+      1477
     ],
     "bl": [
-      270,
-      1546
+      269,
+      1556
     ]
   },
   "spine_source_frac": 0.2,
-  "spine_source": "right",
-  "cover_aspect": 1.003,
+  "spine_source": "left",
+  "spine_color": "#f6f6f6",
+  "cover_aspect": 1.013,
   "cover_fit": "stretch",
   "spine_layout": {
     "top": {
-      "max_w": 89,
-      "max_h": 198,
-      "center_y": 137,
+      "max_w": 116,
+      "max_h": 259,
+      "center_y": 152,
       "rotate": -90
     },
     "game": {
-      "max_w": 74,
-      "max_h": 945,
+      "max_w": 128,
+      "max_h": 838,
       "center_y": 762,
       "rotate": -90
     },
     "bottom": {
-      "max_w": 77,
-      "max_h": 152,
-      "center_y": 1372,
+      "max_w": 116,
+      "max_h": 228,
+      "center_y": 1363,
       "rotate": -90
     },
     "logo_alpha": 1.0
-  },
-  "spine_darken": 60
+  }
 }

@@ -81,7 +81,7 @@ Built-in profiles:
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px |
 | `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px |
-| `cd` | CD jewel case with a black tray strip | 1 463 × 1 600 px |
+| `cd` | CD jewel case with a black tray strip, white spine | 1 631 × 1 600 px |
 | `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px |
 | `ds` | Black DS-size case | 1 562 × 1 600 px |
 | `3ds` | White 3DS-size case | 1 577 × 1 600 px |
