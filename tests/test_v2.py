@@ -178,6 +178,19 @@ class TestRegistry:
         if ok:
             assert registry.get("dvd").geometry.cover_aspect == value
 
+    @pytest.mark.parametrize("name", ["dvd", "wii", "wii-red", "ds", "3ds"])
+    def test_no_gap_between_the_art_and_an_opaque_frame(self, name):
+        """The art must reach under the frame, or the background shows as a thin line."""
+        from engine.compositor import compose_cover
+        profile = ProfileRegistry(PROFILES).load().get(name)
+        box = compose_cover(solid((400, 400), (120, 120, 120, 255)), profile, RenderOptions(),
+                            template_img=load(profile.template_path))
+        for q in (profile.geometry.cover_quad, profile.geometry.spine_quad):
+            x      = (q.bl[0] + q.br[0]) // 2
+            y      = (q.bl[1] + q.br[1]) // 2
+            column = pixels(box)[y - 20:y + 5, x, 3]
+            assert column.min() >= 200
+
     def test_missing_cover_aspect_warns_only_for_fit_and_crop(self, tmp_path, caplog):
         import shutil
         from dataclasses import replace

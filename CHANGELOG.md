@@ -75,6 +75,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The background showed as a thin line between the art and the frame on most drawn profiles.
 - Web UI: a darken value of 0 was sent as 180 and a blur of 0 as 20.
 - **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
   a gap; the jagged edge of the tray is smooth too.
