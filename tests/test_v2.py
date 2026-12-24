@@ -2557,3 +2557,15 @@ class TestReviewFixes:
         assert (dest / "arcade" / "template.png").read_bytes() == b"newer"
         assert (dest / "mvs" / "template.png").read_bytes() == old
         assert (dest / "dvd" / "template.png").read_bytes() == new
+
+    def test_fast_shadow_blur_looks_like_the_exact_one(self):
+        from engine.ground import _blur
+        with solid((400, 300), (0, 0, 0, 0)) as exact:
+            with solid((200, 40), (0, 0, 0, 255)) as band:
+                exact.composite(band, left=100, top=130)
+            with exact.clone() as fast:
+                _blur(fast, 20)
+                exact.blur(radius=0, sigma=20)
+                assert fast.size == exact.size
+                difference = pixels(fast).astype(int) - pixels(exact)
+        assert abs(difference[..., 3]).max() <= 4

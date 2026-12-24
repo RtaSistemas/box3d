@@ -31,6 +31,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The standalone executables update the built-in profiles that were never edited. Until now a folder used with
   an older version kept the old `mvs`, `arcade` and `dvd`. Edited profiles are still never touched.
 
+### Changed
+
+- The shadow of the large profiles renders about five times faster and looks the same.
+
 ## [3.0.8RC] — 2026-12
 
 ### Changed
