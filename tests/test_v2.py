@@ -2299,3 +2299,25 @@ def test_first_party_import_resolves(where, module, name):
     """Catches names removed from core/engine but still imported lazily."""
     import importlib
     assert hasattr(importlib.import_module(module), name), f"{where} imports {module}.{name}"
+
+
+class TestVisualReport:
+    """tests/run_visual_tests.py — the page used to approve profiles by eye."""
+
+    def test_every_profile_and_group_is_in_the_report(self):
+        from tests.run_visual_tests import GROUP_LABELS, OPTION_VARIANTS, profile_variants
+        registry = ProfileRegistry(PROFILES).load()
+        variants = profile_variants(registry) + OPTION_VARIANTS
+        assert {v.profile for v in variants if v.group == "1_profiles"} == set(registry.names())
+        assert {v.group for v in variants} == set(GROUP_LABELS)
+        assert len({v.id for v in variants}) == len(variants)
+
+    def test_report_uses_the_given_cover(self, tmp_path):
+        import shutil
+        from tests.run_visual_tests import main
+        (tmp_path / "covers" / "mvs").mkdir(parents=True)
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "mvs" / "Fish & Chips.webp")
+        assert main(["--out", str(tmp_path), "--covers", str(tmp_path / "covers"), "--groups", "1_profiles"]) == 0
+        html = (tmp_path / "report.html").read_text(encoding="utf-8")
+        assert "Fish &amp; Chips" in html and "{{" not in html
+        assert html.count("data:image/webp;base64,") == len(ProfileRegistry(PROFILES).load())

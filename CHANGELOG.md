@@ -27,6 +27,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
+  every current option, with full-screen zoom that also works on phones. `--covers` uses your covers.
 - **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
   `gba`, `superfamicom`, `cd` and `ds` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
   the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the

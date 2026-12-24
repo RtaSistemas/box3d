@@ -567,7 +567,7 @@ box3d/
     ├── test_v2.py       ← unit + integration tests
     ├── test_web.py      ← FastAPI / SSE tests (skipped if [web] not installed)
     ├── visual/          ← snapshot tests against committed PNG baselines
-    ├── run_visual_tests.py
+    ├── run_visual_tests.py  ← visual report (page: visual_report.html)
     └── assets/          ← Fixtures: cover, marquee, logos, templates
 ```
 
@@ -832,15 +832,19 @@ pytest tests/test_web.py -v    # skipped automatically if [web] extra not instal
 pytest tests/ -v               # adds web API and visual snapshots
 ```
 
-### Visual regression tests
+### Visual report
+
+A page with every profile and every render option. Tap an image for the full-screen view: wheel,
+pinch or buttons to zoom, drag to move, arrows for the next one. New profiles appear by themselves.
 
 ```bash
 python tests/run_visual_tests.py
 python tests/run_visual_tests.py --open    # open HTML report
 python tests/run_visual_tests.py --workers 8
+python tests/run_visual_tests.py --covers ~/capas    # your covers: ~/capas/<profile>/<game>.png
 ```
 
-Output written to `tests/visual_output/` (gitignored).
+Output written to `tests/visual_output/` (gitignored); `report.html` is self-contained and can be shared.
 
 ---
 

@@ -3,8 +3,8 @@
 #
 # Uso:
 #   ./test.sh
-#   ./test.sh --profile mvs --workers 8
-#   ./test.sh --dry-run --verbose
+#   ./test.sh --open --workers 8
+#   ./test.sh --covers ~/capas
 #
 # PYTHONPATH aponta para a raiz do projecto para que os módulos
 # core/, engine/ e cli/ sejam importáveis directamente.

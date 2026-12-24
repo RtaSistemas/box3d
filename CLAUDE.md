@@ -149,10 +149,11 @@ pytest tests/test_web.py -v
 # Full suite (adds web API and visual snapshots)
 pytest tests/ -v
 
-# Visual regression tests
+# Visual report: every profile and option, page template in tests/visual_report.html
 python tests/run_visual_tests.py
 python tests/run_visual_tests.py --open     # Open HTML report
 python tests/run_visual_tests.py --workers 8
+python tests/run_visual_tests.py --covers <dir>   # own covers: <dir>/<profile>/<game>.png
 
 # CLI structural validation
 ./test_cli_variations.sh
