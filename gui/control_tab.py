@@ -7,6 +7,7 @@ that the Designer tab can live alongside without file-size concerns.
 """
 from __future__ import annotations
 
+import io
 import logging
 import os
 import platform
@@ -14,12 +15,13 @@ import queue
 import subprocess
 import sys
 import threading
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Callable
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageTk
 
 # ── Path bootstrap (works from installed package and `python -m`) ─────────────
 _ROOT = Path(__file__).parent.parent
@@ -63,6 +65,7 @@ class ControlTab:
         self._current_format  = "webp"
         self._last_output_dir: Path | None = None
         self._preview_ctk_img = None
+        self._preview_full: Image.Image | None = None
 
         # 3-column layout inside the tab frame
         parent.grid_columnconfigure(0, weight=0, minsize=340)
@@ -116,6 +119,25 @@ class ControlTab:
         )
         self._btn_check.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
         r += 1
+
+        test_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
+        test_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
+        test_row.grid_columnconfigure(1, weight=1)
+        r += 1
+        self._btn_test = ctk.CTkButton(
+            test_row, text="🖼  Test one cover",
+            height=30, corner_radius=6,
+            fg_color="transparent", border_color=_BORDER, border_width=1,
+            text_color=_TEXT, hover_color=_PANEL2,
+            font=F(12),
+            command=self._start_test,
+        )
+        self._btn_test.grid(row=0, column=0, sticky="w")
+        self._test_entry = ctk.CTkEntry(
+            test_row, height=30, placeholder_text="first cover",
+            fg_color=_PANEL2, border_color=_BORDER, text_color=_TEXT, font=F(12),
+        )
+        self._test_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
 
         # ── Profile ──────────────────────────────────────────────────────────
         r = self._heading(self._cfg, "▸ PROFILE", r)
@@ -405,7 +427,8 @@ class ControlTab:
         self._prev_idle_lbl.grid(row=r, column=0, padx=12, pady=20)
         r += 1
 
-        self._prev_img_lbl = ctk.CTkLabel(self._right, text="")
+        self._prev_img_lbl = ctk.CTkLabel(self._right, text="", cursor="hand2")
+        self._prev_img_lbl.bind("<Button-1>", self._enlarge_preview)
         self._prev_img_lbl.grid(row=r, column=0, padx=12, pady=(0, 4))
         self._prev_img_lbl.grid_remove()
         r += 1
@@ -667,34 +690,27 @@ class ControlTab:
     # Render
     # =========================================================================
 
-    def _start_render(self) -> None:
-        if self._rendering:
-            return
-
+    def _build_pipeline(self) -> RenderPipeline | None:
+        """Read the form.  Shows a message and returns ``None`` when a value is wrong."""
         profile_name = self._profile_var.get()
-        if profile_name not in self._profiles_map:
+        profile      = self._profiles_map.get(profile_name)
+        if profile is None:
             messagebox.showerror("Error", f"Profile '{profile_name}' not found.")
-            return
+            return None
 
-        # F-21: validate string first, then construct Path, then mkdir
         covers_str = self._covers_var.get().strip()
         output_str = self._output_var.get().strip()
 
         if not covers_str:
             messagebox.showerror("Error", "Covers directory cannot be empty.")
-            return
-        if not output_str:
-            messagebox.showerror("Error", "Output directory cannot be empty.")
-            return
+            return None
 
         covers_dir = Path(covers_str)
         output_dir = Path(output_str)
 
         if not covers_dir.is_dir():
             messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_dir}")
-            return
-
-        output_dir.mkdir(parents=True, exist_ok=True)
+            return None
 
         # F-09: parse each numeric field independently with field-specific messages
         workers_raw = self._workers_var.get().strip()
@@ -704,7 +720,7 @@ class ControlTab:
                 raise ValueError
         except ValueError:
             messagebox.showerror("Error", "Workers must be a positive integer or 'auto'.")
-            return
+            return None
 
         try:
             blur = int(self._blur_var.get() or 20)
@@ -712,7 +728,7 @@ class ControlTab:
                 raise ValueError
         except ValueError:
             messagebox.showerror("Error", "Blur radius must be an integer between 0 and 100.")
-            return
+            return None
 
         try:
             darken_raw = self._darken_var.get().strip()
@@ -721,7 +737,7 @@ class ControlTab:
                 raise ValueError
         except ValueError:
             messagebox.showerror("Error", "Darken alpha must be an integer between 0 and 255, or 'auto' for the profile default.")
-            return
+            return None
 
         try:
             opacity_pct = int(self._template_opacity_var.get() or 100)
@@ -730,7 +746,7 @@ class ControlTab:
             template_opacity = opacity_pct / 100.0
         except ValueError:
             messagebox.showerror("Error", "Opacity must be an integer between 0 and 100.")
-            return
+            return None
 
         spine_raw = self._spine_source_var.get()
         spine_src = None if spine_raw in ("", "auto") else spine_raw   # type: ignore[assignment]
@@ -757,30 +773,69 @@ class ControlTab:
         marquees_raw = self._marquees_var.get().strip()
         marquees_dir = Path(marquees_raw) if marquees_raw else None
 
-        self._current_format  = self._format_var.get()
-        self._last_output_dir = output_dir
+        no_logos       = self._no_logos_var.get()
+        no_fixed_logos = self._no_fixed_logos_var.get()
+        logo_paths = {} if (no_logos or no_fixed_logos) else {
+            "top":    _auto_logo(profile.root / "assets", "logo_top"),
+            "bottom": _auto_logo(profile.root / "assets", "logo_bottom"),
+        }
+        return RenderPipeline(
+            profile        = profile,
+            covers_dir     = covers_dir,
+            output_dir     = output_dir,
+            options        = options,
+            logo_paths     = logo_paths,
+            marquees_dir   = marquees_dir or (profile.root / "assets"),
+            no_logos       = no_logos,
+            no_game_logo   = self._no_game_logo_var.get(),
+            no_fixed_logos = no_fixed_logos,
+        )
+
+    def _start_render(self) -> None:
+        if self._rendering:
+            return
+        if not self._output_var.get().strip():
+            messagebox.showerror("Error", "Output directory cannot be empty.")
+            return
+        pipeline = self._build_pipeline()
+        if pipeline is None:
+            return
+        pipeline.output_dir.mkdir(parents=True, exist_ok=True)
+
+        self._current_format  = pipeline.options.output_format
+        self._last_output_dir = pipeline.output_dir
         self._set_busy("● RENDERING")
 
-        profile = self._profiles_map[profile_name]
-        self._log(f"▶  Profile: {profile_name}  |  Covers: {covers_dir}")
-        self._log(f"🔧 Warp: {get_backend_label(options.warp_kernel)}")
+        self._log(f"▶  Profile: {pipeline.profile.name}  |  Covers: {pipeline.covers_dir}")
+        self._log(f"🔧 Warp: {get_backend_label(pipeline.options.warp_kernel)}")
         self._log("─" * 52)
 
-        threading.Thread(
-            target=self._run_pipeline,
-            args=(profile, covers_dir, output_dir, options,
-                  marquees_dir, self._no_logos_var.get(),
-                  self._no_game_logo_var.get(),
-                  self._no_fixed_logos_var.get()),
-            daemon=True,
-        ).start()
-
+        threading.Thread(target=self._run_pipeline, args=(pipeline,), daemon=True).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_pipeline(
-        self, profile, covers_dir, output_dir, options, marquees_dir,
-        no_logos, no_game_logo, no_fixed_logos,
-    ) -> None:
+    def _start_test(self) -> None:
+        """Render one cover with the current options and show it, without saving."""
+        if self._rendering:
+            return
+        pipeline = self._build_pipeline()
+        if pipeline is None:
+            return
+        self._set_busy("● TESTING")
+        self._log("🖼 Testing one cover…")
+        threading.Thread(
+            target=self._run_test, args=(pipeline, self._test_entry.get()), daemon=True,
+        ).start()
+        self._parent.after(100, self._poll_queue)
+
+    def _run_test(self, pipeline: RenderPipeline, name: str) -> None:
+        try:
+            cover, data = pipeline.render_test(name)
+        except Exception as exc:
+            self._queue.put({"type": "fatal", "message": str(exc)})
+            return
+        self._queue.put({"type": "tested", "cover": cover, "data": data})
+
+    def _run_pipeline(self, pipeline: RenderPipeline) -> None:
         from core.models import CoverResult
 
         first_stem: str | None = None
@@ -799,21 +854,6 @@ class ControlTab:
             })
 
         try:
-            logo_paths = {} if (no_logos or no_fixed_logos) else {
-                "top":    _auto_logo(profile.root / "assets", "logo_top"),
-                "bottom": _auto_logo(profile.root / "assets", "logo_bottom"),
-            }
-            pipeline = RenderPipeline(
-                profile        = profile,
-                covers_dir     = covers_dir,
-                output_dir     = output_dir,
-                options        = options,
-                logo_paths     = logo_paths,
-                marquees_dir   = marquees_dir or (profile.root / "assets"),
-                no_logos       = no_logos,
-                no_game_logo   = no_game_logo,
-                no_fixed_logos = no_fixed_logos,
-            )
             report = pipeline.run(on_progress=on_progress, stop_event=self._cancel_event)
         except Exception as exc:
             self._queue.put({"type": "fatal", "message": str(exc)})
@@ -841,6 +881,7 @@ class ControlTab:
         self._rendering = True
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
+        self._btn_test.configure(state="disabled")
         self._btn_render.configure(
             state="normal", text="⏹  CANCEL",
             border_color=_ERROR, text_color=_ERROR,
@@ -855,6 +896,7 @@ class ControlTab:
     def _set_idle(self) -> None:
         self._rendering = False
         self._btn_check.configure(state="normal")
+        self._btn_test.configure(state="normal")
         self._btn_render.configure(
             state="normal", text="▶  START RENDER",
             border_color=_ACCENT, text_color=_ACCENT,
@@ -927,6 +969,13 @@ class ControlTab:
             for line in event["lines"]:
                 self._log(line)
 
+        elif etype == "tested":
+            self._set_idle()
+            self._on_status("● TESTED", _OK)
+            self._progress_bar.set(1.0)
+            self._log(f"✔  {event['cover']} — not saved; click the preview to enlarge it")
+            self._show_preview_image(io.BytesIO(event["data"]), event["cover"])
+
         elif etype == "progress":
             icon  = {"ok": "✔", "skip": "⊘", "dry": "◌"}.get(event["status"], "✘")
             t     = f"  ({event['elapsed']}s)" if event["elapsed"] > 0 else ""
@@ -976,9 +1025,27 @@ class ControlTab:
                 self._show_preview_image(path, stem)
                 return
 
-    def _show_preview_image(self, path: Path, stem: str = "") -> None:
+    def _enlarge_preview(self, _event: object = None) -> None:
+        """Open the image in the preview panel in a window as large as the screen allows."""
+        if self._preview_full is None:
+            return
+        win = ctk.CTkToplevel(self._parent)
+        win.title(self._prev_stem_lbl.cget("text") or "Preview")
+        img = self._preview_full.copy()
+        img.thumbnail((int(win.winfo_screenwidth() * .85), int(win.winfo_screenheight() * .85)),
+                      Image.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        lbl = tk.Label(win, image=photo, bg=_PANEL2, borderwidth=0)
+        lbl.image = photo  # prevent GC
+        lbl.pack(fill="both", expand=True)
+        for event in ("<Button-1>", "<Escape>"):
+            win.bind(event, lambda _e: win.destroy())
+        win.after(200, win.focus_force)
+
+    def _show_preview_image(self, source: Path | io.BytesIO, stem: str = "") -> None:
         try:
-            img     = Image.open(path).convert("RGBA")
+            img     = Image.open(source).convert("RGBA")
+            self._preview_full = img.copy()
             img.thumbnail((260, 260), Image.LANCZOS)
             ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
             self._prev_img_lbl.configure(image=ctk_img)

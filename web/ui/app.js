@@ -26,6 +26,7 @@ const inputMarquees  = $('input-marquees');
 const btnRender      = $('btn-render');
 const btnLabel       = $('btn-label');
 const btnCheck       = $('btn-check');
+const btnTest        = $('btn-test');
 
 const cardIdle       = $('card-idle');
 const cardProgress   = $('card-progress');
@@ -166,6 +167,7 @@ function _updateRenderButton() {
     .every(e => e.el.classList.contains('path-valid'));
   btnRender.disabled = !ok;
   btnCheck.disabled  = !inputCovers.classList.contains('path-valid');
+  btnTest.disabled   = btnCheck.disabled;
 }
 
 // ─── Folder buttons ─────────────────────────────────────────────────────────
@@ -240,7 +242,7 @@ function _buildPayload() {
     output_dir:    inputOutput.value.trim(),
     marquees_dir:  inputMarquees.value.trim() || null,
     workers:       parseInt($('opt-workers').value, 10) || 4,
-    blur_radius:   parseInt($('opt-blur').value,    10) || 20,
+    blur_radius:   $('opt-blur').value === '' ? 20 : parseInt($('opt-blur').value, 10),
     darken_alpha:  $('opt-darken').value === '' ? null : parseInt($('opt-darken').value, 10),
     cover_fit:     $('opt-cover-fit').value || null,
     spine_source:  $('opt-spine-source').value || null,
@@ -278,6 +280,33 @@ async function checkCovers() {
     data.lines.forEach(_appendLog);
   } catch (err) {
     _appendLog(`✘ Check failed: ${err.message}`);
+  }
+  _setRendering(false);
+}
+
+async function testCover() {
+  if (_rendering) return;
+
+  _setRendering(true, '⏳ TESTING…');
+  _resetProgress();
+  _showProgressPanel();
+  _appendLog('🖼 Testing one cover…');
+
+  try {
+    const res = await fetch('/api/test-cover', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ ..._buildPayload(), cover: $('input-test').value.trim() }),
+    });
+    if (!res.ok) {
+      const { detail } = await res.json();
+      throw new Error(typeof detail === 'string' ? detail : 'Invalid option value');
+    }
+    const name = decodeURIComponent(res.headers.get('X-Cover'));
+    _showLivePreview(URL.createObjectURL(await res.blob()), name);
+    _appendLog(`✔ ${name} — not saved; click the preview to see it full size`);
+  } catch (err) {
+    _appendLog(`✘ Test failed: ${err.message}`);
   }
   _setRendering(false);
 }
@@ -380,8 +409,13 @@ async function startRender() {
  */
 function _updateLivePreview(stem, fmt) {
   if (!livePreviewImg) return;
-  livePreviewImg.src = `/api/preview/${encodeURIComponent(stem)}.${fmt}?t=${Date.now()}`;
-  livePreviewImg.alt = stem;
+  _showLivePreview(`/api/preview/${encodeURIComponent(stem)}.${fmt}?t=${Date.now()}`, stem);
+}
+
+function _showLivePreview(src, name) {
+  if (livePreviewImg.src.startsWith('blob:')) URL.revokeObjectURL(livePreviewImg.src);
+  livePreviewImg.src = src;
+  livePreviewImg.alt = name;
   livePreviewImg.classList.remove('hidden');
   if (livePreviewIdle) livePreviewIdle.classList.add('hidden');
 }
@@ -430,6 +464,7 @@ function _setRendering(state, label = '⏳ RENDERING…') {
     btnRender.classList.add('rendering');
     btnRender.disabled    = true;
     btnCheck.disabled     = true;
+    btnTest.disabled      = true;
     btnLabel.textContent  = label;
   } else {
     btnRender.classList.remove('rendering');
@@ -521,6 +556,8 @@ profileSelect.addEventListener('change', _onProfileChange);
 
 btnRender.addEventListener('click', startRender);
 btnCheck.addEventListener('click', checkCovers);
+btnTest.addEventListener('click', testCover);
+livePreviewImg.addEventListener('click', () => window.open(livePreviewImg.src, '_blank'));
 
 btnCloseModal.addEventListener('click', () => {
   summaryOverlay.classList.add('hidden');

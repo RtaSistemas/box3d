@@ -34,11 +34,12 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import AsyncGenerator
+from typing import TYPE_CHECKING, AsyncGenerator
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Annotated, Literal
@@ -48,6 +49,9 @@ from cli.utils import auto_logo as _auto_logo
 from core.models import CoverResult, RenderOptions, WarpKernel
 from core.registry import ProfileRegistry, ProfileError
 from core.version import __version__
+
+if TYPE_CHECKING:
+    from core.pipeline import RenderPipeline
 
 app = FastAPI(
     title="Box3D Web Control Center",
@@ -116,6 +120,11 @@ class RenderRequest(BaseModel):
     rgb_matrix:   Annotated[
         list[Annotated[float, Field(ge=0.0, le=5.0)]], Field(min_length=3, max_length=3)
     ] | None = Field(None, description="[r, g, b] channel scale factors (0.0–5.0)")
+
+
+class TestCoverRequest(RenderRequest):
+    output_dir: str = Field("", description="Not used: the image is returned, not saved")
+    cover:      str = Field("", description="Part of a cover's file name (default: the first cover)")
 
 
 class CheckRequest(BaseModel):
@@ -247,49 +256,18 @@ def check(payload: CheckRequest) -> JSONResponse:
     return JSONResponse({"clean": report.clean, "lines": report.lines()})
 
 
-@app.post("/api/render", summary="Start an async render job")
-async def start_render(
-    payload: RenderRequest,
-    background_tasks: BackgroundTasks,
-) -> JSONResponse:
-    """
-    Validate inputs and start a render job in a background thread.
-
-    Returns ``{"status": "started"}`` immediately so the caller can begin
-    consuming ``/api/progress`` without waiting for the full batch to finish.
-    Returns ``{"status": "busy"}`` (HTTP 409) when another render is in progress.
-    Returns ``{"status": "error", "detail": "..."}`` on validation failure.
-    """
-    # --- Reject concurrent renders to prevent queue/state corruption ---
-    if _render_lock.locked():
-        return JSONResponse(
-            {"status": "busy", "detail": "A render is already in progress."},
-            status_code=409,
-        )
-
-    # --- Registry & profile lookup ---
+def _build_pipeline(payload: RenderRequest) -> RenderPipeline:
+    """Turn a request into a pipeline.  Raises ``ValueError`` when it cannot be rendered."""
     try:
-        registry = _get_registry()
-        profile  = registry.get(payload.profile)
+        profile = _get_registry().get(payload.profile)
     except (ProfileError, KeyError) as exc:
-        return JSONResponse({"status": "error", "detail": str(exc)}, status_code=400)
+        raise ValueError(str(exc)) from exc
 
-    # --- Path resolution ---
-    covers_dir   = Path(payload.covers_dir)
-    output_dir   = Path(payload.output_dir)
-    marquees_dir = Path(payload.marquees_dir) if payload.marquees_dir else None
-
+    covers_dir = Path(payload.covers_dir)
     if not covers_dir.is_dir():
-        return JSONResponse(
-            {"status": "error", "detail": f"covers_dir not found: {covers_dir}"},
-            status_code=400,
-        )
-
+        raise ValueError(f"covers_dir not found: {covers_dir}")
     if payload.spine_title and payload.title_names and not Path(payload.title_names).is_file():
-        return JSONResponse(
-            {"status": "error", "detail": f"Names list not found: {payload.title_names}"},
-            status_code=400,
-        )
+        raise ValueError(f"Names list not found: {payload.title_names}")
 
     # --- RGB matrix ---
     # RenderOptions.rgb_matrix expects the diagonal matrix string consumed by
@@ -320,6 +298,66 @@ async def start_render(
         dry_run          = payload.dry_run,
     )
 
+    from core.pipeline import RenderPipeline
+
+    logo_paths = {} if (payload.no_logos or payload.no_fixed_logos) else {
+        "top":    _auto_logo(profile.root / "assets", "logo_top"),
+        "bottom": _auto_logo(profile.root / "assets", "logo_bottom"),
+    }
+    return RenderPipeline(
+        profile        = profile,
+        covers_dir     = covers_dir,
+        output_dir     = Path(payload.output_dir),
+        options        = options,
+        logo_paths     = logo_paths,
+        marquees_dir   = Path(payload.marquees_dir) if payload.marquees_dir else (profile.root / "assets"),
+        no_logos       = payload.no_logos,
+        no_game_logo   = payload.no_game_logo,
+        no_fixed_logos = payload.no_fixed_logos,
+    )
+
+
+@app.post("/api/test-cover", summary="Render one cover with the given options")
+def render_test_cover(payload: TestCoverRequest) -> Response:
+    """Return the image itself; ``X-Cover`` holds the file name of the cover used."""
+    if _render_lock.locked():
+        return JSONResponse(
+            {"status": "busy", "detail": "A render is already in progress."},
+            status_code=409,
+        )
+    try:
+        cover, data = _build_pipeline(payload).render_test(payload.cover)
+    except Exception as exc:
+        return JSONResponse({"status": "error", "detail": str(exc)}, status_code=400)
+    return Response(data, media_type=f"image/{payload.output_format}",
+                    headers={"X-Cover": quote(cover)})
+
+
+@app.post("/api/render", summary="Start an async render job")
+async def start_render(
+    payload: RenderRequest,
+    background_tasks: BackgroundTasks,
+) -> JSONResponse:
+    """
+    Validate inputs and start a render job in a background thread.
+
+    Returns ``{"status": "started"}`` immediately so the caller can begin
+    consuming ``/api/progress`` without waiting for the full batch to finish.
+    Returns ``{"status": "busy"}`` (HTTP 409) when another render is in progress.
+    Returns ``{"status": "error", "detail": "..."}`` on validation failure.
+    """
+    # --- Reject concurrent renders to prevent queue/state corruption ---
+    if _render_lock.locked():
+        return JSONResponse(
+            {"status": "busy", "detail": "A render is already in progress."},
+            status_code=409,
+        )
+
+    try:
+        pipeline = _build_pipeline(payload)
+    except ValueError as exc:
+        return JSONResponse({"status": "error", "detail": str(exc)}, status_code=400)
+
     # --- Drain any stale events from a previous run ---
     while not _progress_queue.empty():
         _progress_queue.get_nowait()
@@ -327,25 +365,7 @@ async def start_render(
     def _run_pipeline() -> None:
         """Executed in a worker thread via asyncio.to_thread()."""
         global _last_output_dir
-        _last_output_dir = output_dir
-
-        from core.pipeline import RenderPipeline
-
-        logo_paths = {} if (payload.no_logos or payload.no_fixed_logos) else {
-            "top":    _auto_logo(profile.root / "assets", "logo_top"),
-            "bottom": _auto_logo(profile.root / "assets", "logo_bottom"),
-        }
-        pipeline = RenderPipeline(
-            profile        = profile,
-            covers_dir     = covers_dir,
-            output_dir     = output_dir,
-            options        = options,
-            logo_paths     = logo_paths,
-            marquees_dir   = marquees_dir or (profile.root / "assets"),
-            no_logos       = payload.no_logos,
-            no_game_logo   = payload.no_game_logo,
-            no_fixed_logos = payload.no_fixed_logos,
-        )
+        _last_output_dir = pipeline.output_dir
 
         first_stem: str | None = None
 
@@ -386,7 +406,7 @@ async def start_render(
     background_tasks.add_task(_locked_run)
 
     return JSONResponse({"status": "started", "profile": payload.profile,
-                         "covers_dir": str(covers_dir)})
+                         "covers_dir": payload.covers_dir})
 
 
 @app.post("/api/open-folder", summary="Open a directory in the native file manager")

@@ -2335,3 +2335,58 @@ class TestVisualReport:
         html = (tmp_path / "report.html").read_text(encoding="utf-8")
         assert "Fish &amp; Chips" in html and "{{" not in html
         assert html.count("data:image/webp;base64,") == len(ProfileRegistry(PROFILES).load())
+
+
+class TestTestCover:
+    """RenderPipeline.render_test — one cover before the batch."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        (d / "sub").mkdir(parents=True)
+        for name in ("Alpha.webp", "Beta 2.webp", "sub/Beta.webp"):
+            shutil.copy(ASSETS / "cover.webp", d / name)
+        return d
+
+    def _pipeline(self, covers, out, **options):
+        from core.pipeline import RenderPipeline
+        return RenderPipeline(ProfileRegistry(PROFILES).load().get("mvs"), covers, out,
+                              RenderOptions(**options))
+
+    def test_same_image_as_the_batch_and_nothing_written(self, covers, tmp_path):
+        out  = tmp_path / "out"
+        pipe = self._pipeline(covers, out, output_format="png", spine_title=True, shadow=True)
+        name, data = pipe.render_test()
+        assert name == "Alpha.webp" and not out.exists()
+        pipe.run()
+        assert data == (out / "Alpha.png").read_bytes()
+
+    def test_cover_is_chosen_by_name(self, covers, tmp_path):
+        from core.pipeline import _pick_cover
+        assert _pick_cover(covers, "").name == "Alpha.webp"
+        assert _pick_cover(covers, "beta").name == "Beta.webp"      # the exact name wins
+        assert _pick_cover(covers, "ta 2").name == "Beta 2.webp"
+        assert _pick_cover(covers, "Beta.webp").name == "Beta.webp"
+        with pytest.raises(ValueError, match="No cover matches 'zelda'"):
+            _pick_cover(covers, "zelda")
+        with pytest.raises(ValueError, match="No cover images"):
+            _pick_cover(tmp_path / "missing", "")
+
+    def test_bad_assets_raise(self, covers, tmp_path):
+        with pytest.raises(OSError):
+            self._pipeline(covers, tmp_path, spine_title=True,
+                           title_names=tmp_path / "none.xml").render_test()
+
+    def test_cli_writes_only_the_test_file(self, covers, tmp_path):
+        from cli.main import build_parser, cmd_render
+        registry, out = ProfileRegistry(PROFILES).load(), tmp_path / "out"
+
+        def run(*extra):
+            return cmd_render(build_parser().parse_args(
+                ["render", "-p", "mvs", "-i", str(covers), "-o", str(out), *extra]), registry)
+
+        assert run("--test", "zelda") == 1
+        assert run("--test") == 0
+        assert run("--test", "beta", "-f", "png") == 0
+        assert sorted(f.name for f in out.iterdir()) == ["box3d-test.png", "box3d-test.webp"]

@@ -144,6 +144,32 @@ def _find_covers(directory: Path) -> list[Path]:
     )
 
 
+def _pick_cover(directory: Path, name: str) -> Path:
+    """The cover called *name* (or containing it); the first one when *name* is empty."""
+    covers = _find_covers(directory)
+    if not covers:
+        raise ValueError(f"No cover images found in {directory}")
+    wanted = name.strip().lower()
+    for cover in covers:
+        if wanted in (cover.stem.lower(), cover.name.lower()):
+            return cover
+    for cover in covers:
+        if wanted in cover.relative_to(directory).as_posix().lower():
+            return cover
+    raise ValueError(f"No cover matches '{name.strip()}' in {directory}")
+
+
+def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
+    """Write through a temporary file, so that a crash never leaves a partial image."""
+    tmp_path = path.with_name(tmp_name)
+    try:
+        tmp_path.write_bytes(data)
+        tmp_path.replace(path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def _share_cpu(workers: int) -> None:
     """Split the CPU between our workers and ImageMagick's own OpenMP threads."""
     limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
@@ -273,6 +299,30 @@ class RenderPipeline:
         if unknown:
             log.warning("Not in the names list, the file name is used instead: %s%s",
                         ", ".join(unknown[:10]), ", …" if len(unknown) > 10 else "")
+
+    # ------------------------------------------------------------------
+    # Test cover
+    # ------------------------------------------------------------------
+
+    def render_test(self, name: str = "") -> tuple[str, bytes]:
+        """
+        Render one cover exactly as ``run`` would and return ``(file name, encoded image)``.
+
+        Nothing is written: a test left in the output folder would be taken for a finished
+        cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
+        """
+        cover = _pick_cover(self.covers_dir, name)
+        if not self._validate():
+            raise ValueError("Validation failed — see log for details")
+        if self.options.spine_title and self.options.title_names is not None:
+            self._load_names(self.options.title_names, [cover])
+        _share_cpu(1)
+        image = self._compose(
+            cover, _safe_open(self.profile.template_path),
+            None if self._skip_fixed_logos else self._load_logo("top"),
+            None if self._skip_fixed_logos else self._load_logo("bottom"),
+        )
+        return cover.name, _encode(image, self.options.output_format)
 
     # ------------------------------------------------------------------
     # Main run
@@ -436,6 +486,36 @@ class RenderPipeline:
             breaker_tripped=breaker_tripped,
         )
 
+    def _compose(
+        self,
+        cover_path:      Path,
+        template_img:    Image,
+        top_logo_img:    Image | None,
+        bottom_logo_img: Image | None,
+    ) -> Image:
+        """Read one cover with its game logo or title and build the box."""
+        from engine.compositor import compose_cover
+
+        # --- Disk read: cover + game logo (OOM Hardened) ---
+        cover_img     = _safe_open(cover_path)
+        game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
+
+        title = None
+        if self.options.spine_title and not self._skip_game_logo:
+            title = self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem)
+
+        # --- Pure composition (zero I/O) ---
+        return compose_cover(
+            cover_img    = cover_img,
+            profile      = self.profile,
+            options      = self.options,
+            game_logo    = game_logo_img,
+            top_logo     = top_logo_img,
+            bottom_logo  = bottom_logo_img,
+            template_img = template_img,
+            title        = title,
+        )
+
     def _process_one(
         self,
         cover_path:      Path,
@@ -449,8 +529,6 @@ class RenderPipeline:
         All disk I/O is concentrated here — engine/ is I/O-free.
         Checks stop_event before starting work for cooperative cancellation.
         """
-        from engine.compositor import compose_cover
-
         rel  = cover_path.relative_to(self.covers_dir)
         stem = str(rel.with_suffix(""))  # relative path used by GUI preview to locate output
         t0   = time.perf_counter()
@@ -471,36 +549,13 @@ class RenderPipeline:
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
-            # --- Disk read: cover + game logo (OOM Hardened) ---
-            cover_img     = _safe_open(cover_path)
-            game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
-
-            title = None
-            if self.options.spine_title and not self._skip_game_logo:
-                title = self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem)
-
-            # --- Pure composition (zero I/O) ---
-            result_img = compose_cover(
-                cover_img    = cover_img,
-                profile      = self.profile,
-                options      = self.options,
-                game_logo    = game_logo_img,
-                top_logo     = top_logo_img,
-                bottom_logo  = bottom_logo_img,
-                template_img = template_img,
-                title        = title,
-            )
+            result_img = self._compose(cover_path, template_img, top_logo_img, bottom_logo_img)
 
             # --- Disk write: atomic temp+rename ---
             # A crash mid-write must never leave a partial file at output_path,
             # because --skip-existing would then accept it.
-            tmp_path = output_path.with_name(f"{cover_path.name}.tmp")
-            try:
-                tmp_path.write_bytes(_encode(result_img, self.options.output_format))
-                tmp_path.replace(output_path)
-            except Exception:
-                tmp_path.unlink(missing_ok=True)
-                raise
+            write_atomic(output_path, _encode(result_img, self.options.output_format),
+                         f"{cover_path.name}.tmp")
 
             elapsed = time.perf_counter() - t0
             log.info("✔  %-46s (%.2fs)", str(rel), elapsed)

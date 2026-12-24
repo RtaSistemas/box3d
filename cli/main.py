@@ -133,6 +133,9 @@ Examples:
                           help="Number of parallel workers, or 'auto' to use os.cpu_count()")
     render_p.add_argument("--dry-run", action="store_true",
                           help="Simulate pipeline without rendering")
+    render_p.add_argument("--test", nargs="?", const="", metavar="GAME",
+                          help="Render one cover to box3d-test.* in the output directory and stop: "
+                               "the first, or the one whose file name contains GAME")
 
     # --- Check ---
     check_p = subparsers.add_parser(
@@ -285,7 +288,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         dry_run          = args.dry_run,
     )
 
-    from core.pipeline import RenderPipeline
+    from core.pipeline import RenderPipeline, write_atomic
     pipeline = RenderPipeline(
         profile        = profile,
         covers_dir     = covers_dir,
@@ -297,6 +300,18 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
     )
+
+    if args.test is not None:
+        target = output_dir / f"box3d-test.{options.output_format}"
+        try:
+            cover, data = pipeline.render_test(args.test)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            write_atomic(target, data, f"{target.name}.tmp")
+        except Exception as exc:
+            log.error("Test failed: %s", exc)
+            return 1
+        log.info("Test of %s: %s", cover, target)
+        return 0
 
     _progress_shown = False
 

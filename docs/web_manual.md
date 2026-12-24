@@ -213,6 +213,14 @@ wrong shape for the profile, blurry, blank, unreadable, look alike or would writ
 
 ---
 
+## Testing One Cover
+
+Click **🖼 Test one cover** to see a finished box with the options on screen before the whole batch.
+The field beside the button takes part of a file name; empty means the first cover. The image is not
+saved. Click the preview to see it full size, change an option and test again.
+
+---
+
 ## Running a Render
 
 1. Select a profile.
@@ -330,6 +338,7 @@ The Control Center is backed by a REST API you can call directly:
 | `/api/profiles` | `GET` | — | List all profiles with name and dimensions |
 | `/api/validate-path` | `POST` | `{"path": "..."}` | Check if a path is an existing directory |
 | `/api/check` | `POST` | `{"profile": "...", "covers_dir": "..."}` | Report covers that would render badly (returns when done) |
+| `/api/test-cover` | `POST` | Same as `/api/render`, plus `"cover": "part of a file name"` | Returns the image of one cover; `X-Cover` holds its file name |
 | `/api/render` | `POST` | `RenderRequest` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | — | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | `{"path": "..."}` | Open a directory in the OS file manager |

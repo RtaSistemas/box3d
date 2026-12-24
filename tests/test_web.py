@@ -141,6 +141,34 @@ class TestCheck:
 
 
 # ===========================================================================
+# POST /api/test-cover
+# ===========================================================================
+
+class TestTestCover:
+    def _post(self, covers, **extra):
+        return client.post("/api/test-cover", json={
+            "profile": "mvs", "covers_dir": str(covers), **extra})
+
+    def test_returns_the_image_and_the_cover_name(self, tmp_path):
+        import shutil
+        from urllib.parse import unquote
+        assets = Path(__file__).parent / "assets"
+        shutil.copy(assets / "cover.webp", tmp_path / "Pokémon.webp")
+        resp = self._post(tmp_path, cover="pok", output_format="png")
+        assert resp.status_code == 200 and resp.headers["content-type"] == "image/png"
+        assert resp.content.startswith(b"\x89PNG")
+        assert unquote(resp.headers["x-cover"]) == "Pokémon.webp"
+        assert [f.name for f in tmp_path.iterdir()] == ["Pokémon.webp"]
+
+    def test_errors_are_explained(self, tmp_path):
+        assert "No cover images" in self._post(tmp_path).json()["detail"]
+        (tmp_path / "bad.png").write_bytes(b"not an image")
+        assert self._post(tmp_path).status_code == 400
+        assert "No cover matches" in self._post(tmp_path, cover="x").json()["detail"]
+        assert self._post(tmp_path / "missing").status_code == 400
+
+
+# ===========================================================================
 # POST /api/render — input validation only (no actual rendering in unit tests)
 # ===========================================================================
 

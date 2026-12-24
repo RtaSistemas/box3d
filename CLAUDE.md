@@ -195,6 +195,7 @@ box3d serve --host 0.0.0.0 --port 9000
 | POST | `/api/validate-path` | Check directory existence |
 | POST | `/api/render` | Start async batch render |
 | POST | `/api/check` | Pre-batch cover check |
+| POST | `/api/test-cover` | One cover with the given options; returns the image, saves nothing |
 | GET | `/api/progress` | Server-Sent Events stream (real-time progress) |
 | POST | `/api/open-folder` | Open native file manager |
 | GET | `/api/preview/{filename}` | Serve rendered images |
@@ -309,6 +310,7 @@ box3d render --profile <name>
   --output-format <fmt>   webp | png (default: webp)
   --skip-existing         Skip already-rendered files
   --dry-run               Validate inputs without rendering
+  --test [GAME]           Render one cover to box3d-test.* in the output directory and stop
   --no-rotate             Disable logo rotation on spine
   --no-spine              Skip spine strip entirely — render cover face only
   --shadow                Soft shadow under the box (enlarges the canvas)

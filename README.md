@@ -58,6 +58,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
 | **Multiple output formats** | WebP (q 95, default) or lossless PNG |
 | **Incremental batches** | `--skip-existing` skips already-rendered outputs |
+| **Test cover** | `--test [GAME]` renders one cover with the chosen options, to approve the look before the batch |
 | **Dry-run validation** | `--dry-run` validates inputs and reports without writing any files |
 | **Cooperative cancellation** | `stop_event` parameter on `RenderPipeline.run()` — clean thread-safe cancellation without exception injection |
 | **Localhost-only CORS** | Web server restricts cross-origin requests to `127.0.0.1` / `localhost` only — filesystem endpoints not callable from external pages |
@@ -241,6 +242,7 @@ box3d render --profile <name> [options]
 | `--output-format` | `-f` | `webp` | `webp` or `png` |
 | `--skip-existing` | `-s` | — | Skip covers that already have an output file |
 | `--dry-run` | | — | Validate inputs without writing any files |
+| `--test [GAME]` | | — | Render one cover to `box3d-test.*` in the output directory and stop: the first, or the one whose file name contains `GAME` |
 
 **Examples:**
 
@@ -360,6 +362,7 @@ box3d serve
 | `/api/profiles` | `GET` | List profiles with name and dimensions |
 | `/api/validate-path` | `POST` | Check if a path resolves to an existing directory |
 | `/api/check` | `POST` | Report covers that would render badly |
+| `/api/test-cover` | `POST` | Render one cover and return the image, without saving it |
 | `/api/render` | `POST` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | Open a directory in the OS file manager |
