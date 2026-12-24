@@ -4,50 +4,50 @@
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1260,
+    "width": 1240,
     "height": 2000
   },
   "spine": {
-    "width": 311,
-    "height": 1846
+    "width": 312,
+    "height": 1851
   },
   "cover": {
-    "width": 1072,
-    "height": 1846
+    "width": 1041,
+    "height": 1851
   },
   "spine_quad": {
     "tl": [
       6,
-      111
+      109
     ],
     "tr": [
-      182,
-      148
+      192,
+      143
     ],
     "br": [
-      201,
+      207,
       1994
     ],
     "bl": [
-      32,
-      1914
+      27,
+      1922
     ]
   },
   "cover_quad": {
     "tl": [
-      182,
-      148
+      192,
+      143
     ],
     "tr": [
-      1254,
-      38
+      1233,
+      36
     ],
     "br": [
-      1230,
-      1759
+      1214,
+      1767
     ],
     "bl": [
-      201,
+      207,
       1994
     ]
   },
@@ -57,23 +57,23 @@
   "cover_fit": "stretch",
   "spine_layout": {
     "game": {
-      "max_w": 249,
-      "max_h": 609,
-      "center_y": 960,
+      "max_w": 156,
+      "max_h": 1111,
+      "center_y": 1018,
       "rotate": -90
     },
     "top": {
-      "max_w": 193,
+      "max_w": 225,
       "max_h": 185,
-      "center_y": 295,
-      "rotate": -90
+      "center_y": 139,
+      "rotate": 0
     },
     "bottom": {
-      "max_w": 193,
-      "max_h": 185,
-      "center_y": 1643,
-      "rotate": -90
+      "max_w": 187,
+      "max_h": 130,
+      "center_y": 1758,
+      "rotate": 0
     },
-    "logo_alpha": 0.9
+    "logo_alpha": 1.0
   }
 }

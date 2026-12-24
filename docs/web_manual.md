@@ -79,7 +79,7 @@ Built-in profiles:
 | `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px |
 | `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px |
 | `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px |
-| `cardboard` | Upright cardboard box | 1 260 × 2 000 px |
+| `cardboard` | Upright cardboard box | 1 240 × 2 000 px |
 | `cardboard-wide` | Landscape cardboard box | 1 608 × 1 500 px |
 
 To add a custom profile, drop a directory into `profiles/` with a `profile.json` and `template.png`. It appears in the dropdown on the next page load.
