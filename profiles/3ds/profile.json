@@ -1,0 +1,80 @@
+{
+  "name": "3ds",
+  "description": "White 3DS-size case (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1443,
+    "height": 1600
+  },
+  "spine": {
+    "width": 161,
+    "height": 1486
+  },
+  "cover": {
+    "width": 1316,
+    "height": 1481
+  },
+  "spine_quad": {
+    "tl": [
+      8,
+      73
+    ],
+    "tr": [
+      79,
+      57
+    ],
+    "br": [
+      79,
+      1543
+    ],
+    "bl": [
+      8,
+      1527
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      79,
+      62
+    ],
+    "tr": [
+      1395,
+      156
+    ],
+    "br": [
+      1395,
+      1448
+    ],
+    "bl": [
+      79,
+      1543
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#f4f4f5",
+  "cover_aspect": 1.134,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 116,
+      "max_h": 193,
+      "center_y": 134,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 97,
+      "max_h": 921,
+      "center_y": 743,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 100,
+      "max_h": 149,
+      "center_y": 1337,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}

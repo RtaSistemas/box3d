@@ -557,7 +557,7 @@ box3d/
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
 │   ├── dvd/             ← DVD case  1109 × 2000 px
-│   └── …                ← seven more, see Built-in profiles
+│   └── …                ← eleven more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
@@ -636,8 +636,12 @@ transparent canvas  (template_size)
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
 | `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px | stretch | right |
+| `cd` | CD jewel case with a black tray strip | 1 463 × 1 600 px | stretch | right |
+| `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px | stretch | left |
+| `ds` | Black DS-size case | 1 458 × 1 600 px | stretch | right |
+| `3ds` | White 3DS-size case | 1 443 × 1 600 px | stretch | left |
 
-The last eight are original drawings, without brands or third-party artwork.
+The last twelve are original drawings, without brands or third-party artwork.
 
 ### Folder structure
 
@@ -730,7 +734,7 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `cover` | `{width, height}` | yes | On-screen size of the cover face |
 | `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
 | `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title then has no outline: white on a dark colour, grey on a light one |
-| `spine_darken` | int | no | Darkness of the blurred spine, `0` (as the cover) to `255` (black); default `180`. `gba` and `superfamicom` use `60`. `--darken` overrides it |
+| `spine_darken` | int | no | Darkness of the blurred spine, `0` (as the cover) to `255` (black); default `180`. The light ones, such as `gba`, use `60`. `--darken` overrides it |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |

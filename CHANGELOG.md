@@ -28,13 +28,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
-  `gba` and `superfamicom` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
+  `gba`, `superfamicom`, `cd` and `ds` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
   the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the
   darken value saved by earlier versions.
 - **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
   title then has no outline: white on a dark colour, grey on a light one.
-- **Seven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
-  `snes` and `gba`: original drawings, 1600 to 2000 px high. The three cardboard
+- **Eleven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
+  `snes`, `gba`, `cd`, `saturn`, `ds` and `3ds`: original drawings, 1600 to 2000 px high. The three cardboard
   boxes show the curved top flap above the spine.
 - **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
