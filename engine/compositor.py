@@ -14,12 +14,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from core.models import Profile, RenderOptions
 from engine.blending   import (
     alpha_weighted_screen, apply_color_matrix,
-    build_silhouette_mask, dst_in, linear_alpha_composite,
+    build_silhouette_mask, dst_in,
 )
 from engine.perspective import resize_for_fit, warp
 from engine.spine_builder import build_spine
@@ -129,47 +129,19 @@ def _composite(
         # Transparent placeholder so build_silhouette_mask receives a valid RGBA source.
         spine_warped = canvas
 
-    # Step 2 — Cover warp + unsharp mask (RGB only) to recover sharpness lost
-    #           during perspective resampling; alpha is left untouched so the
-    #           feathered edge from warp() is preserved.
-    # linear_alpha_composite is used here because the cover has a feathered
-    # alpha boundary (~2 px from lbb warp) where real blending over the spine
-    # occurs; linear blending prevents darkening at those boundary pixels.
+    # Step 2 — Cover warp
     cover_src    = resize_for_fit(cover_img, geom.cover_w, geom.cover_h, geom.cover_fit)
     cover_warped = warp(cover_src, tw, th, geom.cover_quad.as_list(), kernel=warp_kernel)
-    cover_warped = _sharpen_rgb(cover_warped)
-    canvas       = linear_alpha_composite(canvas, cover_warped)
+    canvas       = Image.alpha_composite(canvas, cover_warped)
 
     # Step 3 — Alpha-weighted Screen blend of the template
     canvas = alpha_weighted_screen(canvas, colored_template)
 
-    # Step 4 — DstIn: clip to the union silhouette.
-    # Feather the mask by 1 px to anti-alias the hard binary alpha that most
-    # template PNGs have at their outer boundary.  Without this, the template
-    # outline produces a visible stair-step (aliased) edge in the final render.
+    # Step 4 — DstIn: clip to the union silhouette
     mask   = build_silhouette_mask(spine_warped, cover_warped, template)
-    mask   = mask.filter(ImageFilter.GaussianBlur(radius=1.0))
     canvas = dst_in(canvas, mask)
 
     return canvas
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _sharpen_rgb(img: Image.Image) -> Image.Image:
-    """Apply unsharp mask to RGB channels only; alpha is returned unchanged.
-
-    Radius and percent are kept conservative: a stronger USM amplifies the
-    contrast discontinuity at the feathered warp edge, making the stair-step
-    pattern more visible even though the alpha itself is smooth.
-    """
-    r, g, b, a = img.split()
-    rgb = Image.merge("RGB", (r, g, b)).filter(
-        ImageFilter.UnsharpMask(radius=1.0, percent=80, threshold=3)
-    )
-    return Image.merge("RGBA", (*rgb.split(), a))
 
 
 # ---------------------------------------------------------------------------

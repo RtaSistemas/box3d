@@ -27,7 +27,7 @@ from core.models    import LogoSlot, ProfileGeometry, Quad, RenderOptions, Spine
 from core.registry  import ProfileRegistry, ProfileError, _load_profile
 from engine.blending    import (
     alpha_weighted_screen, apply_color_matrix, build_silhouette_mask,
-    dst_in, linear_alpha_composite,
+    dst_in,
 )
 from engine.perspective import resize_for_fit, solve_coefficients, warp
 from engine.spine_builder import build_spine
@@ -302,99 +302,19 @@ class TestBlending:
         out = apply_color_matrix(img, "2.0 0 0  0 1.0 0  0 0 1.0")
         assert out.getpixel((5,5))[0] == 255
 
-    def test_alpha_weighted_screen_uses_linear_space(self):
-        """
-        Screen blend of two identical medium-gray images in linear space must
-        produce a result that is LESS bright than the sRGB-space computation.
-
-        In sRGB space:  screen(128, 128) = 1−(1−128/255)² ≈ 192
-        In linear space: the same inputs linearise to ≈ 0.216, producing a
-        linear screen result that converts back to sRGB ≈ 169.
-
-        If this test fails (result ≥ sRGB-space value) the blend is operating
-        in sRGB rather than linear light.
-        """
+    def test_alpha_weighted_screen_blends_in_srgb(self):
+        """Screen(128, 128) must be the sRGB value (~192), not linear-light (~169)."""
         dst = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
         src = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
-        out = alpha_weighted_screen(dst, src)
-        r, _, _, _ = out.getpixel((5, 5))
-        # Screen must always lighten relative to either input
-        assert r > 128, f"Screen blend must lighten the result; got {r}"
-        # sRGB-space screen of (128, 128) ≈ 192; linear result ≈ 169
-        srgb_space_result = int(255 * (1 - (1 - 128 / 255) ** 2))  # ≈ 192
-        assert r < srgb_space_result, (
-            f"Result {r} is ≥ sRGB-space screen result {srgb_space_result}; "
-            "blend may not be operating in linear light."
-        )
+        r, _, _, _ = alpha_weighted_screen(dst, src).getpixel((5, 5))
+        assert abs(r - 192) <= 1
 
-
-class TestLinearAlphaComposite:
-    """
-    Verifies linear_alpha_composite correctness across degenerate and
-    mixed-alpha cases.
-    """
-
-    def test_transparent_dst_returns_src(self):
-        """Compositing over a fully-transparent canvas gives the source."""
-        src = Image.new("RGBA", (10, 10), (200, 100, 50, 200))
-        dst = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert a == 200
-        assert abs(r - 200) <= 2 and abs(g - 100) <= 2 and abs(b - 50) <= 2
-
-    def test_opaque_src_replaces_dst(self):
-        """Fully-opaque src completely replaces dst regardless of dst content."""
-        src = Image.new("RGBA", (10, 10), (255, 0, 0, 255))
-        dst = Image.new("RGBA", (10, 10), (0, 255, 0, 255))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert r == 255 and g == 0 and b == 0 and a == 255
-
-    def test_transparent_src_leaves_dst_unchanged(self):
-        """Fully-transparent src must not alter dst at all."""
-        dst = Image.new("RGBA", (10, 10), (100, 150, 200, 180))
-        src = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert abs(r - 100) <= 1 and abs(g - 150) <= 1 and abs(b - 200) <= 1
-        assert a == 180
-
-    def test_output_mode_is_rgba(self):
-        """Output is always RGBA."""
-        dst = Image.new("RGBA", (5, 5), (0, 0, 0, 0))
-        src = Image.new("RGBA", (5, 5), (128, 128, 128, 128))
-        assert linear_alpha_composite(dst, src).mode == "RGBA"
-
-    def test_output_size_matches_dst(self):
-        """Output size matches dst size."""
-        dst = Image.new("RGBA", (32, 48), (0, 0, 0, 0))
-        src = Image.new("RGBA", (32, 48), (64, 128, 192, 200))
-        out = linear_alpha_composite(dst, src)
-        assert out.size == (32, 48)
-
-    def test_half_alpha_blend_is_brighter_than_srgb(self):
-        """
-        Compositing a bright half-alpha src over a dark dst in linear space
-        produces a brighter mid-tone than the sRGB-space blend would.
-
-        This is the canonical linear-blending quality test:
-          dst_lin = srgb_to_linear(30)  ≈ 0.012  (very dark)
-          src_lin = srgb_to_linear(230) ≈ 0.771  (bright)
-          blend_lin = 0.012·(1−0.5) + 0.771·0.5 ≈ 0.392
-          sRGB(0.392) ≈ 0.666 × 255 ≈ 170
-
-          sRGB blend (incorrect):
-          blend = (30/255)·0.5 + (230/255)·0.5 = 130/255 ≈ 130
-        """
+    def test_low_alpha_highlight_matches_srgb_value(self):
+        """Regression: v3.0.2-v3.0.7 lifted a dark cover (30) to ~67 here."""
         dst = Image.new("RGBA", (10, 10), (30, 30, 30, 255))
-        src = Image.new("RGBA", (10, 10), (230, 230, 230, 128))   # half-alpha
-        out = linear_alpha_composite(dst, src)
-        r, _, _, _ = out.getpixel((5, 5))
-        srgb_blend = int(30 * 0.5 + 230 * 0.5)  # ≈ 130 (incorrect sRGB blend)
-        assert r > srgb_blend, (
-            f"Linear blend ({r}) should be brighter than sRGB blend ({srgb_blend})"
-        )
+        src = Image.new("RGBA", (10, 10), (246, 246, 246, 12))
+        r, _, _, _ = alpha_weighted_screen(dst, src).getpixel((5, 5))
+        assert abs(r - 40) <= 1
 
 
 # ===========================================================================
@@ -896,6 +816,22 @@ class TestCompositor:
                                     template_img=template))
         assert not np.array_equal(r0, r5), "opacity=0.5 matches opacity=0.0"
         assert not np.array_equal(r5, r1), "opacity=0.5 matches opacity=1.0"
+
+    @pytest.mark.parametrize("name", ["arcade", "dvd"])
+    def test_cover_face_is_not_washed_out(self, name):
+        """The template may lift the cover face only slightly (was +25% in v3.0.2+)."""
+        import numpy as np
+        from engine.compositor import compose_cover
+        profile  = ProfileRegistry(PROFILES).load().get(name)
+        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        template = Image.open(profile.template_path).convert("RGBA")
+
+        def face(opacity: float) -> float:
+            out = compose_cover(cover_img=cover, profile=profile, template_img=template,
+                                options=RenderOptions(template_opacity=opacity))
+            return float(np.array(out)[200:700, 150:500, :3].mean())
+
+        assert face(1.0) - face(0.0) < 15
 
     def test_warp_kernel_propagated_through_options(self):
         """compose_cover must pass warp_kernel from options down to the warp call."""
@@ -1987,13 +1923,6 @@ class TestAuditFixes:
         src     = Image.new("RGBA", (10, 10), (200, 100, 50, 128))
         with pytest.raises(AssertionError, match="dst must be RGBA"):
             alpha_weighted_screen(dst_rgb, src)
-
-    def test_linear_alpha_composite_rejects_rgb_dst(self):
-        """linear_alpha_composite must assert-fail when dst is RGB."""
-        dst_rgb = Image.new("RGB",  (10, 10), (50, 100, 150))
-        src     = Image.new("RGBA", (10, 10), (200, 100, 50, 200))
-        with pytest.raises(AssertionError, match="dst must be RGBA"):
-            linear_alpha_composite(dst_rgb, src)
 
     def test_alpha_weighted_screen_accepts_rgba_dst(self):
         """Sanity: alpha_weighted_screen must succeed when dst is RGBA."""

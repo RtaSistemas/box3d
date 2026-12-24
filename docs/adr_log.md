@@ -376,3 +376,33 @@ The rule is documented as a constraint in `CLAUDE.md` to prevent future regressi
 - **Negative:** The helper is defined three times (CLI, GUI, web). A future refactor
   could extract it to `core/` or a shared utility, but the current scope does not
   justify the coupling.
+---
+
+## ADR-009: Template Blending in sRGB, Not Linear Light
+
+**Status:** Accepted — reverses the linear-light blending introduced in v3.0.2
+
+**Date:** 2026-12
+
+### Context
+
+v3.0.2 moved the Screen blend and the cover composite to linear light. The profile templates,
+however, were authored in an editor that blends in sRGB. The arcade and dvd templates carry a
+near-white, very low-alpha (≈ 12/255) highlight across the whole cover face. In linear light
+that highlight is far stronger on dark pixels: a level of 30 became 67 instead of 40. Mean
+cover-face level rose from ~80 to ~99 and the artwork looked washed out.
+
+Two later "quality" additions also cost fidelity against a 4× supersampled reference: the
+unsharp mask (≈ −9 dB PSNR, visible halos) and the 1 px blur of the silhouette mask.
+
+### Decision
+
+- Blend in sRGB.
+- Do not sharpen the cover after the warp.
+- Do not blur the silhouette mask.
+
+### Consequences
+
+- **Positive:** Colours and contrast match the source artwork again.
+- **Negative:** A template with a hard (binary) alpha edge is no longer softened at render time.
+  Fix the template itself with the Designer's "Fix Alpha" or `tools/fix_template_alpha.py`.
