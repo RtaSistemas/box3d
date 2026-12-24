@@ -2526,3 +2526,34 @@ class TestReviewFixes:
             [sys.executable, "-m", "cli.main", "check", "-p", "mvs", "-i", str(tmp_path)],
             cwd=ROOT, env=os.environ | {"PYTHONIOENCODING": "cp1252"}, capture_output=True)
         assert b"1 cover(s) checked" in done.stdout and b"Traceback" not in done.stderr
+
+    def test_update_replaces_only_builtin_profiles_never_edited(self, tmp_path, monkeypatch):
+        """After an update the folder kept the old built-in profiles for ever."""
+        import shutil
+        import cli.bootstrap as bs
+        src, dest = tmp_path / "src", tmp_path / "dest"
+        for name in ("mvs", "dvd", "arcade"):
+            shutil.copytree(PROFILES / name, src / name)
+        shutil.copytree(src, dest)
+        old = b"old template"
+        for name in ("mvs", "dvd"):
+            (dest / name / "template.png").write_bytes(old)
+        (dest / "dvd" / "profile.json").write_bytes(
+            (dest / "dvd" / "profile.json").read_bytes().replace(b"\n", b"\r\n"))
+        (dest / "dvd" / "assets" / "logo_top.png").write_bytes(b"mine")
+        # dvd is as an old release shipped it; mvs is not, so the user edited it.
+        monkeypatch.setattr(bs, "_OLD_BUILTINS", {"dvd": bs._profile_digest(dest / "dvd"), "mvs": "x"})
+        new = (src / "dvd" / "template.png").read_bytes()
+
+        bs._sync_profiles(src, dest)
+        assert (dest / "dvd" / "template.png").read_bytes() == new
+        assert (dest / "dvd" / "assets" / "logo_top.png").read_bytes() == b"mine"
+        assert (dest / "mvs" / "template.png").read_bytes() == old
+
+        # The next release changes arcade, and the record tells that it was not edited.
+        (src / "arcade" / "template.png").write_bytes(b"newer")
+        shutil.rmtree(dest / "dvd")
+        bs._sync_profiles(src, dest)
+        assert (dest / "arcade" / "template.png").read_bytes() == b"newer"
+        assert (dest / "mvs" / "template.png").read_bytes() == old
+        assert (dest / "dvd" / "template.png").read_bytes() == new

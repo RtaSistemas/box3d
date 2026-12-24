@@ -28,6 +28,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   cannot be used and why: wrong values, logo slots outside the spine, a template of another size.
 - A profile without `spine_layout` and with a spine shorter than 780 px failed on every cover.
 - `box3d check > report.txt` no longer stops on Windows because of the symbols in the report.
+- The standalone executables update the built-in profiles that were never edited. Until now a folder used with
+  an older version kept the old `mvs`, `arcade` and `dvd`. Edited profiles are still never touched.
 
 ## [3.0.8RC] — 2026-12
 

@@ -700,7 +700,7 @@ On first launch, the executable creates the entire working tree next to itself:
 └── instructions.txt         ← generated quick-start guide
 ```
 
-> Future updates add new built-in profiles to `profiles/` automatically without overwriting your edits.
+> Later versions add new built-in profiles to `profiles/` and update the ones you never edited. Edited profiles are never overwritten.
 
 ---
 
