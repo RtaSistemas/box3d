@@ -107,6 +107,10 @@ class ProfileGeometry:
     spine_source:      SpineSource = "left"
     cover_fit:         CoverFit    = "stretch"
 
+    # Real width / height of the printed cover.  The quad cannot tell: its
+    # width is foreshortened by the perspective.  None = cover_w / cover_h.
+    cover_aspect:      float | None = None
+
     def __post_init__(self):
         """OOM Hardening Policy Validation"""
         max_dim = 8192
@@ -119,6 +123,8 @@ class ProfileGeometry:
             raise ValueError("Spine resolution exceeds hard limit.")
         if self.cover_w > max_dim or self.cover_h > max_dim:
             raise ValueError("Cover resolution exceeds hard limit.")
+        if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
+            raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
 
 
 @dataclass(frozen=True)

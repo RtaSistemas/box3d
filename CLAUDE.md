@@ -270,6 +270,7 @@ No code changes required.
   "spine_quad": { "tl": [x,y], "tr": [x,y], "br": [x,y], "bl": [x,y] },
   "cover_quad": { "tl": [x,y], "tr": [x,y], "br": [x,y], "bl": [x,y] },
   "spine_source": "left",
+  "cover_aspect": <float: real width / height of the printed cover, optional>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
   "spine_layout": {

@@ -681,6 +681,7 @@ profiles/ps2/
   },
   "spine_source_frac": 0.20,
   "spine_source": "left",
+  "cover_aspect": 0.705,
   "cover_fit": "stretch",
   "spine_layout": {
     "game":   { "max_w": 45, "max_h": 240, "center_y": 350, "rotate": -90 },
@@ -716,7 +717,8 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `version` | string | no | Semver string |
 | `template_size` | `{width, height}` | yes | Pixel dimensions of `template.png` (max 8 192 px) |
 | `spine` | `{width, height}` | yes | Logical spine strip dimensions |
-| `cover` | `{width, height}` | yes | Logical cover dimensions |
+| `cover` | `{width, height}` | yes | On-screen size of the cover face |
+| `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |

@@ -152,6 +152,7 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         spine_source_frac = float(data.get("spine_source_frac", 0.20)),
         spine_source      = data.get("spine_source", "left"),
         cover_fit         = data.get("cover_fit", "stretch"),
+        cover_aspect      = float(data["cover_aspect"]) if data.get("cover_aspect") is not None else None,
     )
 
 

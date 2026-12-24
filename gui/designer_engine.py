@@ -614,6 +614,8 @@ class DesignerEngine:
                 "logo_alpha": sl.get("logo_alpha", 0.85),
             },
         }
+        if extras.get("cover_aspect"):
+            out["cover_aspect"] = extras["cover_aspect"]
         if extras.get("description"):
             out["description"] = extras["description"]
         if extras.get("author") and extras["author"] != "box3d":

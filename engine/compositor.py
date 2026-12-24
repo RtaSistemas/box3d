@@ -124,7 +124,8 @@ def _composite(
         with warp(spine_img, tw, th, geom.spine_quad.as_list(), kernel=warp_kernel) as face:
             canvas.composite(face, operator="over")
 
-    box = fit_box(*cover_img.size, geom.cover_w, geom.cover_h, geom.cover_fit)
+    aspect = geom.cover_aspect or geom.cover_w / geom.cover_h
+    box = fit_box(*cover_img.size, aspect, 1, geom.cover_fit)
     with warp(cover_img, tw, th, geom.cover_quad.as_list(), box, kernel=warp_kernel) as face:
         canvas.composite(face, operator="over")
 

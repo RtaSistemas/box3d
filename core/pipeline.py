@@ -325,6 +325,12 @@ class RenderPipeline:
                 errors=["Validation failed — see log for details"],
             )
 
+        geom = self.profile.geometry
+        mode = self.options.cover_fit or geom.cover_fit
+        if mode != "stretch" and geom.cover_aspect is None:
+            log.warning("Profile %s has no cover_aspect: --cover-fit %s uses the on-screen "
+                        "proportions, which perspective makes too narrow", self.profile.name, mode)
+
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         covers = self._collect()

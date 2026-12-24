@@ -59,6 +59,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the
+  face, which perspective narrows, so a correct DVD cover lost 21 % of its width. Profiles now have
+  `cover_aspect`, which both Designers can edit; a profile without it logs a warning.
 - **Exit code** — `box3d render` returned 0 when the batch could not start because of an invalid
   input; it now returns 1 and shows the reason. The GUI and web UI no longer report it as done.
 - **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).

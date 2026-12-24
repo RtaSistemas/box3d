@@ -124,6 +124,49 @@ class TestRegistry:
         p   = reg.get("dvd")
         assert p.geometry.spine_w == 72
 
+    def test_a_cover_with_the_real_proportions_is_not_cut(self):
+        """The on-screen size is foreshortened; crop and fit must not use it."""
+        for p in ProfileRegistry(PROFILES).load().all():
+            aspect = p.geometry.cover_aspect
+            for mode in ("crop", "fit"):
+                x0, y0, x1, y1 = fit_box(705, 1000, aspect, 1, mode)
+                assert abs(x0) < 1 and abs(y0) < 1 and abs(x1 - 705) < 1 and abs(y1 - 1000) < 1
+
+    def test_crop_and_fit_equal_stretch_for_a_matching_cover(self):
+        from core.pipeline import _safe_open
+        from engine.compositor import compose_cover
+        p     = ProfileRegistry(PROFILES).load().get("dvd")
+        cover = solid((705, 1000), (200, 60, 60, 255))
+        a, b, c = (pixels(compose_cover(cover, p, RenderOptions(cover_fit=m),
+                                        template_img=_safe_open(p.template_path))).astype(int)
+                   for m in ("stretch", "crop", "fit"))
+        assert abs(a - b).max() <= 2 and abs(a - c).max() <= 2
+
+    @pytest.mark.parametrize("value, ok", [(None, True), (0.7, True), (0, False), (-1, False), ("x", False)])
+    def test_cover_aspect_is_optional_and_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        data = json.loads(path.read_text()) | {"cover_aspect": value}
+        path.write_text(json.dumps(data))
+        registry = ProfileRegistry(tmp_path).load()
+        assert ("dvd" in registry) is ok
+        if ok:
+            assert registry.get("dvd").geometry.cover_aspect == value
+
+    def test_missing_cover_aspect_warns_only_for_fit_and_crop(self, tmp_path, caplog):
+        import shutil
+        from dataclasses import replace
+        from core.pipeline import RenderPipeline
+        p = ProfileRegistry(PROFILES).load().get("dvd")
+        p = replace(p, geometry=replace(p.geometry, cover_aspect=None))
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "c.webp")
+        for mode, warned in ((None, False), ("crop", True)):
+            caplog.clear()
+            RenderPipeline(p, tmp_path, tmp_path / "out",
+                           RenderOptions(dry_run=True, cover_fit=mode)).run()
+            assert ("no cover_aspect" in caplog.text) is warned
+
     def test_get_unknown_raises(self):
         reg = ProfileRegistry(PROFILES).load()
         with pytest.raises(KeyError):

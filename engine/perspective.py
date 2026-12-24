@@ -35,11 +35,11 @@ def get_backend_label(kernel: str) -> str:
     return f"{' '.join(MAGICK_VERSION.split()[:3])} — filter={kernel}"
 
 
-def fit_box(src_w: int, src_h: int, target_w: int, target_h: int, mode: str) -> Box:
+def fit_box(src_w: int, src_h: int, target_w: float, target_h: float, mode: str) -> Box:
     """
     Return the region of the source, in source pixels, that fills the face.
 
-    *target_w* × *target_h* is the face size, which defines its aspect ratio.
+    *target_w* : *target_h* is the real aspect ratio of the face, without perspective.
 
     ``"stretch"`` — the whole source.
     ``"crop"``    — the largest centred region with the face aspect ratio.

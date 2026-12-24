@@ -439,6 +439,8 @@
 
         <div class="field"><label>Cover fit</label><select id="sel-cover-fit"><option value="stretch">stretch</option><option value="fit">fit</option><option value="crop">crop</option></select></div>
 
+        <div class="field"><label title="Real width ÷ height of the printed cover, without perspective. Used by fit and crop.">Cover aspect</label><input type="number" id="inp-cover-aspect" placeholder="0.705" min="0.1" max="10" step="0.005" style="width:70px"></div>
+
         <div class="field"><label>Source frac</label><input type="number" id="inp-source-frac" value="0.20" min="0.05" max="0.5" step="0.05" style="width:70px"></div>
 
         <div class="field"><label>Logo alpha</label><input type="number" id="inp-logo-alpha" value="0.85" min="0" max="1" step="0.05" style="width:70px"></div>
@@ -858,6 +860,7 @@ function exportProfile(name, objects, templateImg, extras = {}) {
 
   // Remove description/author se vazios para não poluir profiles mínimos
   if (!out.description) delete out.description;
+  if (extras.cover_aspect) out.cover_aspect = extras.cover_aspect;
   if (out.author === "box3d") delete out.author;
 
   return out;
@@ -1768,6 +1771,8 @@ function syncSettingControls(ex) {
 
   if ($("sel-cover-fit")    && ex.cover_fit)    $("sel-cover-fit").value    = ex.cover_fit;
 
+  if ($("inp-cover-aspect")) $("inp-cover-aspect").value = ex.cover_aspect ?? "";
+
   if ($("inp-source-frac")  && ex.spine_source_frac != null) $("inp-source-frac").value = ex.spine_source_frac;
 
   if ($("inp-logo-alpha")   && ex.spine_layout?.logo_alpha != null) $("inp-logo-alpha").value = ex.spine_layout.logo_alpha;
@@ -1916,6 +1921,8 @@ function wireUI() {
   $("sel-spine-source").addEventListener("change", e => { extras.spine_source = e.target.value; refreshJson(); });
 
   $("sel-cover-fit").addEventListener("change",    e => { extras.cover_fit    = e.target.value; refreshJson(); });
+
+  $("inp-cover-aspect").addEventListener("input",  e => { extras.cover_aspect = parseFloat(e.target.value) || null; refreshJson(); });
 
   $("inp-source-frac").addEventListener("input",   e => { extras.spine_source_frac = parseFloat(e.target.value); refreshJson(); });
 
@@ -2163,6 +2170,8 @@ function collectExtras() {
   extras.cover_fit         = $("sel-cover-fit").value;
 
   extras.spine_source_frac = fv("inp-source-frac") || 0.20;
+
+  extras.cover_aspect      = fv("inp-cover-aspect") || null;
 
   extras.spine_layout = extras.spine_layout || {};
 
