@@ -2,7 +2,7 @@
 engine/spine_builder.py — 2-D spine strip builder
 ====================================================
 Generates the flat spine strip that is later perspective-warped by the
-compositor.  Operates in pure Pillow — no subprocess calls, no disk I/O.
+compositor.  Uses ImageMagick through Wand — in memory, no disk I/O.
 
 Pipeline:
     1. Sample a colour band from the cover (left / right / center).
@@ -16,32 +16,34 @@ from __future__ import annotations
 
 import logging
 
-from PIL import Image, ImageFilter
+from wand.color import Color
+from wand.image import Image
 
-from core.models import ProfileGeometry, SpineLayout
+from core.models import LogoSlot, ProfileGeometry, SpineLayout
+from engine.blending import scale_alpha
 
 log = logging.getLogger("box3d.spine")
 
 
 def build_spine(
-    cover:        Image.Image,
+    cover:        Image,
     geom:         ProfileGeometry,
     layout:       SpineLayout,
     blur_radius:  int,
     darken_alpha: int,
-    game_logo:    Image.Image | None,
-    top_logo:     Image.Image | None,
-    bottom_logo:  Image.Image | None,
-) -> Image.Image:
+    game_logo:    Image | None,
+    top_logo:     Image | None,
+    bottom_logo:  Image | None,
+) -> Image:
     """
     Build and return the flat 2-D spine strip as an RGBA image of size
     ``(geom.spine_w × geom.spine_h)``.
 
-    All logo arguments are pre-loaded PIL Image objects (or None).
+    All logo arguments are pre-loaded RGBA images (or None).
     No disk I/O occurs in this function.
 
     Args:
-        cover:        Front cover already opened as a PIL Image.
+        cover:        Front cover as an RGBA image.
         geom:         Profile geometry (spine dimensions + source config).
         layout:       Logo slot positions and opacity.
         blur_radius:  Gaussian blur radius for the background (>= 0).
@@ -94,43 +96,39 @@ def build_spine(
         source = "center"
 
     if source == "left":
-        region = (0, 0, src_w, ch)
+        x0, x1 = 0, src_w
     elif source == "right":
-        region = (cw - src_w, 0, cw, ch)
+        x0, x1 = cw - src_w, cw
     else:  # "center"
-        cx   = cw // 2
-        half = src_w // 2
-        x0   = max(0, cx - half)
-        x1   = min(cw, cx + half)
-        region = (x0, 0, x1 if x1 > x0 else cw, ch)
+        x0, x1 = (cw - src_w) // 2, (cw + src_w) // 2
+    x0, x1 = max(0, x0), min(cw, x1)
 
-    strip   = cover.crop(region)
-    scaled  = strip.resize((sw, sh), Image.LANCZOS)
-    blurred = scaled.filter(ImageFilter.GaussianBlur(radius=max(0, blur_radius)))
-    canvas  = blurred.convert("RGBA")
+    canvas = cover.clone()
+    canvas.crop(x0, 0, x1, ch)
+    canvas.reset_coords()
+    canvas.resize(sw, sh, filter="lanczos")
+    if blur_radius > 0:
+        canvas.virtual_pixel = "edge"
+        canvas.blur(radius=0, sigma=blur_radius)
 
     # ------------------------------------------------------------------
     # 2. Dark overlay (optional)
     # ------------------------------------------------------------------
     if darken_alpha > 0:
-        overlay = Image.new("RGBA", (sw, sh),
-                            (0, 0, 0, max(0, min(255, darken_alpha))))
-        canvas  = Image.alpha_composite(canvas, overlay)
+        with Image(width=sw, height=sh,
+                   background=Color(f"rgba(0,0,0,{darken_alpha / 255:.6f})")) as overlay:
+            canvas.composite(overlay, operator="over")
 
     # ------------------------------------------------------------------
     # 3. Logos: top → game → bottom (per-slot rotation angle)
     # ------------------------------------------------------------------
-    alpha = layout.logo_alpha
-
-    canvas = _paste_logo(canvas, top_logo,    sw, sh,
-                         layout.top.max_w,    layout.top.max_h,
-                         layout.top.center_y, alpha, layout.top.rotate)
-    canvas = _paste_logo(canvas, game_logo,   sw, sh,
-                         layout.game.max_w,   layout.game.max_h,
-                         layout.game.center_y, alpha, layout.game.rotate)
-    canvas = _paste_logo(canvas, bottom_logo, sw, sh,
-                         layout.bottom.max_w, layout.bottom.max_h,
-                         layout.bottom.center_y, alpha, layout.bottom.rotate)
+    for logo, slot in (
+        (top_logo,    layout.top),
+        (game_logo,   layout.game),
+        (bottom_logo, layout.bottom),
+    ):
+        if logo is not None:
+            _paste_logo(canvas, logo, slot, layout.logo_alpha)
     return canvas
 
 
@@ -138,53 +136,26 @@ def build_spine(
 # Internal helper
 # ---------------------------------------------------------------------------
 
-def _paste_logo(
-    canvas:       Image.Image,
-    logo_img:     Image.Image | None,
-    sw:           int,
-    sh:           int,
-    max_w:        int,
-    max_h:        int,
-    center_y:     int,
-    alpha:        float,
-    rotate_angle: int,
-) -> Image.Image:
+def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) -> None:
     """
-    Optionally rotate, resize and composite one pre-loaded logo onto
-    the canvas.  Returns the canvas unchanged if *logo_img* is None.
+    Rotate, shrink to fit and composite one logo onto *canvas* (in place).
 
-    No disk I/O — the logo is already an in-memory PIL Image.
+    *canvas* is the strip being built by :func:`build_spine`; *logo_img* is
+    shared between threads and is never modified.
     """
-    if logo_img is None:
-        return canvas
+    with scale_alpha(logo_img, alpha) as logo:
+        if slot.rotate != 0:
+            # Profile angles are counter-clockwise; ImageMagick's are clockwise.
+            logo.rotate(-slot.rotate, background=Color("transparent"))
+            logo.reset_coords()
 
-    logo = logo_img.copy().convert("RGBA")
+        # Fit within (max_w × max_h), never upscale
+        scale = min(slot.max_w / logo.width, slot.max_h / logo.height, 1.0)
+        if scale < 1.0:
+            logo.resize(max(1, int(logo.width * scale)),
+                        max(1, int(logo.height * scale)), filter="lanczos")
 
-    if rotate_angle != 0:
-        logo = logo.rotate(rotate_angle, expand=True, resample=Image.LANCZOS)
-
-    # Fit within (max_w × max_h), never upscale
-    lw, lh = logo.size
-    if lw == 0 or lh == 0 or max_w <= 0 or max_h <= 0:
-        log.warning("Invalid logo dimensions — skipped")
-        return canvas
-
-    scale = min(max_w / lw, max_h / lh, 1.0)
-    nw    = max(1, int(lw * scale))
-    nh    = max(1, int(lh * scale))
-    if (nw, nh) != (lw, lh):
-        logo = logo.resize((nw, nh), Image.LANCZOS)
-    lw, lh = logo.size
-
-    # Apply opacity via PIL LUT — C-native, no NumPy round-trip copies.
-    r, g, b, a = logo.split()
-    a    = a.point(lambda v: round(v * alpha))
-    logo = Image.merge("RGBA", (r, g, b, a))
-
-    # Position
-    x = (sw - lw) // 2
-    y = max(2, min(center_y - lh // 2, sh - lh - 2))
-
-    layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    layer.paste(logo, (x, y))
-    return Image.alpha_composite(canvas, layer)
+        x = (canvas.width - logo.width) // 2
+        y = max(2, min(slot.center_y - logo.height // 2,
+                       canvas.height - logo.height - 2))
+        canvas.composite(logo, left=x, top=y, operator="over")

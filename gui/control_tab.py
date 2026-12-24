@@ -27,11 +27,12 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
-from cli.diagnostics import write_pyvips_diagnostic  # noqa: E402
+from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
-from core.models import RenderOptions                # noqa: E402
+from core.models import WARP_KERNELS, RenderOptions  # noqa: E402
 from core.pipeline import RenderPipeline             # noqa: E402
 from core.registry import ProfileRegistry            # noqa: E402
+from engine.perspective import get_backend_label     # noqa: E402
 
 from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
@@ -189,13 +190,13 @@ class ControlTab:
         self._cover_fit_var    = ctk.StringVar(value="stretch")
         self._spine_source_var = ctk.StringVar(value="auto")
         self._format_var       = ctk.StringVar(value="webp")
-        self._warp_kernel_var  = ctk.StringVar(value="lbb")
+        self._warp_kernel_var  = ctk.StringVar(value=WARP_KERNELS[0])
 
         for col, (lbl, var, vals) in enumerate([
             ("Cover fit",    self._cover_fit_var,    ["stretch", "fit", "crop"]),
             ("Spine source", self._spine_source_var, ["auto", "left", "right", "center"]),
             ("Format",       self._format_var,       ["webp", "png"]),
-            ("Warp kernel",  self._warp_kernel_var,  ["lbb", "nohalo", "bicubic", "bilinear"]),
+            ("Warp kernel",  self._warp_kernel_var,  list(WARP_KERNELS)),
         ]):
             f = ctk.CTkFrame(sel_frame, fg_color="transparent")
             f.grid(row=0, column=col, sticky="ew", padx=3)
@@ -609,15 +610,14 @@ class ControlTab:
     # =========================================================================
 
     def _run_startup_diagnostic(self) -> None:
-        """Write pyvips diagnostic on startup; show backend status in log box."""
+        """Write the ImageMagick diagnostic on startup; show its status in the log box."""
         try:
-            log_path = write_pyvips_diagnostic(_DATA / "output" / "logs")
-            from engine.perspective import _PYVIPS_AVAILABLE, WARP_BACKEND_LABEL
-            if _PYVIPS_AVAILABLE:
-                self._log(f"✔  Warp: {WARP_BACKEND_LABEL}")
-            else:
-                self._log(f"⚠  Warp: {WARP_BACKEND_LABEL}")
+            log_path = write_imagemagick_diagnostic(_DATA / "output" / "logs")
+            if problem := imagemagick_error():
+                self._log(f"⚠  {problem}")
                 self._log(f"   Diagnostic saved → {log_path}")
+            else:
+                self._log(f"✔  Engine: {get_backend_label(self._warp_kernel_var.get())}")
         except Exception as exc:
             self._log(f"⚠  Diagnostic error: {exc}")
 
@@ -714,7 +714,7 @@ class ControlTab:
             template_opacity = template_opacity,
             cover_fit        = self._cover_fit_var.get() or None,         # type: ignore[assignment]
             spine_source     = spine_src,
-            warp_kernel      = self._warp_kernel_var.get() or "lbb",
+            warp_kernel      = self._warp_kernel_var.get(),
             no_spine         = self._no_spine_var.get(),
             output_format    = self._format_var.get(),                    # type: ignore[assignment]
             skip_existing    = self._skip_var.get(),
@@ -741,10 +741,9 @@ class ControlTab:
         self._elapsed_lbl.configure(text="")
         self._clear_log()
 
-        from engine.perspective import WARP_BACKEND_LABEL
         profile = self._profiles_map[profile_name]
         self._log(f"▶  Profile: {profile_name}  |  Covers: {covers_dir}")
-        self._log(f"🔧 Warp: {WARP_BACKEND_LABEL}")
+        self._log(f"🔧 Warp: {get_backend_label(options.warp_kernel)}")
         self._log("─" * 52)
 
         threading.Thread(
@@ -1022,6 +1021,8 @@ class ControlTab:
         ]:
             if (v := cfg.get(key)) is not None:
                 var.set(str(v))
+        if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
+            self._warp_kernel_var.set(WARP_KERNELS[0])
 
         for key, var, ch in [
             ("rgb_r", self._rgb_r, "R"),

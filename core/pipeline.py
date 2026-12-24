@@ -5,8 +5,8 @@ core/pipeline.py — Rendering pipeline
 
 This module is the **sole I/O boundary** for disk reads.  All image
 assets (covers, logos, marquees, templates) are opened here with
-OOM Hardening applied, then passed as in-memory PIL Image objects
-to the rendering engine.
+OOM Hardening applied, then passed as in-memory ImageMagick (Wand)
+images to the rendering engine.
 
 Circuit Breaker: if consecutive errors exceed 10 or total errors
 exceed 20% of the batch, the pipeline aborts with a critical log.
@@ -15,17 +15,15 @@ exceed 20% of the batch, the pipeline aborts with a critical log.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from threading import Event, Lock
 
-from PIL import Image
-
-# Disable PIL's built-in decompression bomb guard: our own Lei de Ferro
-# (thumbnail before convert in _safe_open) is the sole size gate.
-Image.MAX_IMAGE_PIXELS = None
+from wand.image import Image
+from wand.resource import limits
 
 from core.models import CoverResult, Profile, RenderOptions, RenderSummary
 
@@ -42,21 +40,79 @@ _CB_PCT_THRESHOLD   = 0.20
 # OOM-safe asset loader
 # ---------------------------------------------------------------------------
 
-def _safe_open(path: Path) -> Image.Image:
-    """
-    Open an image from disk and apply OOM Hardening (Lei de Ferro).
+_MAX_DIM = 8192   # Lei de Ferro: hard ceiling for any decoded image axis
 
-    The size guard runs on the lazy Image.open() object — before any pixel
-    decode — so JPEG/WebP subsampling keeps the RAM peak proportional to the
-    output size, not the full source resolution.
+# Accepted formats, detected from content.  The decoder is always named
+# explicitly: left to itself ImageMagick would also run its script, document
+# and URL readers (MVG, MSL, SVG, PS, …) on a file merely *named* ``.png``.
+_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"\xff\xd8\xff",        "jpeg"),
+    (b"BM",                   "bmp"),
+    (b"II*\x00",              "tiff"),
+    (b"MM\x00*",              "tiff"),
+)
+
+
+def _detect_format(data: bytes) -> str:
+    """Return the ImageMagick format name for *data*, or raise ValueError."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    for magic, fmt in _SIGNATURES:
+        if data.startswith(magic):
+            return fmt
+    raise ValueError("not a supported image (PNG, JPEG, WebP, BMP or TIFF)")
+
+
+def _safe_open(path: Path) -> Image:
     """
-    with Image.open(path) as raw:
-        if raw.width > 8192 or raw.height > 8192:
-            log.warning("OOM Hardening: downscaling %s (%dx%d → ≤8192px)",
-                        path.name, raw.width, raw.height)
-            raw.thumbnail((8192, 8192), Image.BICUBIC)
-        img = raw.convert("RGBA")
+    Load an image from disk as sRGB + alpha, applying OOM Hardening.
+
+    Dimensions are read from the header first.  Oversized JPEGs are then
+    decoded at reduced scale; other formats are downscaled right after decode.
+    """
+    data = path.read_bytes()
+    fmt  = _detect_format(data)
+
+    # ImageMagick 6 decodes a truncated JPEG without any error, so require an
+    # end-of-image marker after the last start-of-scan marker.
+    if fmt == "jpeg" and data.rfind(b"\xff\xd9") < data.rfind(b"\xff\xda"):
+        raise ValueError("truncated JPEG file")
+
+    with Image.ping(blob=data, format=fmt) as header:
+        width, height = header.size
+    oversized = max(width, height) > _MAX_DIM
+
+    img = Image()
+    if oversized:
+        log.warning("OOM Hardening: downscaling %s (%dx%d → ≤%dpx)",
+                    path.name, width, height, _MAX_DIM)
+        img.options["jpeg:size"] = f"{_MAX_DIM}x{_MAX_DIM}"
+    img.read(blob=data, format=fmt)
+
+    if len(img.sequence) > 1:   # animation / multi-page: keep the first frame
+        first = Image(image=img.sequence[0])
+        img.close()
+        img = first
+    if oversized:
+        img.transform(resize=f"{_MAX_DIM}x{_MAX_DIM}>")
+
+    img.reset_coords()
+    img.transform_colorspace("srgb")
+    img.alpha_channel = "set"
+    img.strip()
     return img
+
+
+def _encode(img: Image, output_format: str) -> bytes:
+    """Encode the finished render as WebP or 8-bit PNG."""
+    img.depth = 8
+    if output_format == "webp":
+        img.compression_quality = 95
+        img.options["webp:method"] = "4"
+        return img.make_blob("webp")
+    img.options["png:exclude-chunks"] = "date,time"
+    return img.make_blob("png32")
 
 
 def _find_asset(directory: Path, stem: str) -> Path | None:
@@ -102,7 +158,7 @@ class RenderPipeline:
     # Pre-load shared assets (logos)
     # ------------------------------------------------------------------
 
-    def _load_logo(self, key: str) -> Image.Image | None:
+    def _load_logo(self, key: str) -> Image | None:
         """Load a logo by key from logo_paths with OOM Hardening."""
         path = self.logo_paths.get(key)
         if path is None or not path.exists():
@@ -113,7 +169,7 @@ class RenderPipeline:
             log.warning("Cannot open %s logo '%s': %s", key, path, exc)
             return None
 
-    def _load_game_logo(self, stem: str) -> Image.Image | None:
+    def _load_game_logo(self, stem: str) -> Image | None:
         """Find and load the per-cover game logo with OOM Hardening.
 
         Resolution order
@@ -203,6 +259,9 @@ class RenderPipeline:
             )
 
         total = len(covers)
+        # Split the CPU between our workers and ImageMagick's own OpenMP threads.
+        limits["thread"] = max(1, (os.cpu_count() or 1) // self.options.workers)
+
         log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
 
         # --- Pre-load shared assets (once) ---
@@ -285,9 +344,9 @@ class RenderPipeline:
     def _process_one(
         self,
         cover_path:      Path,
-        template_img:    Image.Image,
-        top_logo_img:    Image.Image | None,
-        bottom_logo_img: Image.Image | None,
+        template_img:    Image,
+        top_logo_img:    Image | None,
+        bottom_logo_img: Image | None,
         stop_event:      Event | None = None,
     ) -> CoverResult:
         """
@@ -330,20 +389,14 @@ class RenderPipeline:
                 top_logo     = top_logo_img,
                 bottom_logo  = bottom_logo_img,
                 template_img = template_img,
-                warp_kernel  = self.options.warp_kernel,
             )
 
-            # --- Disk write: atomic temp+rename (POSIX-safe) ---
-            # Writing to a temp file then os.replace() ensures that a
-            # SIGKILL during encode never leaves a partial file at
-            # output_path — critical when --skip-existing is used.
-            ext      = output_path.suffix.lower()
-            tmp_path = output_path.with_suffix(".tmp")
+            # --- Disk write: atomic temp+rename ---
+            # A crash mid-write must never leave a partial file at output_path,
+            # because --skip-existing would then accept it.
+            tmp_path = output_path.with_name(f"{cover_path.name}.tmp")
             try:
-                if ext == ".webp":
-                    result_img.save(str(tmp_path), "WEBP", quality=95, method=4)
-                else:
-                    result_img.save(str(tmp_path), "PNG", optimize=False)
+                tmp_path.write_bytes(_encode(result_img, self.options.output_format))
                 tmp_path.replace(output_path)
             except Exception:
                 tmp_path.unlink(missing_ok=True)

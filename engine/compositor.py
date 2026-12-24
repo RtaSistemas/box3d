@@ -4,7 +4,7 @@ engine/compositor.py — Per-cover compositor
 ``compose_cover`` is the single public entry point for compositing one
 cover image into a finished 3-D box.
 
-Zero I/O: all inputs are pre-loaded PIL Image objects.  No reads, no
+Zero I/O: all inputs are pre-loaded RGBA images.  No reads, no
 writes, no disk access of any kind occur in this module.  All I/O is
 concentrated in ``core/pipeline.py``.
 """
@@ -12,31 +12,27 @@ concentrated in ``core/pipeline.py``.
 from __future__ import annotations
 
 import dataclasses
-import logging
 
-from PIL import Image
+from wand.color import Color
+from wand.image import Image
 
-from core.models import Profile, RenderOptions
-from engine.blending   import (
-    alpha_weighted_screen, apply_color_matrix,
-    build_silhouette_mask, dst_in,
+from core.models import Profile, ProfileGeometry, RenderOptions, SpineLayout
+from engine.blending import (
+    apply_color_matrix, describe, is_rgba, scale_alpha, screen_over,
 )
-from engine.perspective import resize_for_fit, warp
+from engine.perspective import fit_box, warp
 from engine.spine_builder import build_spine
-
-log = logging.getLogger("box3d.compositor")
 
 
 def compose_cover(
-    cover_img:    Image.Image,
+    cover_img:    Image,
     profile:      Profile,
     options:      RenderOptions,
-    game_logo:    Image.Image | None = None,
-    top_logo:     Image.Image | None = None,
-    bottom_logo:  Image.Image | None = None,
-    template_img: Image.Image | None = None,
-    warp_kernel:  str | None = None,
-) -> Image.Image:
+    game_logo:    Image | None = None,
+    top_logo:     Image | None = None,
+    bottom_logo:  Image | None = None,
+    template_img: Image | None = None,
+) -> Image:
     """
     Compose a complete 3-D box from pre-loaded images.
 
@@ -45,18 +41,18 @@ def compose_cover(
     """
     # Contract assertions — validate inputs at the public boundary
     assert cover_img is not None, "cover_img must not be None"
-    assert cover_img.mode == "RGBA", \
-        f"cover_img must be RGBA mode, got {cover_img.mode!r}"
+    assert is_rgba(cover_img), \
+        f"cover_img must be RGBA mode, got {describe(cover_img)}"
     assert cover_img.width > 0 and cover_img.height > 0, \
         f"cover_img dimensions must be positive, got {cover_img.size}"
     if template_img is not None:
-        assert template_img.mode == "RGBA", \
-            f"template_img must be RGBA mode, got {template_img.mode!r}"
+        assert is_rgba(template_img), \
+            f"template_img must be RGBA mode, got {describe(template_img)}"
 
     geom   = _effective_geometry(profile, options)
     layout = _effective_layout(profile, options)
 
-    spine_strip: Image.Image | None = None
+    spine_strip: Image | None = None
     if not options.no_spine:
         spine_strip = build_spine(
             cover        = cover_img,
@@ -76,7 +72,7 @@ def compose_cover(
         rgb_matrix        = options.rgb_matrix,
         template_opacity  = options.template_opacity,
         template_img      = template_img,
-        warp_kernel       = warp_kernel or options.warp_kernel,
+        warp_kernel       = options.warp_kernel,
     )
 
 
@@ -85,70 +81,48 @@ def compose_cover(
 # ---------------------------------------------------------------------------
 
 def _composite(
-    cover_img:        Image.Image,
-    spine_img:        Image.Image | None,
-    geom,
+    cover_img:        Image,
+    spine_img:        Image | None,
+    geom:             ProfileGeometry,
     rgb_matrix:       str | None,
-    template_img:     Image.Image,
+    template_img:     Image,
     template_opacity: float = 1.0,
-    warp_kernel:      str = "lbb",
-) -> Image.Image:
-    """Five-step compositing pipeline (spine -> cover -> screen -> dstin -> return).
+    warp_kernel:      str = "robidoux",
+) -> Image:
+    """Spine warp → cover warp → template Screen blend.
 
-    When *spine_img* is ``None`` (``--no-spine`` mode) Step 1 is skipped and a
-    fully-transparent canvas is used as the spine placeholder for the silhouette
-    mask, so only the cover quad contributes to the DstIn clip boundary.
+    The output silhouette is the union of the three layers, which is what the
+    ``over`` operator produces; no separate clipping mask is needed.
+    *spine_img* is ``None`` in ``--no-spine`` mode.
     """
     assert template_img is not None, (
         "template_img is required — engine/ must not perform disk I/O. "
         "Pre-load the template in the pipeline layer."
     )
-    template = template_img
-    tw, th   = template.size
+    tw, th = template_img.size
+    canvas = Image(width=tw, height=th, background=Color("transparent"))
 
-    colored_template = (
-        apply_color_matrix(template, rgb_matrix)
-        if rgb_matrix else template
-    )
-
-    # Scale down the template alpha channel to attenuate lighting/shadow effects.
-    # Operates only on alpha — RGB values (lighting information) are preserved so
-    # the blend shape is maintained; only the contribution strength is reduced.
-    if template_opacity < 1.0:
-        r, g, b, a = colored_template.split()
-        a = a.point(lambda v: round(v * template_opacity))
-        colored_template = Image.merge("RGBA", (r, g, b, a))
-
-    # Step 1 — Spine warp (skipped when no_spine=True)
-    canvas = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
     if spine_img is not None:
-        spine_src    = resize_for_fit(spine_img, geom.spine_w, geom.spine_h, "stretch")
-        spine_warped = warp(spine_src, tw, th, geom.spine_quad.as_list(), kernel=warp_kernel)
-        canvas       = Image.alpha_composite(canvas, spine_warped)
-    else:
-        # Transparent placeholder so build_silhouette_mask receives a valid RGBA source.
-        spine_warped = canvas
+        with warp(spine_img, tw, th, geom.spine_quad.as_list(), kernel=warp_kernel) as face:
+            canvas.composite(face, operator="over")
 
-    # Step 2 — Cover warp
-    cover_src    = resize_for_fit(cover_img, geom.cover_w, geom.cover_h, geom.cover_fit)
-    cover_warped = warp(cover_src, tw, th, geom.cover_quad.as_list(), kernel=warp_kernel)
-    canvas       = Image.alpha_composite(canvas, cover_warped)
+    box = fit_box(*cover_img.size, geom.cover_w, geom.cover_h, geom.cover_fit)
+    with warp(cover_img, tw, th, geom.cover_quad.as_list(), box, kernel=warp_kernel) as face:
+        canvas.composite(face, operator="over")
 
-    # Step 3 — Alpha-weighted Screen blend of the template
-    canvas = alpha_weighted_screen(canvas, colored_template)
-
-    # Step 4 — DstIn: clip to the union silhouette
-    mask   = build_silhouette_mask(spine_warped, cover_warped, template)
-    canvas = dst_in(canvas, mask)
-
-    return canvas
+    template = template_img
+    if rgb_matrix:
+        template = apply_color_matrix(template, rgb_matrix)
+    if template_opacity < 1.0:
+        template = scale_alpha(template, template_opacity)
+    return screen_over(canvas, template)
 
 
 # ---------------------------------------------------------------------------
 # Effective geometry / layout (CLI overrides applied)
 # ---------------------------------------------------------------------------
 
-def _effective_geometry(profile: Profile, options: RenderOptions):
+def _effective_geometry(profile: Profile, options: RenderOptions) -> ProfileGeometry:
     """Return a geometry object with any CLI overrides applied."""
     geom = profile.geometry
     overrides = {}
@@ -157,7 +131,7 @@ def _effective_geometry(profile: Profile, options: RenderOptions):
     return dataclasses.replace(geom, **overrides) if overrides else geom
 
 
-def _effective_layout(profile: Profile, options: RenderOptions):
+def _effective_layout(profile: Profile, options: RenderOptions) -> SpineLayout:
     """Return a layout object with any CLI overrides applied."""
     layout = profile.layout
     if options.no_rotate:

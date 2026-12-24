@@ -3,7 +3,7 @@
 tools/fix_template_alpha.py
 ===========================
 Anti-aliases the alpha channel of a Box3D profile template (template.png)
-using only Pillow + NumPy — no graphic editor required.
+using ImageMagick — no graphic editor required.
 
 When a template PNG is exported from Photoshop/GIMP/Inkscape/Blender with a
 hard 1-bit alpha mask, the box silhouette has stair-step jagged edges.  This
@@ -29,12 +29,10 @@ import argparse
 import sys
 from pathlib import Path
 
-try:
-    import numpy as np
-    from PIL import Image, ImageFilter
-except ImportError:
-    print("Requires: pip install Pillow numpy", file=sys.stderr)
-    sys.exit(1)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.pipeline import _encode, _safe_open    # noqa: E402
+from engine.blending import smooth_alpha         # noqa: E402
 
 
 def fix_alpha(
@@ -58,28 +56,9 @@ def fix_alpha(
     """
     out = output_path or template_path
 
-    img = Image.open(template_path).convert("RGBA")
-    r, g, b, a = img.split()
-
-    # Threshold → clean binary mask.
-    # Any pixel with alpha > 128 is treated as fully opaque; the rest as
-    # fully transparent.  This removes JPEG/WebP re-export artifacts and
-    # ensures idempotency (running the script twice gives the same result).
-    a_arr    = np.array(a, dtype=np.float32)
-    a_binary = (a_arr > 128).astype(np.float32) * 255.0
-    a_clean  = Image.fromarray(a_binary.astype(np.uint8), "L")
-
-    # Blur the hard edge → smooth 0→255 gradient at the silhouette boundary.
-    a_smooth = a_clean.filter(ImageFilter.GaussianBlur(radius=radius))
-
-    result = Image.merge("RGBA", (r, g, b, a_smooth))
-    result.save(str(out), "PNG", optimize=False)
-
-    opaque_before = int((a_arr > 0).sum())
-    opaque_after  = int((np.array(a_smooth) > 0).sum())
-    print(f"✔  {out.name}")
-    print(f"   radius={radius}px  |  "
-          f"opaque pixels: {opaque_before:,} → {opaque_after:,}")
+    with _safe_open(template_path) as img, smooth_alpha(img, radius) as fixed:
+        out.write_bytes(_encode(fixed, "png"))
+    print(f"✔  {out.name}  (radius={radius}px)")
 
 
 def main() -> None:

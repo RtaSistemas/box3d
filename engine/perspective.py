@@ -1,399 +1,95 @@
 """
 engine/perspective.py — Perspective warp
 ==========================================
-Isolated module for computing perspective transform coefficients and
-applying them via pyvips (primary) or PIL.Image.transform (fallback).
+Maps a source image onto a quadrilateral with ImageMagick's
+``-distort Perspective``.
 
-All functions are pure and stateless.
+The distort samples the *original* source pixels once, using Elliptical
+Weighted Average (EWA) resampling.  Resizing the source to the face size
+first — as earlier versions did — resampled the artwork twice and lost detail.
 
-pyvips backend
---------------
-When pyvips is importable the ``warp()`` function delegates to a pyvips
-pipeline that is ~2.3x faster than PIL on cache-hit batches and produces
-smoother alpha edges:
-
-* The 8-coefficient homography is cached by ``_solve_cached`` (lru_cache).
-* The derived per-output-pixel coordinate map (an ``(H, W, 2)`` float32
-  numpy array) is cached in ``_COORD_CACHE`` keyed by
-  ``(canvas_w, canvas_h, coeffs)``.  In a typical batch of 1 000 covers
-  sharing one profile the 50-60 ms cache-miss cost is paid exactly once per
-  unique quad, with subsequent calls costing ~11 ms vs ~75 ms for PIL.
-* pyvips.Image.new_from_array wraps the cached numpy array with zero copy,
-  so the array must stay alive for the duration of the mapim call — the
-  cache guarantees this.
-* ``pyvips.Image.mapim`` uses the ``lbb`` (locally bounded bicubic)
-  interpolator with ``extend=BACKGROUND`` for transparent out-of-bounds
-  regions.  lbb produces a smooth anti-aliased alpha gradient at quad
-  boundaries (256 unique alpha values) versus PIL's binary 0/255 edge.
-* The default warp kernel is ``lbb``; it can be overridden per-render
-  via the ``kernel=`` parameter on :func:`warp`
-  (``lbb`` | ``nohalo`` | ``bicubic`` | ``bilinear``).
-
-Thread safety
--------------
-pyvips/libvips uses a GLib thread-pool internally; each ``mapim`` call is
-independent.  ``_COORD_CACHE`` compound operations (check→move→return and
-insert→evict→return) are guarded by ``_COORD_CACHE_LOCK``; the expensive
-numpy coordinate computation runs outside the lock so concurrent threads
-can compute different cache entries in parallel.
-
-PyInstaller bundling note
--------------------------
-pyvips is a pure-Python CFFI binding.  The runtime dependency is
-``libvips.so.42`` (Linux) / ``libvips-42.dll`` (Windows) plus the GLib
-stack.  When building a standalone executable, include these shared
-libraries alongside the executable.  If libvips is absent at runtime the
-module automatically falls back to the PIL path with no code change.
-
-Important: do NOT store pyvips.Image objects in a process-global cache.
-Storing them in module-level dicts causes a segfault during Python
-interpreter shutdown when the GLib/cffi finalizers run.  Cache the
-underlying numpy arrays instead and wrap them into a fresh pyvips.Image
-on each call (new_from_array is zero-copy so this is fast).
+Quad edges are anti-aliased by the distort itself, so no feathering is needed.
 """
 
 from __future__ import annotations
 
-import logging
-import threading
-from collections import OrderedDict
-from functools import lru_cache
+from wand.image import Image
+from wand.version import MAGICK_VERSION
 
-import numpy as np
-from PIL import Image, ImageFilter
+# warp_kernel option → (B, C) coefficients of ImageMagick's cubic EWA filter.
+# Set as coefficients, not by filter name: ImageMagick 7 silently ignores a
+# name set through the "filter:filter" artifact when distorting.
+_FILTERS: dict[str, tuple[str, str]] = {
+    "robidoux":       ("0.37821575509399867", "0.31089212245300067"),
+    "robidoux-sharp": ("0.2620145123990142",  "0.3689927438004929"),
+    "mitchell":       ("0.3333333333333333",  "0.3333333333333333"),
+    "catrom":         ("0", "0.5"),
+}
 
-log = logging.getLogger(__name__)
-
-# ---------------------------------------------------------------------------
-# Optional pyvips backend
-# ---------------------------------------------------------------------------
-try:
-    import pyvips as _pyvips  # noqa: F401 — keep reference alive
-    _PYVIPS_AVAILABLE = True
-    log.info("pyvips %s available — using accelerated mapim warp", _pyvips.__version__)
-except (ImportError, OSError, AttributeError) as exc:
-    _pyvips = None            # type: ignore[assignment]
-    _PYVIPS_AVAILABLE = False
-    log.info("pyvips not available (%s: %s) — falling back to PIL BICUBIC warp",
-             type(exc).__name__, exc)
-
-# Warp kernel used by the pyvips path when no kernel is supplied by the caller.
-# Supported values: 'lbb' | 'nohalo' | 'bicubic' | 'bilinear'
-#   lbb    — locally bounded bicubic; smooth anti-aliased alpha at quad
-#             boundaries (256 unique values); fast (default)
-#   nohalo — EWA (Elliptical Weighted Average); highest quality for
-#             extreme perspective distortions; ~1.7x slower than lbb
-#   bicubic — standard bicubic with extend=BACKGROUND; 73 unique alpha
-#             values; requires feathering for smooth edges
-#   bilinear — bilinear; fastest but lowest quality
-_VALID_VIPS_KERNELS = frozenset({"lbb", "nohalo", "bicubic", "bilinear"})
-_VIPS_KERNEL: str = "lbb"  # process-wide default; overridden per-call via kernel= param
-
-# Human-readable backend label for diagnostics.
-if _PYVIPS_AVAILABLE:
-    WARP_BACKEND_LABEL: str = (
-        f"pyvips {_pyvips.__version__} — kernel={_VIPS_KERNEL} "  # type: ignore[union-attr]
-        "(smooth anti-aliased warp)"
-    )
-else:
-    WARP_BACKEND_LABEL = "PIL BICUBIC fallback — pyvips unavailable (expect jagged edges)"
+Point = tuple[float, float]
+Box   = tuple[float, float, float, float]
 
 
 def get_backend_label(kernel: str) -> str:
-    """Return a per-render backend label reflecting the actual *kernel* in use.
+    """Return a log label naming the ImageMagick build and the filter in use."""
+    return f"{' '.join(MAGICK_VERSION.split()[:3])} — filter={kernel}"
 
-    Unlike the module-level ``WARP_BACKEND_LABEL`` constant (which always shows
-    the process-default kernel from the env var), this function is called at
-    render time so the logged label matches the kernel selected for that run.
+
+def fit_box(src_w: int, src_h: int, target_w: int, target_h: int, mode: str) -> Box:
     """
-    if not _PYVIPS_AVAILABLE:
-        return "PIL BICUBIC fallback — pyvips unavailable (expect jagged edges)"
-    active = kernel if kernel in _VALID_VIPS_KERNELS else _VIPS_KERNEL
-    return (
-        f"pyvips {_pyvips.__version__} — kernel={active} "  # type: ignore[union-attr]
-        "(smooth anti-aliased warp)"
-    )
+    Return the region of the source, in source pixels, that fills the face.
 
-# LRU cache of float32 coordinate arrays keyed by (canvas_w, canvas_h, coeffs-tuple).
-# Capped at _COORD_CACHE_MAX entries (~5.6 MB each for 700×1000 canvas) to bound
-# memory growth in long-lived server processes that render multiple profiles.
-# Storing numpy arrays (not pyvips Images) avoids a GLib/cffi segfault at shutdown.
-_COORD_CACHE_MAX  = 16
-_COORD_CACHE: OrderedDict[tuple, np.ndarray] = OrderedDict()
-_COORD_CACHE_LOCK = threading.Lock()
+    *target_w* × *target_h* is the face size, which defines its aspect ratio.
 
-
-# ---------------------------------------------------------------------------
-# Homography solver (shared by both backends)
-# ---------------------------------------------------------------------------
-
-@lru_cache(maxsize=64)
-def _solve_cached(
-    src_pts: tuple[tuple[int, int], ...],
-    dst_pts: tuple[tuple[int, int], ...],
-) -> tuple[float, ...]:
+    ``"stretch"`` — the whole source.
+    ``"crop"``    — the largest centred region with the face aspect ratio.
+    ``"fit"``     — the smallest centred region with that ratio containing the
+                    whole source; it extends past the source, and the excess
+                    is transparent.
     """
-    Cached core solver. Arguments are immutable tuples so lru_cache can hash
-    them. In a typical batch of 1 000 covers sharing the same profile geometry,
-    the homography is computed only once per unique (src, dst) pair.
+    if mode == "stretch":
+        return (0, 0, src_w, src_h)
 
-    The returned 8-tuple ``(a0..a7)`` encodes the *inverse* homography
-    (output-pixel -> source-pixel) in PIL's convention::
+    pick   = min if mode == "fit" else max
+    scale  = pick(target_w / src_w, target_h / src_h)
+    w, h   = target_w / scale, target_h / scale
+    x0, y0 = (src_w - w) / 2, (src_h - h) / 2
+    return (x0, y0, x0 + w, y0 + h)
 
-        src_x = (a0*dx + a1*dy + a2) / (a6*dx + a7*dy + 1)
-        src_y = (a3*dx + a4*dy + a5) / (a6*dx + a7*dy + 1)
-
-    This is exactly what PIL passes to ``Image.PERSPECTIVE`` and what the
-    pyvips ``mapim`` coordinate map evaluates at each output pixel.
-    """
-    src = np.array(src_pts, dtype=np.float64)  # (4, 2)
-    dst = np.array(dst_pts, dtype=np.float64)  # (4, 2)
-
-    sx, sy = src[:, 0], src[:, 1]
-    dx, dy = dst[:, 0], dst[:, 1]
-
-    A = np.zeros((8, 8), dtype=np.float64)
-    even = np.arange(0, 8, 2)  # [0, 2, 4, 6]
-    odd  = np.arange(1, 8, 2)  # [1, 3, 5, 7]
-
-    A[even, 0] = dx;  A[even, 1] = dy;  A[even, 2] = 1.0
-    A[even, 6] = -sx * dx;  A[even, 7] = -sx * dy
-
-    A[odd, 3] = dx;   A[odd, 4] = dy;   A[odd, 5] = 1.0
-    A[odd, 6] = -sy * dx;   A[odd, 7] = -sy * dy
-
-    b = np.empty(8, dtype=np.float64)
-    b[even] = sx
-    b[odd]  = sy
-
-    coeffs = np.linalg.solve(A, b)
-    return tuple(float(c) for c in coeffs)
-
-
-def solve_coefficients(
-    src_pts: list[tuple[int, int]],
-    dst_pts: list[tuple[int, int]],
-) -> tuple[float, ...]:
-    """
-    Solve the 8-coefficient perspective transform mapping *src_pts* to
-    *dst_pts*.
-
-    Converts the mutable lists to hashable tuples before delegating to the
-    lru_cache-backed solver, avoiding redundant homography computation across
-    covers that share the same profile geometry.
-    """
-    return _solve_cached(tuple(src_pts), tuple(dst_pts))
-
-
-# ---------------------------------------------------------------------------
-# pyvips helpers
-# ---------------------------------------------------------------------------
-
-def _get_coord_array(
-    canvas_w: int,
-    canvas_h: int,
-    coeffs: tuple[float, ...],
-) -> np.ndarray:
-    """
-    Return a cached float32 array of shape (H, W, 2) encoding the inverse
-    warp map: band 0 = source x-coordinate, band 1 = source y-coordinate
-    for each output pixel.
-
-    Cache miss: ~50-60 ms for a 1000x1000 canvas (numpy mgrid).
-    Cache hit:  O(1) dict lookup under lock.
-
-    Thread safety: _COORD_CACHE_LOCK guards all compound read-modify-write
-    sequences. The expensive numpy computation runs outside the lock so
-    concurrent threads can compute different entries in parallel.
-    """
-    key = (canvas_w, canvas_h, coeffs)
-
-    with _COORD_CACHE_LOCK:
-        if key in _COORD_CACHE:
-            _COORD_CACHE.move_to_end(key)
-            return _COORD_CACHE[key]
-
-    # Compute outside the lock — pure numpy, no shared state.
-    a0, a1, a2, a3, a4, a5, a6, a7 = coeffs
-    ys, xs = np.mgrid[0:canvas_h, 0:canvas_w].astype(np.float32)
-    denom  = a6 * xs + a7 * ys + 1.0
-    src_x  = (a0 * xs + a1 * ys + a2) / denom
-    src_y  = (a3 * xs + a4 * ys + a5) / denom
-    arr    = np.stack([src_x, src_y], axis=2)  # (H, W, 2) float32
-
-    with _COORD_CACHE_LOCK:
-        # Another thread may have computed the same key while we were
-        # computing; prefer their entry (already in the cache) over ours.
-        if key not in _COORD_CACHE:
-            _COORD_CACHE[key] = arr
-            if len(_COORD_CACHE) > _COORD_CACHE_MAX:
-                _COORD_CACHE.popitem(last=False)
-        return _COORD_CACHE[key]
-
-
-def _warp_pyvips(
-    src:      Image.Image,
-    canvas_w: int,
-    canvas_h: int,
-    coeffs:   tuple[float, ...],
-    feather:  float = 0,
-    kernel:   str | None = None,
-) -> Image.Image:
-    """
-    pyvips-accelerated perspective warp.
-
-    Uses ``mapim`` with ``extend=BACKGROUND`` so out-of-bounds reads return
-    transparent pixels.  ``lbb`` (the default kernel) produces a smooth
-    anti-aliased alpha gradient at quad boundaries intrinsically.
-
-    The coordinate array is fetched from ``_COORD_CACHE`` and wrapped
-    zero-copy into a pyvips Image.  The source image is also wrapped
-    zero-copy (the PIL image buffer stays alive for the call duration).
-
-    *kernel* overrides the module-level ``_VIPS_KERNEL`` for this call only.
-    """
-    active_kernel = kernel if kernel in _VALID_VIPS_KERNELS else _VIPS_KERNEL
-
-    # Ensure source is RGBA before wrapping (pyvips mapim must return 4 bands)
-    src_rgba = src if src.mode == "RGBA" else src.convert("RGBA")
-    src_arr  = np.asarray(src_rgba)  # view, no copy; PIL buffer stays alive
-
-    # Wrap source array into pyvips (zero-copy view)
-    src_vips = _pyvips.Image.new_from_array(src_arr)
-
-    # Wrap cached coordinate array into pyvips (zero-copy; cache keeps it alive)
-    idx_arr  = _get_coord_array(canvas_w, canvas_h, coeffs)
-    idx_vips = _pyvips.Image.new_from_array(idx_arr)
-
-    warped_vips = src_vips.mapim(
-        idx_vips,
-        interpolate=_pyvips.Interpolate.new(active_kernel),
-        background=[0, 0, 0, 0],
-        extend=_pyvips.Extend.BACKGROUND,
-    )
-
-    warped_arr = warped_vips.numpy()
-    warped     = Image.fromarray(warped_arr.astype(np.uint8), "RGBA")
-
-    if feather > 0:
-        r, g, b, a = warped.split()
-        a      = a.filter(ImageFilter.GaussianBlur(radius=feather))
-        warped = Image.merge("RGBA", (r, g, b, a))
-
-    return warped
-
-
-# ---------------------------------------------------------------------------
-# Public warp API
-# ---------------------------------------------------------------------------
 
 def warp(
-    src:      Image.Image,
+    src:      Image,
     canvas_w: int,
     canvas_h: int,
-    dst_pts:  list[tuple[int, int]],
-    feather:  float = 1.2,
-    kernel:   str | None = None,
-) -> Image.Image:
+    dst_pts:  list[Point],
+    box:      Box | None = None,
+    kernel:   str = "robidoux",
+) -> Image:
     """
-    Perspective-warp *src* onto a transparent canvas of size
-    (*canvas_w* x *canvas_h*), placing its four corners at *dst_pts*
-    (TL, TR, BR, BL order).
+    Return a transparent *canvas_w* × *canvas_h* image with *src* warped so its
+    corners land on *dst_pts* (TL, TR, BR, BL order).
 
-    When pyvips is available the warp is performed via ``mapim``, which is
-    ~2.3x faster than PIL on cache-hit batches and produces a smooth
-    anti-aliased alpha gradient at quad boundaries.
-
-    Falls back to ``PIL.Image.transform(PERSPECTIVE, BICUBIC)`` when pyvips
-    is absent.
-
-    *kernel* selects the pyvips interpolator for this call:
-      ``lbb`` (default) — smooth anti-aliased, fast
-      ``nohalo`` — EWA, highest quality for extreme distortions (~1.7x slower)
-      ``bicubic`` | ``bilinear`` — standard alternatives
-    If *kernel* is None or invalid the module default (``_VIPS_KERNEL``) is used.
-
-    *feather* controls the GaussianBlur radius on the alpha channel in the
-    PIL fallback path only; pyvips ``lbb``/``nohalo`` produce smooth gradients
-    intrinsically.
+    *box* selects the source region to map (see :func:`fit_box`); parts of it
+    outside the source are transparent.  *kernel* is a key of ``_FILTERS``.
     """
-    sw, sh  = src.size
-    src_pts = [(0, 0), (sw, 0), (sw, sh), (0, sh)]
-    coeffs  = solve_coefficients(src_pts, dst_pts)
+    x0, y0, x1, y1 = box or (0, 0, src.width, src.height)
 
-    if _PYVIPS_AVAILABLE:
-        return _warp_pyvips(src, canvas_w, canvas_h, coeffs, feather, kernel)
+    out = src.clone()
 
-    # PIL fallback
-    src_rgba = src if src.mode == "RGBA" else src.convert("RGBA")
-    warped   = src_rgba.transform(
-        (canvas_w, canvas_h),
-        Image.PERSPECTIVE,
-        coeffs,
-        Image.BICUBIC,
-    ).convert("RGBA")
+    # Pixels outside the box must not spill past the quad, so crop them away.
+    left, top     = max(0, round(x0)), max(0, round(y0))
+    right, bottom = min(src.width, round(x1)), min(src.height, round(y1))
+    if (left, top, right, bottom) != (0, 0, src.width, src.height):
+        out.crop(left, top, max(right, left + 1), max(bottom, top + 1))
+        x0, y0, x1, y1 = x0 - left, y0 - top, x1 - left, y1 - top
+    out.reset_coords()
 
-    if feather > 0:
-        r, g, b, a = warped.split()
-        a      = a.filter(ImageFilter.GaussianBlur(radius=feather))
-        warped = Image.merge("RGBA", (r, g, b, a))
-
-    return warped
-
-
-# ---------------------------------------------------------------------------
-# Resize helper (unchanged)
-# ---------------------------------------------------------------------------
-
-def resize_for_fit(
-    img:      Image.Image,
-    target_w: int,
-    target_h: int,
-    mode:     str,
-) -> Image.Image:
-    """
-    Resize *img* to (target_w x target_h) in the requested *mode*,
-    always returning RGBA.
-    """
-    # --- OOM Hardening: Clamp estrutural da geometria de destino ---
-    # Se os parâmetros alvo excederem 8192px, aplicamos um scale down
-    # proporcional para proteger a alocação de memória subsequente,
-    # mantendo a integridade matemática da proporção original.
-    max_dim = max(target_w, target_h)
-    if max_dim > 8192:
-        scale_factor = 8192.0 / max_dim
-        target_w = max(1, int(target_w * scale_factor))
-        target_h = max(1, int(target_h * scale_factor))
-    # ---------------------------------------------------------------
-
-    img = img.convert("RGBA")
-
-    # --- OOM Hardening: Downscale preventivo da fonte ---
-    if img.width > 8192 or img.height > 8192:
-        img.thumbnail((8192, 8192), Image.BICUBIC)
-    # ----------------------------------------------------
-
-    if mode == "stretch":
-        if img.size != (target_w, target_h):
-            img = img.resize((target_w, target_h), Image.LANCZOS)
-        return img
-
-    iw, ih = img.size
-
-    if mode == "fit":
-        scale = min(target_w / iw, target_h / ih)
-        nw    = max(1, int(iw * scale))
-        nh    = max(1, int(ih * scale))
-        img   = img.resize((nw, nh), Image.LANCZOS)
-        out   = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
-        out.paste(img, ((target_w - nw) // 2, (target_h - nh) // 2), img)
-        return out
-
-    # "crop"
-    scale = max(target_w / iw, target_h / ih)
-    nw    = max(1, int(iw * scale))
-    nh    = max(1, int(ih * scale))
-    img   = img.resize((nw, nh), Image.LANCZOS)
-    ox    = (nw - target_w) // 2
-    oy    = (nh - target_h) // 2
-    return img.crop((ox, oy, ox + target_w, oy + target_h))
+    src_pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    out.virtual_pixel = "transparent"
+    out.artifacts["filter:b"], out.artifacts["filter:c"] = _FILTERS[kernel]
+    out.artifacts["distort:viewport"] = f"{canvas_w}x{canvas_h}+0+0"
+    out.distort("perspective", [
+        float(v) for s, d in zip(src_pts, dst_pts) for v in (*s, *d)
+    ])
+    out.reset_coords()
+    return out

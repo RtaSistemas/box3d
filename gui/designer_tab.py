@@ -14,9 +14,11 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-import numpy as np
 import customtkinter as ctk
-from PIL import Image, ImageFilter
+from PIL import Image
+
+from core.pipeline import _encode, _safe_open
+from engine.blending import smooth_alpha
 
 from .constants import (
     _BG, _PANEL, _PANEL2, _BORDER,
@@ -616,7 +618,7 @@ class DesignerTab:
             messagebox.showerror("Error", f"Cannot load image:\n{exc}")
 
     def _fix_template_alpha(self) -> None:
-        """Anti-alias the loaded template's alpha channel in-place via PIL."""
+        """Anti-alias the loaded template's alpha channel and save it in place."""
         if not self._template_path or not self._template_path.is_file():
             messagebox.showwarning("Fix Alpha", "Load a template image first.")
             return
@@ -624,16 +626,10 @@ class DesignerTab:
             messagebox.showwarning("Fix Alpha", "Only PNG templates can be fixed in-place.")
             return
         try:
-            img = Image.open(self._template_path).convert("RGBA")
-            r, g, b, a = img.split()
-            a_arr    = np.array(a, dtype=np.float32)
-            a_binary = (a_arr > 128).astype(np.float32) * 255.0
-            a_clean  = Image.fromarray(a_binary.astype(np.uint8), "L")
-            a_smooth = a_clean.filter(ImageFilter.GaussianBlur(radius=1.5))
-            fixed    = Image.merge("RGBA", (r, g, b, a_smooth))
-            fixed.save(str(self._template_path), "PNG", optimize=False)
+            fixed = smooth_alpha(_safe_open(self._template_path))
+            self._template_path.write_bytes(_encode(fixed, "png"))
             if self._engine:
-                self._engine.set_template(fixed)
+                self._engine.set_template(Image.open(self._template_path).convert("RGBA"))
             self._tpl_info_lbl.configure(
                 text=f"{self._template_path.name}  ({fixed.width}×{fixed.height})  ✦ alpha fixed"
             )

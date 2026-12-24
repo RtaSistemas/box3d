@@ -45,7 +45,7 @@ from typing import Annotated, Literal
 
 from cli.bootstrap import _BUNDLE, _PROFILES
 from cli.utils import auto_logo as _auto_logo
-from core.models import CoverResult, RenderOptions
+from core.models import CoverResult, RenderOptions, WarpKernel
 from core.registry import ProfileRegistry, ProfileError
 from core.version import __version__
 
@@ -104,8 +104,8 @@ class RenderRequest(BaseModel):
     no_spine:         bool  = Field(False, description="Skip spine strip — render cover face only")
     template_opacity: float = Field(1.0, ge=0.0, le=1.0,
                                     description="Template lighting opacity (0.0=none, 1.0=full)")
-    warp_kernel: Literal["lbb", "nohalo", "bicubic", "bilinear"] = Field(
-        "lbb", description="pyvips interpolator (lbb=default; nohalo=max quality, ~1.7x slower)"
+    warp_kernel: WarpKernel = Field(
+        "robidoux", description="ImageMagick warp filter (robidoux=most faithful; catrom=sharpest)"
     )
     rgb_matrix:   Annotated[
         list[Annotated[float, Field(ge=0.0, le=5.0)]], Field(min_length=3, max_length=3)

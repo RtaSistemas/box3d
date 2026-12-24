@@ -33,10 +33,10 @@ ROOT   = Path(__file__).parent.parent
 ASSETS = Path(__file__).parent / "assets"
 sys.path.insert(0, str(ROOT))
 
-from PIL import Image
-
 from core.models       import RenderOptions
 from core.registry     import ProfileRegistry
+from tests.helpers import load
+from core.pipeline     import _encode
 from engine.compositor import compose_cover
 
 
@@ -224,11 +224,11 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
         profile  = registry.get(v.profile_name)
         out_path = output_dir / f"{v.id}.{v.fmt}"
 
-        cover       = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        top_logo    = Image.open(ASSETS / "logo_top.png").convert("RGBA")    if v.with_logos else None
-        bottom_logo = Image.open(ASSETS / "logo_bottom.png").convert("RGBA") if v.with_logos else None
-        game_logo   = Image.open(ASSETS / "marquee.webp").convert("RGBA")    if v.with_logos else None
-        template    = Image.open(profile.template_path).convert("RGBA")
+        cover       = load(ASSETS / "cover.webp")
+        top_logo    = load(ASSETS / "logo_top.png")    if v.with_logos else None
+        bottom_logo = load(ASSETS / "logo_bottom.png") if v.with_logos else None
+        game_logo   = load(ASSETS / "marquee.webp")    if v.with_logos else None
+        template    = load(profile.template_path)
 
         opts = RenderOptions(
             blur_radius  = v.blur_radius,
@@ -249,10 +249,7 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
             template_img = template,
         )
 
-        if v.fmt == "webp":
-            result.save(str(out_path), "WEBP", quality=92, method=4)
-        else:
-            result.save(str(out_path), "PNG", optimize=False)
+        out_path.write_bytes(_encode(result, v.fmt))
 
         elapsed   = time.perf_counter() - t0
         file_size = out_path.stat().st_size

@@ -20,9 +20,9 @@ from cli.bootstrap import (
     _BUNDLE, _DATA, _PROFILES,
     _bootstrap_data_dir, _bootstrap_instructions,
 )
-from cli.diagnostics import write_pyvips_diagnostic
+from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
-from core.models   import CoverResult, RenderOptions, RenderSummary
+from core.models   import CoverResult, RenderOptions, RenderSummary, WARP_KERNELS
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
 
@@ -90,9 +90,10 @@ Examples:
                           help="Spine background source edge")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
                           help="Cover fit mode")
-    render_p.add_argument("--warp-kernel", choices=["lbb", "nohalo", "bicubic", "bilinear"],
-                          default="lbb",
-                          help="pyvips warp interpolator (default: lbb; nohalo = max quality, ~1.7x slower)")
+    render_p.add_argument("--warp-kernel", choices=WARP_KERNELS,
+                          default=WARP_KERNELS[0],
+                          help="ImageMagick warp filter (default: robidoux = most faithful; "
+                               "robidoux-sharp / catrom = progressively sharper)")
     render_p.add_argument("--template-opacity", type=float, default=1.0,
                           help="Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)")
     render_p.add_argument("--no-rotate", "-r", action="store_true",
@@ -360,6 +361,14 @@ def cmd_serve(args: argparse.Namespace) -> None:
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _check_imagemagick(*, required: bool) -> None:
+    """Write the startup diagnostic; exit when rendering needs a missing ImageMagick."""
+    report = write_imagemagick_diagnostic(_DATA / "output" / "logs")
+    if required and (problem := imagemagick_error()):
+        log.error("%s\nDiagnostic report: %s", problem, report)
+        sys.exit(1)
+
+
 def main() -> None:
     _bootstrap_data_dir()
     _bootstrap_instructions()
@@ -377,6 +386,7 @@ def main() -> None:
             parser.print_help()
             sys.exit(0)
         _setup_logging(getattr(args, "verbose", False), getattr(args, "log_file", None))
+        _check_imagemagick(required=True)
         print(f"box3d v{__version__} — starting web server at http://127.0.0.1:8000"
               " (press Ctrl+C to stop)", flush=True)
         import uvicorn
@@ -384,7 +394,7 @@ def main() -> None:
         return
 
     _setup_logging(args.verbose, args.log_file)
-    write_pyvips_diagnostic(_DATA / "output" / "logs")
+    _check_imagemagick(required=args.command in ("render", "serve"))
 
     registry = None
     if args.command in ("render", "profiles"):

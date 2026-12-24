@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 
 # ---------------------------------------------------------------------------
@@ -62,13 +62,13 @@ class LogoSlot:
     A named slot on the spine strip where a logo is composited.
 
     Coordinates are in *spine-strip* space (not template space).
-    ``rotate`` is the rotation angle in degrees passed directly to
-    PIL ``Image.rotate`` (negative = clockwise).  Default 0 = no rotation.
+    ``rotate`` is a counter-clockwise angle in degrees (negative = clockwise).
+    Default 0 = no rotation.
     """
     max_w:    int    # maximum logo width  after rotation
     max_h:    int    # maximum logo height
     center_y: int    # vertical centre in the spine strip (px)
-    rotate:   int = 0  # rotation angle in degrees (PIL convention)
+    rotate:   int = 0  # rotation angle in degrees (negative = clockwise)
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +154,9 @@ class Profile:
 # Runtime options
 # ---------------------------------------------------------------------------
 
-_VALID_WARP_KERNELS: frozenset[str] = frozenset({"lbb", "nohalo", "bicubic", "bilinear"})
+# ImageMagick EWA filters for the perspective warp; the first is the default.
+WarpKernel = Literal["robidoux", "robidoux-sharp", "mitchell", "catrom"]
+WARP_KERNELS: tuple[str, ...] = get_args(WarpKernel)
 
 
 @dataclass
@@ -169,7 +171,7 @@ class RenderOptions:
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default
     spine_source:     SpineSource | None = None  # overrides profile default
-    warp_kernel:      str = "lbb"                # lbb | nohalo | bicubic | bilinear
+    warp_kernel:      WarpKernel = "robidoux"    # one of WARP_KERNELS
     no_rotate:        bool = False               # force rotate=0 on all slots
     no_spine:         bool = False               # skip spine strip entirely
 
@@ -183,10 +185,10 @@ class RenderOptions:
             raise ValueError(
                 f"template_opacity={self.template_opacity!r} is out of bounds [0.0, 1.0]"
             )
-        if self.warp_kernel not in _VALID_WARP_KERNELS:
+        if self.warp_kernel not in WARP_KERNELS:
             raise ValueError(
                 f"warp_kernel={self.warp_kernel!r} is not valid. "
-                f"Valid values: {sorted(_VALID_WARP_KERNELS)}"
+                f"Valid values: {list(WARP_KERNELS)}"
             )
 
 

@@ -34,10 +34,12 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PIL import Image
+from wand.image import Image
 
 from core.models    import RenderOptions
 from core.registry  import ProfileRegistry
+from tests.helpers import load
+from core.pipeline import _encode
 from engine.compositor import compose_cover
 from tests.visual.cases import CASES, SnapshotCase
 
@@ -46,15 +48,15 @@ PROFILES = ROOT / "profiles"
 EXPECTED = Path(__file__).parent / "expected"
 
 
-def render_case(case: SnapshotCase, registry: ProfileRegistry) -> Image.Image:
+def render_case(case: SnapshotCase, registry: ProfileRegistry) -> Image:
     """Render one snapshot case to an in-memory RGBA Image."""
     profile  = registry.get(case.profile_name)
-    cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-    template = Image.open(profile.template_path).convert("RGBA")
+    cover    = load(ASSETS / "cover.webp")
+    template = load(profile.template_path)
 
-    top_logo    = Image.open(ASSETS / "logo_top.png").convert("RGBA")    if case.with_logos else None
-    bottom_logo = Image.open(ASSETS / "logo_bottom.png").convert("RGBA") if case.with_logos else None
-    game_logo   = Image.open(ASSETS / "marquee.webp").convert("RGBA")    if case.with_logos else None
+    top_logo    = load(ASSETS / "logo_top.png")    if case.with_logos else None
+    bottom_logo = load(ASSETS / "logo_bottom.png") if case.with_logos else None
+    game_logo   = load(ASSETS / "marquee.webp")    if case.with_logos else None
 
     opts = RenderOptions(
         blur_radius  = case.blur_radius,
@@ -111,7 +113,7 @@ def main() -> None:
         t0 = time.perf_counter()
         try:
             img = render_case(case, registry)
-            img.save(str(dest), "PNG", optimize=False)
+            dest.write_bytes(_encode(img, "png"))
             elapsed = time.perf_counter() - t0
             size_kb = dest.stat().st_size / 1024
             print(f"  OK    {case.id:<30} {img.size[0]}x{img.size[1]}  "
