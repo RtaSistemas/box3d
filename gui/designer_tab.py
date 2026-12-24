@@ -14,9 +14,11 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-import numpy as np
 import customtkinter as ctk
-from PIL import Image, ImageFilter
+from PIL import Image
+
+from core.pipeline import _encode, _safe_open
+from engine.blending import smooth_alpha
 
 from .constants import (
     _BG, _PANEL, _PANEL2, _BORDER,
@@ -197,18 +199,25 @@ class DesignerTab:
             ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 6))
             r += 1
 
-        ctk.CTkLabel(
-            left, text="Spine frac (0.0–1.0)",
-            font=F(10), text_color=_DIM,
-        ).grid(row=r, column=0, sticky="w", padx=14)
-        r += 1
-        self._spine_frac_var = ctk.StringVar(value="0.20")
-        ctk.CTkEntry(
-            left, textvariable=self._spine_frac_var,
-            fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-            font=F(11),
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 10))
-        r += 1
+        self._spine_frac_var   = ctk.StringVar(value="0.20")
+        self._cover_aspect_var = ctk.StringVar(value="")
+        self._spine_color_var  = ctk.StringVar(value="")
+        self._spine_darken_var = ctk.StringVar(value="180")
+        for lbl, var in [
+            ("Spine frac (0.0–1.0)", self._spine_frac_var),
+            ("Cover aspect (real width ÷ height, e.g. 0.705)", self._cover_aspect_var),
+            ("Spine colour (#rrggbb, empty = from the cover)", self._spine_color_var),
+            ("Spine darken (0–255)", self._spine_darken_var),
+        ]:
+            ctk.CTkLabel(left, text=lbl, font=F(10), text_color=_DIM,
+                         ).grid(row=r, column=0, sticky="w", padx=14)
+            r += 1
+            ctk.CTkEntry(
+                left, textvariable=var,
+                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
+                font=F(11),
+            ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 10))
+            r += 1
 
         # ── Grid & Snap ───────────────────────────────────────────────────────
         r = self._heading(left, "▸ GRID & SNAP", r)
@@ -616,7 +625,7 @@ class DesignerTab:
             messagebox.showerror("Error", f"Cannot load image:\n{exc}")
 
     def _fix_template_alpha(self) -> None:
-        """Anti-alias the loaded template's alpha channel in-place via PIL."""
+        """Anti-alias the loaded template's alpha channel and save it in place."""
         if not self._template_path or not self._template_path.is_file():
             messagebox.showwarning("Fix Alpha", "Load a template image first.")
             return
@@ -624,16 +633,10 @@ class DesignerTab:
             messagebox.showwarning("Fix Alpha", "Only PNG templates can be fixed in-place.")
             return
         try:
-            img = Image.open(self._template_path).convert("RGBA")
-            r, g, b, a = img.split()
-            a_arr    = np.array(a, dtype=np.float32)
-            a_binary = (a_arr > 128).astype(np.float32) * 255.0
-            a_clean  = Image.fromarray(a_binary.astype(np.uint8), "L")
-            a_smooth = a_clean.filter(ImageFilter.GaussianBlur(radius=1.5))
-            fixed    = Image.merge("RGBA", (r, g, b, a_smooth))
-            fixed.save(str(self._template_path), "PNG", optimize=False)
+            fixed = smooth_alpha(_safe_open(self._template_path))
+            self._template_path.write_bytes(_encode(fixed, "png"))
             if self._engine:
-                self._engine.set_template(fixed)
+                self._engine.set_template(Image.open(self._template_path).convert("RGBA"))
             self._tpl_info_lbl.configure(
                 text=f"{self._template_path.name}  ({fixed.width}×{fixed.height})  ✦ alpha fixed"
             )
@@ -685,6 +688,9 @@ class DesignerTab:
             self._spine_src_var.set(data.get("spine_source", "left"))
             self._cover_fit_var.set(data.get("cover_fit", "stretch"))
             self._spine_frac_var.set(str(data.get("spine_source_frac", 0.20)))
+            self._cover_aspect_var.set(str(data.get("cover_aspect") or ""))
+            self._spine_color_var.set(data.get("spine_color") or "")
+            self._spine_darken_var.set(str(data.get("spine_darken", 180)))
             sl = data.get("spine_layout", {})
             self._logo_alpha_var.set(str(sl.get("logo_alpha", 0.85)))
             dh_map = {"game": "320", "top": "120", "bottom": "80"}
@@ -762,6 +768,9 @@ class DesignerTab:
             "spine_source":      self._spine_src_var.get(),
             "cover_fit":         self._cover_fit_var.get(),
             "spine_source_frac": _flt(self._spine_frac_var, 0.20),
+            "cover_aspect":      _flt(self._cover_aspect_var, 0.0),
+            "spine_color":       self._spine_color_var.get().strip(),
+            "spine_darken":      _int(self._spine_darken_var, 180),
             "spine_layout":      sl,
             "description":       self._desc_var.get().strip(),
         }
@@ -805,6 +814,9 @@ class DesignerTab:
             ("dsn_spine_source", self._spine_src_var),
             ("dsn_cover_fit",    self._cover_fit_var),
             ("dsn_spine_frac",   self._spine_frac_var),
+            ("dsn_cover_aspect", self._cover_aspect_var),
+            ("dsn_spine_color",  self._spine_color_var),
+            ("dsn_spine_darken", self._spine_darken_var),
             ("dsn_grid_size",    self._grid_size_var),
             ("dsn_name",         self._name_var),
             ("dsn_desc",         self._desc_var),
@@ -827,6 +839,9 @@ class DesignerTab:
             "dsn_spine_source": self._spine_src_var.get(),
             "dsn_cover_fit":    self._cover_fit_var.get(),
             "dsn_spine_frac":   self._spine_frac_var.get(),
+            "dsn_cover_aspect": self._cover_aspect_var.get(),
+            "dsn_spine_color":  self._spine_color_var.get(),
+            "dsn_spine_darken": self._spine_darken_var.get(),
             "dsn_show_grid":    self._show_grid_var.get(),
             "dsn_snap":         self._snap_var.get(),
             "dsn_grid_size":    self._grid_size_var.get(),

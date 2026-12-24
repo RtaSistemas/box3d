@@ -20,9 +20,10 @@ from cli.bootstrap import (
     _BUNDLE, _DATA, _PROFILES,
     _bootstrap_data_dir, _bootstrap_instructions,
 )
-from cli.diagnostics import write_pyvips_diagnostic
+from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
+from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
-from core.models   import CoverResult, RenderOptions, RenderSummary
+from core.models   import CoverResult, RenderOptions, RenderSummary, WARP_KERNELS
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
 
@@ -56,6 +57,7 @@ Examples:
   box3d render -p mvs
   box3d render -p arcade -w 8 --rgb 1.1,1.0,0.9
   box3d --profiles-dir ~/my-profiles render -p ps2
+  box3d check -p mvs
   box3d profiles list
   box3d designer
 """
@@ -82,29 +84,41 @@ Examples:
                           help="Output directory (default: <data>/output/converted)")
     render_p.add_argument("--blur-radius", "-b", type=int, default=20,
                           help="Spine background blur radius (0-100)")
-    render_p.add_argument("--darken", "-d", type=int, default=180,
-                          help="Spine dark overlay alpha (0-255)")
+    render_p.add_argument("--darken", "-d", type=int,
+                          help="Spine dark overlay alpha 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="RGB multiplier matrix, e.g. '1.1,1.0,0.9'")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Spine background source edge")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
                           help="Cover fit mode")
-    render_p.add_argument("--warp-kernel", choices=["lbb", "nohalo", "bicubic", "bilinear"],
-                          default="lbb",
-                          help="pyvips warp interpolator (default: lbb; nohalo = max quality, ~1.7x slower)")
+    render_p.add_argument("--warp-kernel", choices=WARP_KERNELS,
+                          default=WARP_KERNELS[0],
+                          help="ImageMagick warp filter (default: robidoux = most faithful; "
+                               "robidoux-sharp / catrom = progressively sharper)")
     render_p.add_argument("--template-opacity", type=float, default=1.0,
                           help="Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)")
     render_p.add_argument("--no-rotate", "-r", action="store_true",
                           help="Force all logo rotations to 0 degrees")
     render_p.add_argument("--no-spine", action="store_true",
                           help="Render cover only — skip spine strip entirely")
+    render_p.add_argument("--shadow", action="store_true",
+                          help="Add a soft shadow where the box touches the ground (enlarges the canvas)")
+    render_p.add_argument("--reflection", action="store_true",
+                          help="Add a fading reflection below the box (enlarges the canvas)")
     render_p.add_argument("--no-logos", "-l", action="store_true",
                           help="Disable all logo overlays (game marquee + fixed top/bottom)")
     render_p.add_argument("--no-game-logo", action="store_true",
                           help="Disable per-game marquee logo only (keeps fixed logos)")
     render_p.add_argument("--no-fixed-logos", action="store_true",
                           help="Disable fixed top/bottom system logos only (keeps game marquee)")
+    render_p.add_argument("--spine-title", action="store_true",
+                          help="Write the game title (from the file name) on spines without a game logo")
+    render_p.add_argument("--title-names", type=str,
+                          help="gamelist.xml or MAME DAT (XML) with the full game names "
+                               "(implies --spine-title)")
+    render_p.add_argument("--title-font", type=str,
+                          help="TTF/OTF font for the spine title (implies --spine-title)")
     render_p.add_argument("--top-logo",    type=str,
                           help="Path to top spine logo override")
     render_p.add_argument("--bottom-logo", type=str,
@@ -119,6 +133,19 @@ Examples:
                           help="Number of parallel workers, or 'auto' to use os.cpu_count()")
     render_p.add_argument("--dry-run", action="store_true",
                           help="Simulate pipeline without rendering")
+    render_p.add_argument("--test", nargs="?", const="", metavar="GAME",
+                          help="Render one cover to box3d-test.* in the output directory and stop: "
+                               "the first, or the one whose file name contains GAME")
+
+    # --- Check ---
+    check_p = subparsers.add_parser(
+        "check", help="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers")
+    check_p.add_argument("--profile", "-p", required=True,
+                         help="Profile the covers are meant for (sets the size they need)")
+    check_p.add_argument("--input", "-i", type=str,
+                         help="Input directory containing covers (default: <data>/inputs/covers)")
+    check_p.add_argument("--workers", "-w", type=_workers_type, default=4,
+                         help="Number of parallel workers, or 'auto' to use os.cpu_count()")
 
     # --- Profiles ---
     prof_p = subparsers.add_parser("profiles", help="Manage profiles")
@@ -207,7 +234,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         log.error("Drop your cover images there, or pass --input to specify a different path.")
         return 1
 
-    if not (0 <= args.darken <= 255):
+    if args.darken is not None and not (0 <= args.darken <= 255):
         log.error("--darken %d is out of bounds (0-255).", args.darken)
         return 1
 
@@ -250,13 +277,18 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         warp_kernel      = args.warp_kernel,
         no_rotate        = args.no_rotate,
         no_spine         = args.no_spine,
+        shadow           = args.shadow,
+        reflection       = args.reflection,
+        spine_title      = args.spine_title or bool(args.title_font or args.title_names),
+        title_font       = Path(args.title_font) if args.title_font else None,
+        title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
         skip_existing    = args.skip_existing,
         workers          = max(1, args.workers),
         dry_run          = args.dry_run,
     )
 
-    from core.pipeline import RenderPipeline
+    from core.pipeline import RenderPipeline, write_atomic
     pipeline = RenderPipeline(
         profile        = profile,
         covers_dir     = covers_dir,
@@ -268,6 +300,18 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
     )
+
+    if args.test is not None:
+        target = output_dir / f"box3d-test.{options.output_format}"
+        try:
+            cover, data = pipeline.render_test(args.test)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            write_atomic(target, data, f"{target.name}.tmp")
+        except Exception as exc:
+            log.error("Test failed: %s", exc)
+            return 1
+        log.info("Test of %s: %s", cover, target)
+        return 0
 
     _progress_shown = False
 
@@ -283,7 +327,34 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         print()  # close the \r line
 
     print_summary(report, output_dir)
-    return 0 if report.failed == 0 else 1
+    for error in report.errors:
+        if not report.failed:   # the batch never started
+            log.error("%s", error)
+    return 1 if report.errors or report.failed else 0
+
+
+def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
+    """Print the pre-batch report.  Exit code 1 when there is something to look at."""
+    try:
+        profile = registry.get(args.profile)
+    except KeyError as exc:
+        log.error("%s", exc)
+        return 1
+
+    covers_dir = Path(args.input) if args.input else _DATA / "inputs" / "covers"
+    if not covers_dir.is_dir():
+        log.error("Input directory not found: %s", covers_dir)
+        return 1
+
+    from core.pipeline import check_covers
+    report = check_covers(
+        covers_dir, profile, workers=max(1, args.workers),
+        on_progress=lambda done, total: print(
+            f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
+            file=sys.stderr, flush=True),
+    )
+    print("\n".join(report.lines()))
+    return 0 if report.clean else 1
 
 
 def cmd_profiles_list(registry: ProfileRegistry) -> int:
@@ -360,6 +431,16 @@ def cmd_serve(args: argparse.Namespace) -> None:
 # Entry point
 # ---------------------------------------------------------------------------
 
+def _check_imagemagick(*, required: bool) -> None:
+    """Write the startup diagnostic; exit when rendering needs a missing ImageMagick."""
+    if required:
+        ensure_imagemagick()
+    report = write_imagemagick_diagnostic(_DATA / "output" / "logs")
+    if required and (problem := imagemagick_error()):
+        log.error("%s\nDiagnostic report: %s", problem, report)
+        sys.exit(1)
+
+
 def main() -> None:
     _bootstrap_data_dir()
     _bootstrap_instructions()
@@ -377,6 +458,7 @@ def main() -> None:
             parser.print_help()
             sys.exit(0)
         _setup_logging(getattr(args, "verbose", False), getattr(args, "log_file", None))
+        _check_imagemagick(required=True)
         print(f"box3d v{__version__} — starting web server at http://127.0.0.1:8000"
               " (press Ctrl+C to stop)", flush=True)
         import uvicorn
@@ -384,10 +466,10 @@ def main() -> None:
         return
 
     _setup_logging(args.verbose, args.log_file)
-    write_pyvips_diagnostic(_DATA / "output" / "logs")
+    _check_imagemagick(required=args.command in ("render", "check", "serve"))
 
     registry = None
-    if args.command in ("render", "profiles"):
+    if args.command in ("render", "check", "profiles"):
         try:
             registry = ProfileRegistry(args.profiles_dir).load()
         except ProfileError as exc:
@@ -396,6 +478,9 @@ def main() -> None:
 
     if args.command == "render":
         sys.exit(cmd_render(args, registry))
+
+    elif args.command == "check":
+        sys.exit(cmd_check(args, registry))
 
     elif args.command == "profiles":
         if args.profiles_cmd == "list":

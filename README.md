@@ -44,18 +44,21 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Plugin profiles** | Add new box styles by dropping a directory into `profiles/` — zero code changes |
 | **Web Control Center** | Browser UI: profile selector, path validation, live progress, preview, file-manager integration |
 | **Parallel rendering** | `ThreadPoolExecutor` with configurable workers; `--workers auto` uses all CPU cores |
-| **Cached homography** | Perspective coefficients are cached with `lru_cache`; identical quads are computed once |
+| **ImageMagick engine** | Every image operation runs in ImageMagick, in-process through Wand; the cover is resampled only once, straight from the original pixels |
 | **Batch circuit breaker** | Aborts after 10 consecutive errors or when errors exceed 20 % of processed files |
 | **OOM hardening** | Hard 8 192 px ceiling at two independent layers; immune to pixel-bomb inputs |
-| **Zero-disk-churn** | All intermediate images live in RAM as `PIL.Image` objects — no temp files |
-| **Linear-light blending** | Screen blend and alpha compositing operate in linear-light sRGB (IEC 61966-2-1) for physically correct colours |
-| **Accelerated warp** | Optional `pyvips` backend (`[quality]` extra) with `lbb` interpolator — smooth anti-aliased edges; falls back to PIL automatically |
-| **Pure Python core** | Pillow ≥ 10 and NumPy ≥ 1.24 only — no external binaries required |
+| **Zero-disk-churn** | All intermediate images live in RAM — no temp files |
+| **Faithful colours** | The template is blended in sRGB, the space it was authored in, so the artwork is not washed out |
+| **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
+| **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
+| **Spine title** | `--spine-title` writes the game name on spines without a logo, as large as fits, on one or two lines |
+| **Cover check** | `box3d check` reports small, wrong-shape, blurry, blank, unreadable and duplicate covers before a batch |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
 | **Multiple output formats** | WebP (q 95, default) or lossless PNG |
 | **Incremental batches** | `--skip-existing` skips already-rendered outputs |
+| **Test cover** | `--test [GAME]` renders one cover with the chosen options, to approve the look before the batch |
 | **Dry-run validation** | `--dry-run` validates inputs and reports without writing any files |
 | **Cooperative cancellation** | `stop_event` parameter on `RenderPipeline.run()` — clean thread-safe cancellation without exception injection |
 | **Localhost-only CORS** | Web server restricts cross-origin requests to `127.0.0.1` / `localhost` only — filesystem endpoints not callable from external pages |
@@ -67,14 +70,30 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | Component | Version |
 |---|---|
 | Python | 3.11 or later |
-| Pillow | ≥ 10.0 |
-| NumPy | ≥ 1.24 |
+| ImageMagick library | 6.9 or 7 (downloaded automatically on Linux x86-64) |
+| Wand | ≥ 0.6.13 (installed by pip) |
 | OS | Linux · macOS · Windows |
 | **Web extra** (optional) | FastAPI ≥ 0.111, Uvicorn ≥ 0.29, httpx ≥ 0.27 |
 
 ---
 
 ## Installation
+
+### ImageMagick
+
+**Linux x86-64:** nothing to install. If the library is missing, box3d downloads the official
+AppImage (33 MB, SHA-256 checked) on the first render and extracts it to `data/tools/`; FUSE is
+not needed. The system package is used when present and renders about twice as fast.
+
+On other platforms, or to use the system package, install ImageMagick 6.9 or 7:
+
+```bash
+sudo apt install libmagickwand-dev           # Debian / Ubuntu
+brew install imagemagick                    # macOS
+choco install imagemagick                   # Windows (or the "dll" installer from imagemagick.org)
+```
+
+The standalone executables already include it.
 
 ### Development install
 
@@ -85,7 +104,7 @@ cd box3d
 python3.11 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
-pip install -e .            # Pillow + NumPy only — full CLI
+pip install -e .            # full CLI
 ```
 
 ### With web Control Center
@@ -206,18 +225,24 @@ box3d render --profile <name> [options]
 | `--output` | `-o` | `data/output/converted/` | Output directory |
 | `--workers` | `-w` | `4` | Parallel threads, or `auto` for `os.cpu_count()` |
 | `--blur-radius` | `-b` | `20` | Gaussian blur on spine background (`≥ 0`) |
-| `--darken` | `-d` | `180` | Spine dark overlay alpha (`0`–`255`) |
+| `--darken` | `-d` | profile default | Spine dark overlay alpha (`0`–`255`); overrides the `spine_darken` of the profile |
 | `--rgb` | `-R` | `1.0,1.0,1.0` | RGB channel multipliers, comma-separated (e.g. `0.9,0.9,1.1`) |
 | `--cover-fit` | `-c` | *(profile default)* | `stretch` · `fit` · `crop` |
 | `--spine-source` | | *(profile default)* | Edge sampled for spine: `left` · `right` · `center` |
 | `--no-rotate` | `-r` | — | Disable logo rotation on the spine |
+| `--shadow` | | — | Soft shadow where the box touches the ground (canvas grows on the sides and bottom) |
+| `--reflection` | | — | Fading reflection below the box (canvas grows at the bottom) |
 | `--no-logos` | `-l` | — | Skip all spine logo overlays |
+| `--spine-title` | | — | Write the game title, taken from the file name, on spines without a game logo |
+| `--title-names` | | — | `gamelist.xml` or MAME / FinalBurn Neo DAT (XML) with full game names, for files such as `kof98.png` (implies `--spine-title`) |
+| `--title-font` | | Barlow Condensed Bold | TTF/OTF font for the title (implies `--spine-title`) |
 | `--top-logo` | | — | Override path to top spine logo |
 | `--bottom-logo` | | — | Override path to bottom spine logo |
 | `--marquees-dir` | | `data/inputs/marquees/` | Per-game marquee directory |
 | `--output-format` | `-f` | `webp` | `webp` or `png` |
 | `--skip-existing` | `-s` | — | Skip covers that already have an output file |
 | `--dry-run` | | — | Validate inputs without writing any files |
+| `--test [GAME]` | | — | Render one cover to `box3d-test.*` in the output directory and stop: the first, or the one whose file name contains `GAME` |
 
 **Examples:**
 
@@ -231,9 +256,34 @@ box3d render -p mvs --blur-radius 30 --darken 200 --rgb 0.85,0.85,1.0
 # Incremental — only process new covers
 box3d render -p dvd --skip-existing
 
+# Full names on the spine for covers with MAME short names
+box3d render -p mvs --title-names ~/roms/neogeo/gamelist.xml
+
 # Use all available CPU cores
 box3d render -p mvs --workers auto
 ```
+
+---
+
+### `check`
+
+```bash
+box3d check --profile mvs                 # check data/inputs/covers/
+box3d check -p mvs -i ~/covers -w auto
+```
+
+Reads every cover before a long batch and reports the ones to look at. It never changes or skips
+a file. Exit code `1` means that something was found.
+
+| Finding | Meaning |
+|---|---|
+| `small` | The cover must be enlarged more than 1.25x to fill the box face of that profile |
+| `wrong shape` | Proportions more than 15 % away from the box, for example a square cover with `dvd` (needs `cover_aspect` in the profile) |
+| `blurry` | Visibly out of focus |
+| `blank` | Practically a single colour |
+| `unreadable` | Corrupt, truncated or not a supported image |
+| `look alike` | Nearly the same picture as another cover (a hint: series covers can look alike) |
+| `same output file` | For example `game.png` and `game.jpg`: only one render survives |
 
 ---
 
@@ -298,7 +348,7 @@ box3d serve
 |---|---|
 | **Profile** | Dropdown auto-populated from `profiles/`; shows template dimensions |
 | **Paths** | Three path inputs (covers / output / marquees) with real-time directory validation; `📂` button opens each folder in the native file manager |
-| **Options** | Workers, blur radius, darken alpha, cover fit, spine source, output format, RGB tint picker |
+| **Options** | Workers, blur radius, darken alpha (`auto` = profile), cover fit, spine source, output format, RGB tint picker |
 | **RGB tint** | Colour picker maps to `[r, g, b]` channel multipliers; neutral (#808080) sends `null` (no tinting) |
 | **Start Render** | Locked while rendering; sends `POST /api/render` then opens an SSE stream |
 | **Live progress** | Progress bar + per-cover log driven by real-time Server-Sent Events |
@@ -311,6 +361,8 @@ box3d serve
 |---|---|---|
 | `/api/profiles` | `GET` | List profiles with name and dimensions |
 | `/api/validate-path` | `POST` | Check if a path resolves to an existing directory |
+| `/api/check` | `POST` | Report covers that would render badly |
+| `/api/test-cover` | `POST` | Render one cover and return the image, without saving it |
 | `/api/render` | `POST` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | Open a directory in the OS file manager |
@@ -342,8 +394,8 @@ graph TD
     end
 
     subgraph Engine["engine/ — Pure rendering primitives"]
-        G[perspective.py\n8-coeff warp · lbb/PIL backends\nlru_cache homography]
-        H[blending.py\nlinear Screen blend\nPorter-Duff over · dst_in]
+        G[perspective.py\nImageMagick distort Perspective\nstretch · fit · crop]
+        H[blending.py\nalpha-weighted sRGB Screen\ncolour matrix · opacity]
         I[spine_builder.py\nsample → blur → darken → logos]
         J[compositor.py\norchestrates G H I for one cover]
     end
@@ -380,18 +432,14 @@ flowchart TD
     end
 
     subgraph WARP["Perspective warp  (engine/perspective.py)"]
-        W1[Solve 8-coeff homography\n_solve_cached  lru_cache]
-        W2[Build inverse coord map\nnumpy mgrid  _COORD_CACHE]
-        W3{pyvips\navailable?}
-        W4[mapim lbb / nohalo\nsmooth alpha gradient]
-        W5[PIL BICUBIC\n+ GaussianBlur feather]
+        W1[Select source region\nstretch · fit · crop]
+        W2[distort Perspective\nEWA filter, one pass\nanti-aliased edges]
     end
 
     subgraph COMPOSITE["Compositing  (engine/compositor.py)"]
         C1[Step 1 — Spine warp\nonto transparent canvas]
-        C2[Step 2 — Cover warp\nlinear_alpha_composite]
-        C3[Step 3 — Screen blend\ntemplate overlay  linear light]
-        C4[Step 4 — DstIn clip\nsilhouette mask + GaussianBlur 1 px]
+        C2[Step 2 — Cover warp\nPorter-Duff over]
+        C3[Step 3 — Screen blend\ntemplate overlay  sRGB]
     end
 
     OUTPUT([Output: rendered_box.webp])
@@ -402,13 +450,8 @@ flowchart TD
 
     SAFE --> W1
     S4  --> W1
-    W1  --> W2 --> W3
-    W3 -- yes --> W4
-    W3 -- no  --> W5
-
-    W4 --> C1
-    W5 --> C1
-    C1 --> C2 --> C3 --> C4 --> OUTPUT
+    W1  --> W2 --> C1
+    C1 --> C2 --> C3 --> OUTPUT
 
     style SPINE   fill:#1e2a3a,color:#adf
     style WARP    fill:#2a1e3a,color:#daf
@@ -481,12 +524,17 @@ box3d/
 ├── core/                ← Domain types and orchestration — no rendering logic
 │   ├── models.py        ← Frozen dataclasses: Profile, RenderOptions, RenderSummary, …
 │   ├── registry.py      ← Plugin discovery, JSON validation, path-traversal protection
+│   ├── titles.py        ← Spine titles from file names, gamelist.xml or MAME DATs
+│   ├── triage.py        ← Pre-batch cover check: turns measurements into findings
 │   └── pipeline.py      ← Batch render orchestrator (ThreadPoolExecutor + circuit breaker)
 │
 ├── engine/              ← Pure rendering primitives — no I/O, no profiles, no global state
-│   ├── perspective.py   ← 8-coefficient perspective warp (numpy.linalg.solve + lru_cache)
-│   ├── blending.py      ← alpha_weighted_screen, dst_in, build_silhouette_mask
+│   ├── perspective.py   ← ImageMagick perspective distort (EWA) + stretch/fit/crop
+│   ├── blending.py      ← screen_over, scale_alpha, apply_color_matrix, smooth_alpha
 │   ├── spine_builder.py ← 2-D spine strip: sample → blur → darken → logo composite
+│   ├── measure.py       ← Contrast, sharpness and fingerprint of a cover
+│   ├── title.py         ← Game title for spines without a logo (bundled font in fonts/)
+│   ├── ground.py        ← Shadow and reflection under the finished box
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │
 ├── web/                 ← Optional FastAPI backend (pip install .[web])
@@ -512,16 +560,18 @@ box3d/
 │   │       ├── logo_bottom.png
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
-│   └── dvd/             ← DVD case  633 × 907 px
+│   ├── dvd/             ← DVD case  1109 × 2000 px
+│   └── …                ← eleven more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
 │       └── index.html   ← Self-contained visual profile editor (v1.3.0)
 │
 └── tests/
-    ├── test_v2.py       ← 123 unit + integration tests
-    ├── test_web.py      ← 30 FastAPI / SSE tests (skipped if [web] not installed)
-    ├── run_visual_tests.py
+    ├── test_v2.py       ← unit + integration tests
+    ├── test_web.py      ← FastAPI / SSE tests (skipped if [web] not installed)
+    ├── visual/          ← snapshot tests against committed PNG baselines
+    ├── run_visual_tests.py  ← visual report (page: visual_report.html)
     └── assets/          ← Fixtures: cover, marquee, logos, templates
 ```
 
@@ -534,13 +584,13 @@ box3d/
 Drop a directory containing `profile.json` + `template.png` into `profiles/` and it is immediately discovered. The registry applies strict validation (`^[a-zA-Z0-9_-]+$` name regex, type checking on every field) before any profile reaches the engine.
 
 **3. Pure-function rendering.**  
-Every `engine/` function accepts `PIL.Image` objects and returns `PIL.Image` objects. No disk I/O, no global state, no side effects. Thread-safe by construction.
+Every `engine/` function accepts and returns in-memory ImageMagick images and never modifies its arguments. No disk I/O, no global state, no side effects. Thread-safe by construction.
 
 **4. Defense-in-depth memory safety.**  
-OOM protection exists at two independent layers: profile load time (geometry validation, hard 8 192 px ceiling) and image open time (`_safe_open()` applies `.thumbnail()`). A pathological input cannot exhaust RAM even if one layer is bypassed.
+OOM protection exists at two independent layers: profile load time (geometry validation, hard 8 192 px ceiling) and image open time (`_safe_open()` downscales to 8 192 px). A pathological input cannot exhaust RAM even if one layer is bypassed.
 
 **5. Zero-disk-churn.**  
-All intermediate images (spine strip, warped cover, blended result) are `PIL.Image` objects in RAM. The only writes are the final output files. No temp directories.
+All intermediate images (spine strip, warped cover, blended result) stay in RAM. The only writes are the final output files. No temp directories.
 
 **6. Observable pipeline.**  
 `RenderPipeline.run()` accepts an `on_progress` callback invoked after each cover completes. The web server uses this to push SSE events without polling.
@@ -549,7 +599,7 @@ All intermediate images (spine strip, warped cover, blended result) are `PIL.Ima
 
 ## Compositing Pipeline
 
-Each cover goes through five steps inside `engine/compositor.py`:
+Each cover goes through four steps inside `engine/compositor.py`:
 
 ```
 transparent canvas  (template_size)
@@ -558,20 +608,17 @@ transparent canvas  (template_size)
         │       build_spine() → warp(spine_quad)
         │
         ├─ 2. Perspective warp — front cover
-        │       resize_for_fit(mode) → warp(cover_quad)
+        │       fit_box(mode) → warp(cover_quad)   (straight from the original)
         │
         ├─ 3. Alpha-weighted Screen blend — template overlay
-        │       alpha_weighted_screen(canvas, template)
+        │       screen_over(canvas, template)
         │
-        ├─ 4. DstIn — clip to union silhouette
-        │       build_silhouette_mask() → dst_in(canvas, mask)
-        │
-        └─ 5. Save  (WebP q 95  or  PNG lossless)
+        └─ 4. Save  (WebP q 95  or  PNG lossless)
 ```
 
 **Alpha-weighted Screen blend (step 3):** Standard Screen blend washes out dark covers because near-transparent template pixels still contribute luminance. Weighting by `template_alpha / 255` means zero contribution where the template is fully transparent — the correct physical model.
 
-**Union silhouette for DstIn (step 4):** The MVS profile uses a mostly-transparent template. Keying DstIn only on template alpha would erase the cover face. The union (`max`) of template alpha and canvas alpha is used as the clip mask, preserving the cover regardless of template transparency.
+**Silhouette:** the output alpha is the union of the spine, cover and template layers. The Porter-Duff `over` operator produces it directly, so no separate clipping mask is needed.
 
 <img width="1914" height="971" alt="clip4" src="https://github.com/user-attachments/assets/e70a2344-274c-4abb-bdad-47725e501e44" />
 
@@ -585,7 +632,20 @@ transparent canvas  (template_size)
 |---|---|---|---|---|
 | `mvs` | Neo Geo MVS cartridge | 703 × 1 000 px | stretch | left |
 | `arcade` | Arcade cabinet | 665 × 907 px | stretch | left |
-| `dvd` | DVD case | 633 × 907 px | stretch | left |
+| `dvd` | DVD case | 1 109 × 2 000 px | stretch | left |
+| `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px | stretch | left |
+| `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px | stretch | left |
+| `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
+| `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
+| `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
+| `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
+| `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px | stretch | right |
+| `cd` | CD jewel case with a black tray strip, white spine | 1 631 × 1 600 px | stretch | left |
+| `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px | stretch | left |
+| `ds` | Black DS-size case | 1 562 × 1 600 px | stretch | right |
+| `3ds` | White 3DS-size case | 1 577 × 1 600 px | stretch | left |
+
+The last twelve are original drawings, without brands or third-party artwork.
 
 ### Folder structure
 
@@ -639,6 +699,7 @@ profiles/ps2/
   },
   "spine_source_frac": 0.20,
   "spine_source": "left",
+  "cover_aspect": 0.705,
   "cover_fit": "stretch",
   "spine_layout": {
     "game":   { "max_w": 45, "max_h": 240, "center_y": 350, "rotate": -90 },
@@ -674,7 +735,10 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `version` | string | no | Semver string |
 | `template_size` | `{width, height}` | yes | Pixel dimensions of `template.png` (max 8 192 px) |
 | `spine` | `{width, height}` | yes | Logical spine strip dimensions |
-| `cover` | `{width, height}` | yes | Logical cover dimensions |
+| `cover` | `{width, height}` | yes | On-screen size of the cover face |
+| `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
+| `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title then has no outline: white on a dark colour, grey on a light one |
+| `spine_darken` | int | no | Darkness of the blurred spine, `0` (as the cover) to `255` (black); default `180`. The light ones, such as `gba`, use `60`. `--darken` overrides it |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |
@@ -712,7 +776,7 @@ On first launch, the executable creates the entire working tree next to itself:
 │   │   ├── template.png
 │   │   └── assets/
 │   ├── arcade/
-│   └── dvd/
+│   └── …
 ├── data/
 │   ├── inputs/
 │   │   ├── covers/          ← drop your flat cover images here
@@ -758,7 +822,6 @@ box3d-gui               # opens desktop app (select Designer tab)
 pytest tests/test_v2.py -v
 ```
 
-Expected: **115 tests passed**.
 
 ### Web API tests
 
@@ -766,41 +829,26 @@ Expected: **115 tests passed**.
 pytest tests/test_web.py -v    # skipped automatically if [web] extra not installed
 ```
 
-Expected: **30 tests passed**.
 
 ### Full suite
 
 ```bash
-pytest tests/ -v               # 153+ tests total
+pytest tests/ -v               # adds web API and visual snapshots
 ```
 
-### Test coverage breakdown
+### Visual report
 
-| Class | Tests | Scope |
-|---|---|---|
-| `TestModels` | 3 | Frozen dataclass invariants, OOM boundary |
-| `TestRegistry` | 13 | Profile discovery, JSON validation, custom dirs, path-traversal rejection |
-| `TestPerspective` | 9 | Warp correctness, stretch/fit/crop modes, all built-in profiles |
-| `TestBlending` | 9 | Screen blend, DstIn, color matrix, silhouette mask |
-| `TestSpineBuilder` | 7 | Spine generation for all built-in profiles |
-| `TestPipeline` | 8 | End-to-end batch render, dry-run, worker scaling |
-| `TestGameLogoFallback` | 3 | Marquee priority, profile fallback, absent logo |
-| `TestCaching` | ... | `lru_cache` hit/miss for perspective coefficients |
-| `TestGetProfiles` | 5 | `/api/profiles` — status, schema, built-ins, OOM limit |
-| `TestValidatePath` | 5 | `/api/validate-path` — valid dir, missing, file, empty, 422 |
-| `TestRenderEndpoint` | 4 | `/api/render` — unknown profile, bad dir, started, 422 |
-| `TestProgressSSE` | 8 | `/api/progress` — SSE stream delivery and event format |
-| `TestPreviewEndpoint` | 8 | `/api/preview/{filename}` — file serving, not-found, format |
-
-### Visual regression tests
+A page with every profile and every render option. Tap an image for the full-screen view: wheel,
+pinch or buttons to zoom, drag to move, arrows for the next one. New profiles appear by themselves.
 
 ```bash
 python tests/run_visual_tests.py
 python tests/run_visual_tests.py --open    # open HTML report
 python tests/run_visual_tests.py --workers 8
+python tests/run_visual_tests.py --covers ~/capas    # your covers: ~/capas/<profile>/<game>.png
 ```
 
-Output written to `tests/visual_output/` (gitignored).
+Output written to `tests/visual_output/` (gitignored); `report.html` is self-contained and can be shared.
 
 ---
 
@@ -824,4 +872,5 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The bundled spine title font, Barlow Condensed, is under the
+[SIL Open Font License](engine/fonts/BarlowCondensed-OFL.txt).

@@ -28,6 +28,8 @@ graph TD
         BOOT["cli/bootstrap.py<br/>path resolution"]
         REG["core/registry.py<br/>ProfileRegistry"]
         PIPE["core/pipeline.py<br/>RenderPipeline"]
+        TIT["core/titles.py<br/>title_from_stem() · read_names()"]
+        TRI["core/triage.py<br/>build_report()"]
         MOD["core/models.py<br/>Profile · RenderOptions<br/>RenderSummary · CoverResult"]
     end
 
@@ -35,7 +37,10 @@ graph TD
         COMP["engine/compositor.py<br/>compose_cover()"]
         SPIN["engine/spine_builder.py<br/>build_spine()"]
         PERSP["engine/perspective.py<br/>warp()"]
-        BLEND["engine/blending.py<br/>screen · dst_in · composite"]
+        MEAS["engine/measure.py<br/>measure()"]
+        TITLE["engine/title.py<br/>render_title()"]
+        GROUND["engine/ground.py<br/>add_ground()"]
+        BLEND["engine/blending.py<br/>screen_over · color matrix · alpha"]
     end
 
     subgraph GUI_Tabs ["GUI Tabs"]
@@ -60,9 +65,14 @@ graph TD
     PIPE --> COMP
     PIPE --> MOD
     REG --> MOD
+    PIPE --> TRI
+    PIPE --> TIT
+    PIPE --> MEAS
     COMP --> SPIN
     COMP --> PERSP
     COMP --> BLEND
+    COMP --> GROUND
+    COMP --> TITLE
     SPIN --> PERSP
     SPIN --> BLEND
 ```
@@ -158,44 +168,36 @@ flowchart TD
 
 ## 4. Engine — Pipeline de Composição por Cover
 
-`compose_cover()` é o único ponto de entrada no engine. Orquestra 5 etapas sequenciais, todas em memória (PIL Images RGBA).
+`compose_cover()` é o único ponto de entrada no engine. Orquestra 3 etapas sequenciais, todas em memória (imagens ImageMagick RGBA, via Wand).
 
 ```mermaid
 flowchart LR
-    IN["cover_img · profile · options\nlogos · template_img\n(todos PIL RGBA)"]
+    IN["cover_img · profile · options\nlogos · template_img\n(todos RGBA)"]
 
     subgraph STEP1 ["① Spine"]
         S1A["build_spine(cover, geom, layout, logos)\n→ spine_strip RGBA"]
-        S1B["resize_for_fit(spine_strip, spine_w, spine_h)\n→ spine_src RGBA"]
-        S1C["warp(spine_src, canvas, spine_quad)\n→ spine_warped RGBA"]
-        S1D["alpha_composite(canvas, spine_warped)"]
-        S1A --> S1B --> S1C --> S1D
+        S1B["warp(spine_strip, canvas, spine_quad)"]
+        S1C["composite over"]
+        S1A --> S1B --> S1C
     end
 
     subgraph STEP2 ["② Cover"]
-        S2A["resize_for_fit(cover_img, cover_w, cover_h, fit_mode)\n→ cover_src RGBA"]
-        S2B["warp(cover_src, canvas, cover_quad)\n→ cover_warped RGBA"]
-        S2C["_sharpen_rgb(cover_warped)\nunsharp mask em RGB, preserva alpha"]
-        S2D["linear_alpha_composite(canvas, cover_warped)\nPorter-Duff em linear light"]
-        S2A --> S2B --> S2C --> S2D
+        S2A["fit_box(cover, face, fit_mode)\n→ região da capa original"]
+        S2B["warp(cover_img, canvas, cover_quad, região)\numa única reamostragem"]
+        S2C["composite over"]
+        S2A --> S2B --> S2C
     end
 
     subgraph STEP3 ["③ Template"]
         S3A["apply_color_matrix(template, rgb_matrix)\n→ colored_template RGBA"]
-        S3B["alpha_weighted_screen(canvas, colored_template)\nscreen blend em linear light"]
-        S3A --> S3B
-    end
-
-    subgraph STEP4 ["④ Silhueta"]
-        S4A["build_silhouette_mask(spine, cover, template)\n→ union das alphas"]
-        S4B["GaussianBlur(mask, radius=1.0)\nanti-aliasing de borda"]
-        S4C["dst_in(canvas, mask)\nα_out = α_canvas × α_mask"]
-        S4A --> S4B --> S4C
+        S3B["scale_alpha(template, opacity)"]
+        S3C["screen_over(canvas, template)\nScreen em sRGB ponderado pelo alpha\nalpha final = união das camadas"]
+        S3A --> S3B --> S3C
     end
 
     OUT["result_img RGBA\n(template_w × template_h)"]
 
-    IN --> STEP1 --> STEP2 --> STEP3 --> STEP4 --> OUT
+    IN --> STEP1 --> STEP2 --> STEP3 --> OUT
 ```
 
 ---
@@ -208,10 +210,10 @@ flowchart TD
 
     A["Calcular região de amostragem\nsource_frac × cover_w\n(left | right | center)"]
     B["cover.crop(x0,0,x1,ch)\n→ strip"]
-    C["strip.resize(spine_w, spine_h, LANCZOS)\n→ scaled"]
+    C["strip.resize(spine_w, spine_h, lanczos)\n→ scaled"]
     D["GaussianBlur(scaled, radius=blur_radius)\n→ blurred"]
-    E["blurred.convert('RGBA')\n→ canvas"]
-    F["overlay = Image.new('RGBA', (w,h), (0,0,0,darken_alpha))\nalpha_composite(canvas, overlay)"]
+    E["canvas RGBA"]
+    F["overlay preto com alpha = darken_alpha\ncomposite over"]
     G["_paste_logo(canvas, top_logo, slot_top)\n→ rotate · scale-down · opacity · center"]
     H["_paste_logo(canvas, game_logo, slot_game)"]
     I["_paste_logo(canvas, bottom_logo, slot_bottom)"]
@@ -219,46 +221,32 @@ flowchart TD
 
     IN --> A --> B --> C --> D --> E --> F --> G --> H --> I --> OUT
 
-    note1["Logos: nunca upscale\nscale = min(max_w/lw, max_h/lh, 1.0)\nopacity via numpy α channel × logo_alpha"]
+    note1["Logos: nunca upscale\nscale = min(max_w/lw, max_h/lh, 1.0)\nopacity via evaluate multiply no canal alpha"]
     G -.-> note1
 ```
 
 ---
 
-## 6. Perspective Warp — Dual Backend
+## 6. Perspective Warp — ImageMagick
+
+O ImageMagick é o único motor de imagem: não há backend alternativo nem fallback (ADR-010).
 
 ```mermaid
 flowchart TD
-    IN["src: Image RGBA\ncanvas_w · canvas_h · dst_pts list[tuple]"]
-
-    A["solve_coefficients(src_pts, dst_pts)\n→ _solve_cached() com @lru_cache(64)\n→ 8-tuple coeficientes homografia inversa"]
-
-    A --> B{pyvips disponível?}
-
-    subgraph VIPS ["pyvips path (~11ms hit / ~60ms miss)"]
-        V1["_get_coord_array(w, h, coeffs)\nOrderedDict cache (max 16 entradas)\nfloat32 numpy (H,W,2): src_x, src_y por pixel"]
-        V2["pyvips.Image.new_from_array(src_arr)\nzero-copy view do buffer PIL"]
-        V3["pyvips.Image.new_from_array(idx_arr)\nzero-copy do array cacheado"]
-        V4["src_vips.mapim(idx_vips,\ninterpolate=lbb | nohalo | bicubic | bilinear,\nextend=BACKGROUND, background=[0,0,0,0])"]
-        V5["warped_vips.numpy() → PIL RGBA"]
-        V1 --> V2 --> V3 --> V4 --> V5
-    end
-
-    subgraph PIL_PATH ["PIL fallback (~75ms)"]
-        P1["src.transform((w,h), Image.PERSPECTIVE,\ncoeffs, Image.BICUBIC)\n→ binário 0/255 nas bordas"]
-        P2["GaussianBlur(alpha, radius=feather)\nsuaviza borda binária"]
-        P1 --> P2
-    end
-
-    B -- Sim --> VIPS
-    B -- Não --> PIL_PATH
-
-    VIPS --> OUT["warped RGBA\n(canvas_w × canvas_h)"]
-    PIL_PATH --> OUT
-
-    note["WARP_BACKEND_LABEL exposto\npara log no pipeline e GUI"]
-    OUT -.-> note
+    IN["src RGBA · canvas_w · canvas_h\ndst_pts · região · kernel"]
+    A["crop da região\n(modos crop / fit)"]
+    B["virtual_pixel = transparent\ndistort:viewport = canvas\nfilter:b · filter:c = kernel"]
+    C["distort Perspective (EWA)\nborda anti-aliased no próprio distort"]
+    OUT["warped RGBA\n(canvas_w × canvas_h)"]
+    IN --> A --> B --> C --> OUT
 ```
+
+| Kernel | Uso |
+|---|---|
+| `robidoux` (padrão) | mais fiel ao original |
+| `mitchell` | muito próximo, levemente mais nítido |
+| `robidoux-sharp` | nitidez acentuada |
+| `catrom` | nitidez máxima; pode gerar halos |
 
 ---
 
@@ -292,7 +280,7 @@ sequenceDiagram
     Ctrl->>Reg: ProfileRegistry(_PROFILES).load()
     Reg-->>Ctrl: profiles_map
     Ctrl->>Config: load_config() → _restore_config()
-    Ctrl->>Ctrl: _run_startup_diagnostic() → write pyvips log
+    Ctrl->>Ctrl: _run_startup_diagnostic() → write ImageMagick log
     App->>Dsn: DesignerTab(dsgn_frame)
     Dsn->>Dsn: _build_left_panel() + _build_canvas() + _build_right_panel()
     App->>App: mainloop()
@@ -424,12 +412,12 @@ graph LR
         PROF["Profile\nname: str\nroot: Path\ngeometry: ProfileGeometry\nlayout: SpineLayout\ntemplate_path: Path"]
         GEOM["ProfileGeometry\ntemplate_w/h\nspine_w/h, cover_w/h\nspine_quad: Quad\ncover_quad: Quad\nspine_source_frac\nspine_source, cover_fit"]
         LAY["SpineLayout\ngame: LogoSlot\ntop: LogoSlot\nbottom: LogoSlot\nlogo_alpha: float"]
-        OPT["RenderOptions\nblur_radius: int\ndarken_alpha: int\nrgb_matrix: str\ncover_fit: str\nspine_source: str\noutput_format: str\nworkers: int\nskip_existing: bool\ndry_run: bool"]
+        OPT["RenderOptions\nblur_radius: int\ndarken_alpha: int or None\nrgb_matrix: str\ncover_fit: str\nspine_source: str\noutput_format: str\nworkers: int\nskip_existing: bool\ndry_run: bool"]
         RES["CoverResult\nstem: str\nstatus: ok|skip|error|dry\nelapsed: float\nerror: str|None"]
         SUM["RenderSummary\ntotal, succeeded\nskipped, failed, dry\nelapsed_time: float\nerrors: list[str]\nbreaker_tripped: bool"]
     end
 
-    subgraph "engine/ (PIL Images RGBA)"
+    subgraph "engine/ (ImageMagick RGBA)"
         SPINE["spine_strip\n(spine_w × spine_h)"]
         WARP_S["spine_warped\n(template_w × template_h)"]
         WARP_C["cover_warped\n(template_w × template_h)"]
@@ -437,7 +425,7 @@ graph LR
     end
 
     subgraph "Disco (escrita)"
-        OUT["output/cover.webp\nWebP quality=92 | PNG"]
+        OUT["output/cover.webp\nWebP quality=95 | PNG"]
     end
 
     PJ --> PROF
@@ -477,12 +465,12 @@ graph TD
         WT1["_safe_open(cover)\nleitura exclusiva por cover"]
         WT2["_load_game_logo(stem)\nleitura exclusiva por cover"]
         WT3["compose_cover\n100% em memória RAM"]
-        WT4["result_img.save\nescrita exclusiva por output"]
+        WT4["_encode + write .tmp + rename\nescrita exclusiva por output"]
     end
 
     subgraph "Proteções"
         LOCK["_lock: threading.Lock\nprotege _stats dict"]
-        OOM["OOM Hardening\n_safe_open → thumbnail 8192px\nresize_for_fit → clamp 8192px"]
+        OOM["OOM Hardening\nperfil → limite 8192px\n_safe_open → reduz para 8192px"]
         CB["Circuit Breaker\n>10 consecutive errors\nou >20% total errors"]
         STOP["stop_event: threading.Event\ncancelamento cooperativo"]
     end
@@ -538,7 +526,7 @@ flowchart TD
     end
 
     DIRS --> INST["_bootstrap_instructions()\nescreve instructions.txt\nna primeira execução"]
-    INST --> HOOK["hooks/hook-pyvips.py\nPyInstaller: coloca libvips na raiz do bundle\npara cffi.dlopen() encontrar em runtime"]
+    INST --> HOOK["hooks/hook-wand.py + rthook_imagemagick.py\nPyInstaller: embute o ImageMagick e faz\no executável usar só a cópia embutida"]
 ```
 
 ---
@@ -549,7 +537,7 @@ flowchart TD
 |---|---|---|
 | **I/O exclusivo no pipeline** | `core/pipeline.py` | engine/* não tem acesso a disco |
 | **Engine pure functions** | `engine/*` | sem estado global, thread-safe por construção |
-| **OOM Hardening** | `_safe_open()` + `resize_for_fit()` | clamp 8192px em duas camadas independentes |
+| **OOM Hardening** | `registry.py` + `_safe_open()` | clamp 8192px em duas camadas independentes |
 | **Circuit Breaker** | `pipeline.run()` | aborta batch com >10 erros consecutivos ou >20% |
 | **Cancelamento cooperativo** | `threading.Event` | verificado em `_process_one` antes de cada cover |
 | **on_progress antes do breaker** | `pipeline.run()` | o item que dispara o breaker é sempre reportado (BUG-04) |

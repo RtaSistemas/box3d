@@ -1,0 +1,80 @@
+{
+  "name": "wii",
+  "description": "White DVD-size case, Wii-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1206,
+    "height": 2000
+  },
+  "spine": {
+    "width": 143,
+    "height": 1900
+  },
+  "cover": {
+    "width": 1087,
+    "height": 1890
+  },
+  "spine_quad": {
+    "tl": [
+      8,
+      62
+    ],
+    "tr": [
+      75,
+      47
+    ],
+    "br": [
+      75,
+      1949
+    ],
+    "bl": [
+      8,
+      1934
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      75,
+      57
+    ],
+    "tr": [
+      1163,
+      144
+    ],
+    "br": [
+      1163,
+      1862
+    ],
+    "bl": [
+      75,
+      1949
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#f4f4f5",
+  "cover_aspect": 0.72,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 103,
+      "max_h": 209,
+      "center_y": 142,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 83,
+      "max_h": 1292,
+      "center_y": 950,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 89,
+      "max_h": 133,
+      "center_y": 1738,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}

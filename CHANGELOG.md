@@ -8,8 +8,54 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
+  bundle it and Linux x86-64 downloads it; elsewhere it must be installed. Pillow, NumPy and pyvips no longer render
+  anything and there is no fallback. The `[quality]` extra is gone.
+- **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
+  `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI, web API and GUI. The GUI
+  resets an old saved value to the default.
+- **`dvd` profile redrawn** in 1109 × 2000 px (was 633 × 907 px); files rendered with it are larger.
+- The cover is warped straight from the original pixels instead of being resized first.
+- The startup report is now `imagemagick_diagnostic_*.log`; `render` and `serve` stop with a clear
+  message when ImageMagick is missing.
+
+### Security
+
+- Input images are identified by content and limited to PNG, JPEG, WebP, BMP and TIFF.
+
 ### Added
 
+- **Test one cover** — `render --test [GAME]`, a button in the web UI and in the GUI: the finished box
+  of one cover before the batch. Click the preview to enlarge it.
+- **Wrong-shape warning** — `box3d check` (CLI, web, GUI) reports covers whose proportions do not
+  match the box of the profile and would be stretched.
+- **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
+  every current option, with full-screen zoom that also works on phones. `--covers` uses your covers.
+- **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
+  `gba`, `superfamicom` and `ds` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
+  the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the
+  darken value saved by earlier versions.
+- **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
+  title then has no outline: white on a dark colour, grey on a light one.
+- **Eleven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
+  `snes`, `gba`, `cd`, `saturn`, `ds` and `3ds`: original drawings, 1600 to 2000 px high. The three cardboard
+  boxes show the curved top flap above the spine.
+- **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
+  GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
+- **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
+  the game title on spines without a game logo. The text comes from the file name, the size is
+  automatic. Bundled font: Barlow Condensed Bold (OFL); `--title-font` selects another.
+- **Cover check** (`box3d check -p <profile>`, `POST /api/check`, "Check covers" button in the GUI
+  and web UI) — reports covers that are small for the profile, blurry, blank, unreadable, look
+  alike or would write the same output file. It only reports; nothing is changed or skipped.
+- **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI, web
+  API, web UI and GUI. Both are off by default and follow the slanted base of any profile. The
+  canvas grows to make room for them.
+- **Automatic ImageMagick installation on Linux x86-64** (`cli/imagemagick.py`) — when the library
+  is missing, the first render downloads the official AppImage, checks its SHA-256 and extracts it
+  to `data/tools/`. The system package is preferred when present.
 - **`--no-spine` flag** (`cli/main.py`, `web/server.py`, `gui/control_tab.py`,
   `RenderOptions.no_spine`) — Skips spine strip generation and warp entirely.
   Renders only the perspective-warped cover face with template compositing.
@@ -22,13 +68,59 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     system logos only; game marquee is still auto-discovered and composited.
   Both flags exposed in CLI, web API (`RenderRequest`), and GUI (checkboxes).
   `--no-logos` keeps its existing semantics (disables all three).
+- **12 new regression tests** (`TestAuditFixes`) — cover every critical finding
+  from BOX3D-AUDIT.md: blending RGBA mode assertions, cache race with 17
+  geometries, atomic delivery, OOM guard ordering, DecompressionBombError
+  suppression, engine I/O purity, and spine logo alpha correctness.
 
 ### Fixed
 
+- The background showed as a thin line between the art and the frame on most drawn profiles.
+- Web UI: a darken value of 0 was sent as 180 and a blur of 0 as 20.
+- **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
+  a gap; the jagged edge of the tray is smooth too.
+- **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the
+  face, which perspective narrows, so a correct DVD cover lost 21 % of its width. Profiles now have
+  `cover_aspect`, which both Designers can edit; a profile without it logs a warning.
+- **Exit code** — `box3d render` returned 0 when the batch could not start because of an invalid
+  input; it now returns 1 and shows the reason. The GUI and web UI no longer report it as done.
+- **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).
+- **Halos around artwork edges** — removed the unsharp mask and the extra blur of the outline.
+- **GUI thumbnail error** — a template that failed to load raised `NameError` in the Control tab.
 - **`--no-logos` in CLI now also suppresses game marquees** — Previously the
   `no_logos=True` flag was not forwarded from `cmd_render()` to `RenderPipeline`,
   so `--no-logos` only prevented fixed logo path resolution but game marquees were
   still loaded per-cover. `no_logos` is now passed explicitly to the pipeline.
+- **OOM guard ordering in `_safe_open`** (`core/pipeline.py`) — `thumbnail()` now
+  runs on the lazy `Image.open()` object *before* `convert("RGBA")` forces a full
+  pixel decode. For JPEG/WebP inputs >8192px this eliminates the ~324 MB RAM peak;
+  the decoder uses native subsampling to produce a reduced-resolution buffer.
+- **PIL `DecompressionBombError` suppressed** (`core/pipeline.py`) — Set
+  `Image.MAX_IMAGE_PIXELS = None` so inputs >89 Mpx are transparently handled by
+  our own 8192px guard instead of raising a confusing PIL error.
+- **Atomic output delivery** (`core/pipeline.py`) — `_process_one` now writes to
+  a `.tmp` sibling then calls `Path.replace()` for an atomic rename. A SIGKILL
+  during encode no longer leaves a corrupt file that `--skip-existing` silently
+  accepts on the next run.
+- **`_COORD_CACHE` race condition** (`engine/perspective.py`) — Added
+  `_COORD_CACHE_LOCK` (threading.Lock) around all compound read-modify-write
+  sequences. The numpy computation runs outside the lock so cache misses for
+  different geometries proceed in parallel.
+- **Blending RGBA mode assertions** (`engine/blending.py`) — `alpha_weighted_screen`
+  and `linear_alpha_composite` now assert `dst.mode == "RGBA"` at entry. Passing an
+  RGB image as dst previously caused a latent `IndexError` on `result[:,:,3]`.
+- **Narrow exception handling** — Three broad `except Exception: pass` clauses
+  replaced with specific types: `except ValueError` in `cli/utils.py:parse_rgb_str`;
+  `except (ImportError, OSError, AttributeError)` in pyvips import fallback;
+  `except Exception as exc: log.warning(...)` in GUI thumbnail load and config save.
+- **`import dataclasses` moved to module top** (`engine/compositor.py`) — Was
+  inside `_effective_geometry` and `_effective_layout`, running at every render call.
+- **`os.environ` removed from engine** (`engine/perspective.py`) — `BOX3D_WARP_BACKEND`
+  env var was read at import time, violating the engine purity contract. Kernel
+  selection now goes exclusively through the `kernel=` parameter on `warp()`.
+- **Spine logo alpha via PIL.point()** (`engine/spine_builder.py`) — Replaced a
+  NumPy `array→clip→fromarray` round-trip with `split()/point()/merge()`, saving
+  ~0.3 ms per logo (~0.9 s per 1000-cover batch with 3 logos each).
 
 ---
 

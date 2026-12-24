@@ -19,7 +19,7 @@ FOLDER STRUCTURE
   │   │       ├── logo_bottom.png    system logo — bottom of spine
   │   │       └── logo_game.png      fallback game logo (optional)
   │   ├── arcade/  (same structure)
-  │   └── dvd/     (same structure)
+  │   └── ...      (one folder per profile)
   └── data/
       ├── inputs/
       │   ├── covers/       ← PUT YOUR COVER IMAGES HERE
@@ -67,7 +67,7 @@ RENDER COMMAND — ALL OPTIONS
   box3d render --profile <name> [options]
 
   REQUIRED
-    -p, --profile <name>       Profile to use (mvs | arcade | dvd | custom)
+    -p, --profile <name>       Profile to use (see: box3d profiles list)
 
   INPUT / OUTPUT
     -i, --input   <dir>        Cover images directory
@@ -78,14 +78,21 @@ RENDER COMMAND — ALL OPTIONS
 
   SPINE APPEARANCE
     -b, --blur-radius <n>      Gaussian blur on spine background  (default: 20, must be >= 0)
-    -d, --darken      <n>      Dark overlay intensity 0–255       (default: 180)
+    -d, --darken      <n>      Dark overlay intensity 0–255       (default: set by the profile)
         --rgb <R,G,B>          RGB channel multipliers, comma-separated (default: 1.0,1.0,1.0)
                                Example: --rgb 1.1,1.0,0.9  (warm tone)
                                Values > 1 brighten, < 1 darken. Must be >= 0.
         --spine-source <edge>  Cover edge to sample: left | right | center
         --cover-fit    <mode>  Cover scaling: stretch | fit | crop
 
+  GROUND
+        --shadow               Soft shadow under the box (enlarges the canvas)
+        --reflection           Fading reflection below the box (enlarges the canvas)
+
   LOGOS
+        --spine-title          Write the game title on spines without a game logo
+        --title-names <file>   gamelist.xml or MAME DAT with full names (implies --spine-title)
+        --title-font  <file>   TTF/OTF font for the title (implies --spine-title)
         --no-logos             Disable all logo overlays
         --no-rotate            Force all logo rotations to 0°
         --top-logo    <file>   Override top spine logo
@@ -120,6 +127,7 @@ QUICK EXAMPLES
 OTHER COMMANDS
 --------------
 
+  box3d check -p mvs        Report small, blurry, blank, unreadable or duplicate covers
   box3d profiles list       List all available profiles with geometry info
   box3d profiles validate   Check each profile for missing files / OOM bounds
   box3d designer            Open the visual profile editor in the browser

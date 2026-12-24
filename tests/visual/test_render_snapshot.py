@@ -29,7 +29,7 @@ On failure, two files are written to ``tests/visual/diff/``:
 Thresholds (defined in utils.py)
 ---------------------------------
 MSE_THRESHOLD = 5.0  — mean squared error per element
-MAX_DIFF      = 20.0 — maximum single-element absolute difference
+MAX_DIFF      = 25.0 — maximum single-element absolute difference
 """
 
 from __future__ import annotations
@@ -38,13 +38,16 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from wand.image import Image
 
 ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.models    import RenderOptions
 from core.registry  import ProfileRegistry
+from tests.helpers import load
+from core.pipeline import _encode
+from engine.blending import is_rgba
 from engine.compositor import compose_cover
 from tests.visual.cases import CASES, SnapshotCase
 from tests.visual.utils import (
@@ -72,14 +75,14 @@ def registry():
 # Helper
 # ---------------------------------------------------------------------------
 
-def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image.Image:
+def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image:
     profile  = registry.get(case.profile_name)
-    cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-    template = Image.open(profile.template_path).convert("RGBA")
+    cover    = load(ASSETS / "cover.webp")
+    template = load(profile.template_path)
 
-    top_logo    = Image.open(ASSETS / "logo_top.png").convert("RGBA")    if case.with_logos else None
-    bottom_logo = Image.open(ASSETS / "logo_bottom.png").convert("RGBA") if case.with_logos else None
-    game_logo   = Image.open(ASSETS / "marquee.webp").convert("RGBA")    if case.with_logos else None
+    top_logo    = load(ASSETS / "logo_top.png")    if case.with_logos else None
+    bottom_logo = load(ASSETS / "logo_bottom.png") if case.with_logos else None
+    game_logo   = load(ASSETS / "marquee.webp")    if case.with_logos else None
 
     opts = RenderOptions(
         blur_radius  = case.blur_radius,
@@ -87,6 +90,8 @@ def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image.Image:
         rgb_matrix   = case.rgb_matrix,
         no_rotate    = case.no_rotate,
         cover_fit    = case.cover_fit,
+        shadow       = case.ground,
+        reflection   = case.ground,
         spine_source = case.spine_source,
     )
 
@@ -98,6 +103,7 @@ def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image.Image:
         top_logo     = top_logo,
         bottom_logo  = bottom_logo,
         template_img = template,
+        title        = case.title,
     )
 
 
@@ -134,7 +140,7 @@ def test_render_matches_baseline(case: SnapshotCase, registry: ProfileRegistry):
 
     # Save the actual output for inspection regardless of pass/fail
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    result.save(str(OUTPUT / f"{case.id}.png"), "PNG", optimize=False)
+    (OUTPUT / f"{case.id}.png").write_bytes(_encode(result, "png"))
 
     assert m <= MSE_THRESHOLD, (
         f"{case.id}: MSE {m:.4f} exceeds threshold {MSE_THRESHOLD:.1f} "
@@ -171,15 +177,16 @@ def test_render_is_deterministic(case: SnapshotCase, registry: ProfileRegistry):
 def test_render_output_is_rgba(case: SnapshotCase, registry: ProfileRegistry):
     """Output must be RGBA regardless of profile or options."""
     result = _render(case, registry)
-    assert result.mode == "RGBA", f"{case.id}: expected RGBA, got {result.mode}"
+    assert is_rgba(result), f"{case.id}: expected RGBA"
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_render_output_size_matches_profile(case: SnapshotCase, registry: ProfileRegistry):
-    """Output dimensions must match the profile template size exactly."""
+    """Output dimensions must match the profile template size, plus the ground if enabled."""
     profile = registry.get(case.profile_name)
     result  = _render(case, registry)
-    expected_size = (profile.geometry.template_w, profile.geometry.template_h)
+    w, h    = profile.geometry.template_w, profile.geometry.template_h
+    expected_size = (w + 2 * round(h * 0.05), h + round(h * 0.22)) if case.ground else (w, h)
     assert result.size == expected_size, (
         f"{case.id}: output size {result.size} "
         f"does not match profile template {expected_size}"
@@ -189,8 +196,7 @@ def test_render_output_size_matches_profile(case: SnapshotCase, registry: Profil
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_render_output_not_blank(case: SnapshotCase, registry: ProfileRegistry):
     """Output must not be a blank/transparent image."""
-    import numpy as np
     result = _render(case, registry)
-    arr    = np.array(result)
+    arr    = image_to_array(result)
     assert arr[:, :, 3].max() > 0, f"{case.id}: output is fully transparent"
     assert arr[:, :, :3].std() > 2.0, f"{case.id}: output has no colour variance (blank)"

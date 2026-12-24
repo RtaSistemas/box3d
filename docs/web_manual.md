@@ -14,7 +14,7 @@ Box3D ships with three interfaces that use the same rendering engine:
 
 | Interface | Best for | Requirements |
 |---|---|---|
-| **CLI** (`box3d render`) | Automation, scripts, batch jobs | Pillow + NumPy only |
+| **CLI** (`box3d render`) | Automation, scripts, batch jobs | ImageMagick + Wand |
 | **Control Center** (this doc) | Browser-based interactive use | `pip install .[web]` |
 | **Desktop GUI** (`box3d-gui`) | Native desktop, includes Designer tab | `pip install .[gui]` |
 
@@ -73,7 +73,18 @@ Built-in profiles:
 |---|---|---|
 | `mvs` | Neo Geo MVS cartridge | 703 × 1 000 px |
 | `arcade` | Arcade cabinet | 665 × 907 px |
-| `dvd` | Standard DVD case | 633 × 907 px |
+| `dvd` | DVD case | 1 109 × 2 000 px |
+| `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px |
+| `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px |
+| `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px |
+| `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px |
+| `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
+| `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px |
+| `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px |
+| `cd` | CD jewel case with a black tray strip, white spine | 1 631 × 1 600 px |
+| `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px |
+| `ds` | Black DS-size case | 1 562 × 1 600 px |
+| `3ds` | White 3DS-size case | 1 577 × 1 600 px |
 
 To add a custom profile, drop a directory into `profiles/` with a `profile.json` and `template.png`. It appears in the dropdown on the next page load.
 
@@ -181,6 +192,32 @@ Simulates the pipeline without writing any files. Use this to verify inputs are 
 #### No Logos
 
 Disables all logo overlays on the spine (game logo, top logo, bottom logo).
+
+#### Spine Title
+
+Writes the game title on spines that have no game logo. The title is the cover's file name without
+tags such as `(USA)` or `[!]`. For MAME short names such as `kof98`, enter a `gamelist.xml` or a MAME
+DAT (XML) under **Names list** to write the full name.
+
+#### Shadow / Reflection
+
+Stand the box on a transparent ground with a soft shadow and/or a fading reflection. The output
+image becomes larger to make room for them.
+
+---
+
+## Checking the Covers
+
+Click **🔍 Check covers** before a long render. The log lists covers that are small or have the
+wrong shape for the profile, blurry, blank, unreadable, look alike or would write the same output file. Nothing is changed.
+
+---
+
+## Testing One Cover
+
+Click **🖼 Test one cover** to see a finished box with the options on screen before the whole batch.
+The field beside the button takes part of a file name; empty means the first cover. The image is not
+saved. Click the preview to see it full size, change an option and test again.
 
 ---
 
@@ -300,6 +337,8 @@ The Control Center is backed by a REST API you can call directly:
 |---|---|---|---|
 | `/api/profiles` | `GET` | — | List all profiles with name and dimensions |
 | `/api/validate-path` | `POST` | `{"path": "..."}` | Check if a path is an existing directory |
+| `/api/check` | `POST` | `{"profile": "...", "covers_dir": "..."}` | Report covers that would render badly (returns when done) |
+| `/api/test-cover` | `POST` | Same as `/api/render`, plus `"cover": "part of a file name"` | Returns the image of one cover; `X-Cover` holds its file name |
 | `/api/render` | `POST` | `RenderRequest` | Start a render job (returns immediately) |
 | `/api/progress` | `GET` | — | SSE stream of per-cover progress events |
 | `/api/open-folder` | `POST` | `{"path": "..."}` | Open a directory in the OS file manager |
@@ -317,13 +356,17 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
   "marquees_dir":  null,
   "workers":       4,
   "blur_radius":   20,
-  "darken_alpha":  180,
+  "darken_alpha":  null,
   "cover_fit":     null,
   "spine_source":  null,
   "output_format": "webp",
   "skip_existing": false,
   "dry_run":       false,
   "no_logos":      false,
+  "shadow":        false,
+  "reflection":    false,
+  "spine_title":   false,
+  "title_names":   null,
   "rgb_matrix":    null
 }
 ```

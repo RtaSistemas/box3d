@@ -5,8 +5,8 @@ core/pipeline.py — Rendering pipeline
 
 This module is the **sole I/O boundary** for disk reads.  All image
 assets (covers, logos, marquees, templates) are opened here with
-OOM Hardening applied, then passed as in-memory PIL Image objects
-to the rendering engine.
+OOM Hardening applied, then passed as in-memory ImageMagick (Wand)
+images to the rendering engine.
 
 Circuit Breaker: if consecutive errors exceed 10 or total errors
 exceed 20% of the batch, the pipeline aborts with a critical log.
@@ -15,15 +15,19 @@ exceed 20% of the batch, the pipeline aborts with a critical log.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from threading import Event, Lock
 
-from PIL import Image
+from wand.image import Image
+from wand.resource import limits
 
 from core.models import CoverResult, Profile, RenderOptions, RenderSummary
+from core.titles import read_names, title_from_stem
+from core.triage import CoverStats, TriageReport, build_report
 
 log = logging.getLogger("box3d.pipeline")
 
@@ -38,20 +42,79 @@ _CB_PCT_THRESHOLD   = 0.20
 # OOM-safe asset loader
 # ---------------------------------------------------------------------------
 
-def _safe_open(path: Path) -> Image.Image:
-    """
-    Open an image from disk and apply OOM Hardening (Lei de Ferro).
+_MAX_DIM = 8192   # Lei de Ferro: hard ceiling for any decoded image axis
 
-    If the image exceeds 8192px on either axis, it is immediately
-    downscaled proportionally before being returned.
+# Accepted formats, detected from content.  The decoder is always named
+# explicitly: left to itself ImageMagick would also run its script, document
+# and URL readers (MVG, MSL, SVG, PS, …) on a file merely *named* ``.png``.
+_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"\xff\xd8\xff",        "jpeg"),
+    (b"BM",                   "bmp"),
+    (b"II*\x00",              "tiff"),
+    (b"MM\x00*",              "tiff"),
+)
+
+
+def _detect_format(data: bytes) -> str:
+    """Return the ImageMagick format name for *data*, or raise ValueError."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    for magic, fmt in _SIGNATURES:
+        if data.startswith(magic):
+            return fmt
+    raise ValueError("not a supported image (PNG, JPEG, WebP, BMP or TIFF)")
+
+
+def _safe_open(path: Path) -> Image:
     """
-    with Image.open(path) as raw:
-        img = raw.convert("RGBA")
-    if img.width > 8192 or img.height > 8192:
-        log.warning("OOM Hardening: downscaling %s (%dx%d → ≤8192px)",
-                    path.name, img.width, img.height)
-        img.thumbnail((8192, 8192), Image.BICUBIC)
+    Load an image from disk as sRGB + alpha, applying OOM Hardening.
+
+    Dimensions are read from the header first.  Oversized JPEGs are then
+    decoded at reduced scale; other formats are downscaled right after decode.
+    """
+    data = path.read_bytes()
+    fmt  = _detect_format(data)
+
+    # ImageMagick 6 decodes a truncated JPEG without any error, so require an
+    # end-of-image marker after the last start-of-scan marker.
+    if fmt == "jpeg" and data.rfind(b"\xff\xd9") < data.rfind(b"\xff\xda"):
+        raise ValueError("truncated JPEG file")
+
+    with Image.ping(blob=data, format=fmt) as header:
+        width, height = header.size
+    oversized = max(width, height) > _MAX_DIM
+
+    img = Image()
+    if oversized:
+        log.warning("OOM Hardening: downscaling %s (%dx%d → ≤%dpx)",
+                    path.name, width, height, _MAX_DIM)
+        img.options["jpeg:size"] = f"{_MAX_DIM}x{_MAX_DIM}"
+    img.read(blob=data, format=fmt)
+
+    if len(img.sequence) > 1:   # animation / multi-page: keep the first frame
+        first = Image(image=img.sequence[0])
+        img.close()
+        img = first
+    if oversized:
+        img.transform(resize=f"{_MAX_DIM}x{_MAX_DIM}>")
+
+    img.reset_coords()
+    img.transform_colorspace("srgb")
+    img.alpha_channel = "set"
+    img.strip()
     return img
+
+
+def _encode(img: Image, output_format: str) -> bytes:
+    """Encode the finished render as WebP or 8-bit PNG."""
+    img.depth = 8
+    if output_format == "webp":
+        img.compression_quality = 95
+        img.options["webp:method"] = "4"
+        return img.make_blob("webp")
+    img.options["png:exclude-chunks"] = "date,time"
+    return img.make_blob("png32")
 
 
 def _find_asset(directory: Path, stem: str) -> Path | None:
@@ -64,6 +127,97 @@ def _find_asset(directory: Path, stem: str) -> Path | None:
         if f.is_file() and f.stem.lower() == stem_l and f.suffix.lower() in exts:
             return f
     return None
+
+
+def _is_font(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as f:
+        return f.read(4) in (b"\x00\x01\x00\x00", b"true", b"OTTO", b"ttcf")
+
+
+def _find_covers(directory: Path) -> list[Path]:
+    """All files under *directory* with an image extension, sorted."""
+    return sorted(
+        f for f in directory.rglob("*")
+        if f.is_file() and f.suffix.lower() in VALID_EXT
+    )
+
+
+def _pick_cover(directory: Path, name: str) -> Path:
+    """The cover called *name* (or containing it); the first one when *name* is empty."""
+    covers = _find_covers(directory)
+    if not covers:
+        raise ValueError(f"No cover images found in {directory}")
+    wanted = name.strip().lower()
+    for cover in covers:
+        if wanted in (cover.stem.lower(), cover.name.lower()):
+            return cover
+    for cover in covers:
+        if wanted in cover.relative_to(directory).as_posix().lower():
+            return cover
+    raise ValueError(f"No cover matches '{name.strip()}' in {directory}")
+
+
+def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
+    """Write through a temporary file, so that a crash never leaves a partial image."""
+    tmp_path = path.with_name(tmp_name)
+    try:
+        tmp_path.write_bytes(data)
+        tmp_path.replace(path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _share_cpu(workers: int) -> None:
+    """Split the CPU between our workers and ImageMagick's own OpenMP threads."""
+    limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+
+
+# ---------------------------------------------------------------------------
+# Pre-batch check
+# ---------------------------------------------------------------------------
+
+def check_covers(
+    covers_dir:  Path,
+    profile:     Profile,
+    workers:     int = 4,
+    on_progress: Callable[[int, int], None] | None = None,
+    stop_event:  Event | None = None,
+) -> TriageReport:
+    """
+    Read every cover and report the ones that would render badly (see ``core.triage``).
+
+    When *stop_event* is set, the report covers only what was read so far.
+    """
+    from engine.measure import measure
+
+    def _measure(path: Path) -> CoverStats:
+        with _safe_open(path) as img:
+            return CoverStats(img.width, img.height, *measure(img))
+
+    covers = _find_covers(covers_dir)
+    _share_cpu(workers)
+    stats:      dict[Path, CoverStats] = {}
+    unreadable: dict[Path, str]        = {}
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(_measure, path): path.relative_to(covers_dir) for path in covers}
+        for done, future in enumerate(as_completed(futures), start=1):
+            rel = futures[future]
+            try:
+                stats[rel] = future.result()
+            except Exception as exc:
+                log.debug("Cannot read %s", rel, exc_info=True)
+                unreadable[rel] = str(exc).strip()
+            if on_progress is not None:
+                on_progress(done, len(covers))
+            if stop_event is not None and stop_event.is_set():
+                pool.shutdown(wait=False, cancel_futures=True)
+                break
+
+    return build_report(stats, unreadable, profile.geometry)
 
 
 class RenderPipeline:
@@ -92,12 +246,13 @@ class RenderPipeline:
         self._skip_fixed_logos = no_logos or no_fixed_logos
         self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
         self._lock  = Lock()
+        self._names: dict[str, str] = {}   # filled by run() from options.title_names
 
     # ------------------------------------------------------------------
     # Pre-load shared assets (logos)
     # ------------------------------------------------------------------
 
-    def _load_logo(self, key: str) -> Image.Image | None:
+    def _load_logo(self, key: str) -> Image | None:
         """Load a logo by key from logo_paths with OOM Hardening."""
         path = self.logo_paths.get(key)
         if path is None or not path.exists():
@@ -108,7 +263,7 @@ class RenderPipeline:
             log.warning("Cannot open %s logo '%s': %s", key, path, exc)
             return None
 
-    def _load_game_logo(self, stem: str) -> Image.Image | None:
+    def _load_game_logo(self, stem: str) -> Image | None:
         """Find and load the per-cover game logo with OOM Hardening.
 
         Resolution order
@@ -134,6 +289,40 @@ class RenderPipeline:
         except Exception as exc:
             log.warning("Cannot open game logo '%s': %s", path, exc)
             return None
+
+    def _load_names(self, path: Path, covers: list[Path]) -> None:
+        with path.open("rb") as f:
+            self._names = read_names(f)
+        unknown = [c.stem for c in covers if c.stem.lower() not in self._names]
+        log.info("Names list: %d of %d cover(s) found in %s",
+                 len(covers) - len(unknown), len(covers), path)
+        if unknown:
+            log.warning("Not in the names list, the file name is used instead: %s%s",
+                        ", ".join(unknown[:10]), ", …" if len(unknown) > 10 else "")
+
+    # ------------------------------------------------------------------
+    # Test cover
+    # ------------------------------------------------------------------
+
+    def render_test(self, name: str = "") -> tuple[str, bytes]:
+        """
+        Render one cover exactly as ``run`` would and return ``(file name, encoded image)``.
+
+        Nothing is written: a test left in the output folder would be taken for a finished
+        cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
+        """
+        cover = _pick_cover(self.covers_dir, name)
+        if not self._validate():
+            raise ValueError("Validation failed — see log for details")
+        if self.options.spine_title and self.options.title_names is not None:
+            self._load_names(self.options.title_names, [cover])
+        _share_cpu(1)
+        image = self._compose(
+            cover, _safe_open(self.profile.template_path),
+            None if self._skip_fixed_logos else self._load_logo("top"),
+            None if self._skip_fixed_logos else self._load_logo("bottom"),
+        )
+        return cover.name, _encode(image, self.options.output_format)
 
     # ------------------------------------------------------------------
     # Main run
@@ -186,6 +375,12 @@ class RenderPipeline:
                 errors=["Validation failed — see log for details"],
             )
 
+        geom = self.profile.geometry
+        mode = self.options.cover_fit or geom.cover_fit
+        if mode != "stretch" and geom.cover_aspect is None:
+            log.warning("Profile %s has no cover_aspect: --cover-fit %s uses the on-screen "
+                        "proportions, which perspective makes too narrow", self.profile.name, mode)
+
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         covers = self._collect()
@@ -197,7 +392,21 @@ class RenderPipeline:
                 errors=[],
             )
 
+        if self.options.spine_title and self.options.title_names is not None:
+            try:
+                self._load_names(self.options.title_names, covers)
+            except (OSError, ValueError) as exc:
+                msg = f"Names list {self.options.title_names}: {exc}"
+                log.error(msg)
+                return RenderSummary(
+                    total=0, succeeded=0, skipped=0, failed=0, dry=0,
+                    elapsed_time=time.perf_counter() - t_start,
+                    errors=[msg],
+                )
+
         total = len(covers)
+        _share_cpu(self.options.workers)
+
         log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
 
         # --- Pre-load shared assets (once) ---
@@ -277,12 +486,42 @@ class RenderPipeline:
             breaker_tripped=breaker_tripped,
         )
 
+    def _compose(
+        self,
+        cover_path:      Path,
+        template_img:    Image,
+        top_logo_img:    Image | None,
+        bottom_logo_img: Image | None,
+    ) -> Image:
+        """Read one cover with its game logo or title and build the box."""
+        from engine.compositor import compose_cover
+
+        # --- Disk read: cover + game logo (OOM Hardened) ---
+        cover_img     = _safe_open(cover_path)
+        game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
+
+        title = None
+        if self.options.spine_title and not self._skip_game_logo:
+            title = self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem)
+
+        # --- Pure composition (zero I/O) ---
+        return compose_cover(
+            cover_img    = cover_img,
+            profile      = self.profile,
+            options      = self.options,
+            game_logo    = game_logo_img,
+            top_logo     = top_logo_img,
+            bottom_logo  = bottom_logo_img,
+            template_img = template_img,
+            title        = title,
+        )
+
     def _process_one(
         self,
         cover_path:      Path,
-        template_img:    Image.Image,
-        top_logo_img:    Image.Image | None,
-        bottom_logo_img: Image.Image | None,
+        template_img:    Image,
+        top_logo_img:    Image | None,
+        bottom_logo_img: Image | None,
         stop_event:      Event | None = None,
     ) -> CoverResult:
         """
@@ -290,8 +529,6 @@ class RenderPipeline:
         All disk I/O is concentrated here — engine/ is I/O-free.
         Checks stop_event before starting work for cooperative cancellation.
         """
-        from engine.compositor import compose_cover
-
         rel  = cover_path.relative_to(self.covers_dir)
         stem = str(rel.with_suffix(""))  # relative path used by GUI preview to locate output
         t0   = time.perf_counter()
@@ -312,28 +549,13 @@ class RenderPipeline:
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
-            # --- Disk read: cover + game logo (OOM Hardened) ---
-            cover_img     = _safe_open(cover_path)
-            game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
+            result_img = self._compose(cover_path, template_img, top_logo_img, bottom_logo_img)
 
-            # --- Pure composition (zero I/O) ---
-            result_img = compose_cover(
-                cover_img    = cover_img,
-                profile      = self.profile,
-                options      = self.options,
-                game_logo    = game_logo_img,
-                top_logo     = top_logo_img,
-                bottom_logo  = bottom_logo_img,
-                template_img = template_img,
-                warp_kernel  = self.options.warp_kernel,
-            )
-
-            # --- Disk write: save final output ---
-            ext = output_path.suffix.lower()
-            if ext == ".webp":
-                result_img.save(str(output_path), "WEBP", quality=95, method=4)
-            else:
-                result_img.save(str(output_path), "PNG", optimize=False)
+            # --- Disk write: atomic temp+rename ---
+            # A crash mid-write must never leave a partial file at output_path,
+            # because --skip-existing would then accept it.
+            write_atomic(output_path, _encode(result_img, self.options.output_format),
+                         f"{cover_path.name}.tmp")
 
             elapsed = time.perf_counter() - t0
             log.info("✔  %-46s (%.2fs)", str(rel), elapsed)
@@ -366,15 +588,16 @@ class RenderPipeline:
             if path is not None and not path.exists():
                 log.error("--%s-logo: file not found: %s", label, path)
                 ok = False
+        font = self.options.title_font
+        if font is not None and not _is_font(font):
+            log.error("--title-font: not a TTF or OTF font file: %s", font)
+            ok = False
         if self._marquees_explicit and self.marquees_dir and not self.marquees_dir.is_dir():
             log.warning("Marquees directory not found: %s — no game logos", self.marquees_dir)
         return ok
 
     def _collect(self) -> list[Path]:
-        files = sorted(
-            f for f in self.covers_dir.rglob("*")
-            if f.is_file() and f.suffix.lower() in VALID_EXT
-        )
+        files = _find_covers(self.covers_dir)
         log.info("Covers found: %d", len(files))
         return files
 

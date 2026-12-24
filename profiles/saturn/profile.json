@@ -1,0 +1,80 @@
+{
+  "name": "saturn",
+  "description": "Tall jewel case with a black tray strip, Saturn-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1281,
+    "height": 2000
+  },
+  "spine": {
+    "width": 308,
+    "height": 1918
+  },
+  "cover": {
+    "width": 969,
+    "height": 1888
+  },
+  "spine_quad": {
+    "tl": [
+      9,
+      87
+    ],
+    "tr": [
+      105,
+      40
+    ],
+    "br": [
+      105,
+      1960
+    ],
+    "bl": [
+      9,
+      1913
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      294,
+      55
+    ],
+    "tr": [
+      1264,
+      132
+    ],
+    "br": [
+      1264,
+      1868
+    ],
+    "bl": [
+      294,
+      1945
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#f0eee6",
+  "cover_aspect": 0.598,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 191,
+      "max_h": 307,
+      "center_y": 201,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 203,
+      "max_h": 690,
+      "center_y": 738,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 191,
+      "max_h": 729,
+      "center_y": 1486,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}

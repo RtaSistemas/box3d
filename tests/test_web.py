@@ -46,7 +46,7 @@ class TestGetProfiles:
         assert isinstance(data["profiles"], list)
 
     def test_builtin_profiles_present(self):
-        """All three built-in profiles (mvs, arcade, dvd) must be listed."""
+        """The photographic built-in profiles must be listed."""
         data = client.get("/api/profiles").json()
         names = {p["name"] for p in data["profiles"]}
         assert {"mvs", "arcade", "dvd"}.issubset(names)
@@ -109,6 +109,63 @@ class TestValidatePath:
         """Omitting the required 'path' field must return HTTP 422."""
         resp = client.post("/api/validate-path", json={})
         assert resp.status_code == 422
+
+
+class TestTitleNames:
+    def test_missing_names_list_is_rejected(self, tmp_path):
+        resp = client.post("/api/render", json={
+            "profile": "mvs", "covers_dir": str(tmp_path), "output_dir": str(tmp_path / "out"),
+            "spine_title": True, "title_names": str(tmp_path / "missing.xml")})
+        assert resp.status_code == 400
+        assert "Names list not found" in resp.json()["detail"]
+
+
+# ===========================================================================
+# POST /api/check
+# ===========================================================================
+
+class TestCheck:
+    def test_reports_lines(self, tmp_path):
+        (tmp_path / "bad.png").write_bytes(b"not an image")
+        resp = client.post("/api/check", json={"profile": "mvs", "covers_dir": str(tmp_path)})
+        assert resp.status_code == 200
+        assert resp.json()["clean"] is False
+        assert "bad.png: unreadable" in resp.json()["lines"][0]
+
+    def test_unknown_profile_and_missing_directory(self, tmp_path):
+        def post(profile, directory):
+            return client.post("/api/check", json={
+                "profile": profile, "covers_dir": str(directory)}).status_code
+        assert post("nope", tmp_path) == 404
+        assert post("mvs", tmp_path / "missing") == 422
+
+
+# ===========================================================================
+# POST /api/test-cover
+# ===========================================================================
+
+class TestTestCover:
+    def _post(self, covers, **extra):
+        return client.post("/api/test-cover", json={
+            "profile": "mvs", "covers_dir": str(covers), **extra})
+
+    def test_returns_the_image_and_the_cover_name(self, tmp_path):
+        import shutil
+        from urllib.parse import unquote
+        assets = Path(__file__).parent / "assets"
+        shutil.copy(assets / "cover.webp", tmp_path / "Pokémon.webp")
+        resp = self._post(tmp_path, cover="pok", output_format="png")
+        assert resp.status_code == 200 and resp.headers["content-type"] == "image/png"
+        assert resp.content.startswith(b"\x89PNG")
+        assert unquote(resp.headers["x-cover"]) == "Pokémon.webp"
+        assert [f.name for f in tmp_path.iterdir()] == ["Pokémon.webp"]
+
+    def test_errors_are_explained(self, tmp_path):
+        assert "No cover images" in self._post(tmp_path).json()["detail"]
+        (tmp_path / "bad.png").write_bytes(b"not an image")
+        assert self._post(tmp_path).status_code == 400
+        assert "No cover matches" in self._post(tmp_path, cover="x").json()["detail"]
+        assert self._post(tmp_path / "missing").status_code == 400
 
 
 # ===========================================================================

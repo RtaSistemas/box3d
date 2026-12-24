@@ -20,6 +20,7 @@
 
   "spine_source_frac": 0.20,
   "spine_source": "left",
+  "cover_aspect": 0.705,
   "cover_fit": "stretch",
 
   "spine_layout": {

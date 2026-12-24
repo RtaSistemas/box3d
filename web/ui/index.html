@@ -73,6 +73,11 @@
           </div>
           <span class="path-hint"></span>
         </div>
+        <div class="field">
+          <label for="input-names">Names list for the spine title <em>(optional)</em></label>
+          <input id="input-names" type="text" placeholder="gamelist.xml or MAME DAT"
+                 autocomplete="off" spellcheck="false">
+        </div>
       </div>
 
       <!-- Options -->
@@ -90,7 +95,7 @@
           </div>
           <div class="field">
             <label for="opt-darken">Darken alpha</label>
-            <input id="opt-darken" type="number" value="180" min="0" max="255">
+            <input id="opt-darken" type="number" placeholder="profile" min="0" max="255">
           </div>
         </div>
 
@@ -147,10 +152,35 @@
             <input id="opt-no-logos" type="checkbox">
             <span>No logos</span>
           </label>
+          <label class="checkbox-label">
+            <input id="opt-shadow" type="checkbox">
+            <span>Shadow</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="opt-reflection" type="checkbox">
+            <span>Reflection</span>
+          </label>
+          <label class="checkbox-label" title="Write the file name on spines without a game logo">
+            <input id="opt-spine-title" type="checkbox">
+            <span>Spine title</span>
+          </label>
         </div>
       </div>
 
       <!-- Action -->
+      <button id="btn-check" class="btn-secondary" disabled
+              title="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers">
+        🔍 Check covers
+      </button>
+      <div class="field test-row">
+        <button id="btn-test" class="btn-secondary" disabled
+                title="Render one cover with the options above, without saving it">
+          🖼 Test one cover
+        </button>
+        <input id="input-test" type="text" placeholder="first cover" aria-label="Cover to test"
+               title="Part of the file name of the cover to test"
+               autocomplete="off" spellcheck="false">
+      </div>
       <button id="btn-render" class="btn-primary" disabled>
         <span id="btn-label">▶ START RENDER</span>
       </button>

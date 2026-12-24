@@ -8,9 +8,10 @@ the core engine, the rendering engine, and the profile registry.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 
 # ---------------------------------------------------------------------------
@@ -62,13 +63,13 @@ class LogoSlot:
     A named slot on the spine strip where a logo is composited.
 
     Coordinates are in *spine-strip* space (not template space).
-    ``rotate`` is the rotation angle in degrees passed directly to
-    PIL ``Image.rotate`` (negative = clockwise).  Default 0 = no rotation.
+    ``rotate`` is a counter-clockwise angle in degrees (negative = clockwise).
+    Default 0 = no rotation.
     """
     max_w:    int    # maximum logo width  after rotation
     max_h:    int    # maximum logo height
     center_y: int    # vertical centre in the spine strip (px)
-    rotate:   int = 0  # rotation angle in degrees (PIL convention)
+    rotate:   int = 0  # rotation angle in degrees (negative = clockwise)
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +108,16 @@ class ProfileGeometry:
     spine_source:      SpineSource = "left"
     cover_fit:         CoverFit    = "stretch"
 
+    # Real width / height of the printed cover.  The quad cannot tell: its
+    # width is foreshortened by the perspective.  None = cover_w / cover_h.
+    cover_aspect:      float | None = None
+
+    # "#rrggbb": plain spine in this colour instead of the blurred cover.
+    spine_color:       str | None = None
+
+    # Opacity of the black layer over the blurred cover on the spine (0–255).
+    spine_darken:      int = 180
+
     def __post_init__(self):
         """OOM Hardening Policy Validation"""
         max_dim = 8192
@@ -119,6 +130,12 @@ class ProfileGeometry:
             raise ValueError("Spine resolution exceeds hard limit.")
         if self.cover_w > max_dim or self.cover_h > max_dim:
             raise ValueError("Cover resolution exceeds hard limit.")
+        if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
+            raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
+        if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
+            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb colour")
+        if not 0 <= self.spine_darken <= 255:
+            raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
 
 
 @dataclass(frozen=True)
@@ -154,7 +171,9 @@ class Profile:
 # Runtime options
 # ---------------------------------------------------------------------------
 
-_VALID_WARP_KERNELS: frozenset[str] = frozenset({"lbb", "nohalo", "bicubic", "bilinear"})
+# ImageMagick EWA filters for the perspective warp; the first is the default.
+WarpKernel = Literal["robidoux", "robidoux-sharp", "mitchell", "catrom"]
+WARP_KERNELS: tuple[str, ...] = get_args(WarpKernel)
 
 
 @dataclass
@@ -164,14 +183,19 @@ class RenderOptions:
     Separated from the profile so that geometry stays immutable.
     """
     blur_radius:      int        = 20
-    darken_alpha:     int        = 180
+    darken_alpha:     int | None = None      # overrides profile default (spine_darken)
     rgb_matrix:       str | None = None
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default
     spine_source:     SpineSource | None = None  # overrides profile default
-    warp_kernel:      str = "lbb"                # lbb | nohalo | bicubic | bilinear
+    warp_kernel:      WarpKernel = "robidoux"    # one of WARP_KERNELS
     no_rotate:        bool = False               # force rotate=0 on all slots
     no_spine:         bool = False               # skip spine strip entirely
+    shadow:           bool = False               # soft shadow under the box
+    reflection:       bool = False               # mirrored, fading reflection on the ground
+    spine_title:      bool = False               # write the game title when it has no logo
+    title_font:       Path | None = None         # None = the bundled font
+    title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 
     output_format:  OutFormat = "webp"
     skip_existing:  bool      = False
@@ -183,10 +207,10 @@ class RenderOptions:
             raise ValueError(
                 f"template_opacity={self.template_opacity!r} is out of bounds [0.0, 1.0]"
             )
-        if self.warp_kernel not in _VALID_WARP_KERNELS:
+        if self.warp_kernel not in WARP_KERNELS:
             raise ValueError(
                 f"warp_kernel={self.warp_kernel!r} is not valid. "
-                f"Valid values: {sorted(_VALID_WARP_KERNELS)}"
+                f"Valid values: {list(WARP_KERNELS)}"
             )
 
 

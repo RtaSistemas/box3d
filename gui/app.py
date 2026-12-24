@@ -30,6 +30,10 @@ if str(_ROOT) not in sys.path:
 from cli.bootstrap import (                                 # noqa: E402
     _bootstrap_data_dir, _bootstrap_instructions,
 )
+from cli.imagemagick import ensure_imagemagick               # noqa: E402
+
+ensure_imagemagick()   # the tabs below import the engine, which needs the library
+
 from gui.config import load_config, save_config             # noqa: E402
 from gui.constants import (                                 # noqa: E402
     _VERSION, _BG, _PANEL, _PANEL2, _ACCENT, _ACCENT2, _OK, _DIM,

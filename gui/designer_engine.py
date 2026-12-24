@@ -614,6 +614,12 @@ class DesignerEngine:
                 "logo_alpha": sl.get("logo_alpha", 0.85),
             },
         }
+        if extras.get("cover_aspect"):
+            out["cover_aspect"] = extras["cover_aspect"]
+        if extras.get("spine_color"):
+            out["spine_color"] = extras["spine_color"]
+        if extras.get("spine_darken", 180) != 180:
+            out["spine_darken"] = extras["spine_darken"]
         if extras.get("description"):
             out["description"] = extras["description"]
         if extras.get("author") and extras["author"] != "box3d":

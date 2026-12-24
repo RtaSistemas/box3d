@@ -25,6 +25,8 @@ const inputOutput    = $('input-output');
 const inputMarquees  = $('input-marquees');
 const btnRender      = $('btn-render');
 const btnLabel       = $('btn-label');
+const btnCheck       = $('btn-check');
+const btnTest        = $('btn-test');
 
 const cardIdle       = $('card-idle');
 const cardProgress   = $('card-progress');
@@ -164,6 +166,8 @@ function _updateRenderButton() {
     .filter(e => e.required)
     .every(e => e.el.classList.contains('path-valid'));
   btnRender.disabled = !ok;
+  btnCheck.disabled  = !inputCovers.classList.contains('path-valid');
+  btnTest.disabled   = btnCheck.disabled;
 }
 
 // ─── Folder buttons ─────────────────────────────────────────────────────────
@@ -238,16 +242,73 @@ function _buildPayload() {
     output_dir:    inputOutput.value.trim(),
     marquees_dir:  inputMarquees.value.trim() || null,
     workers:       parseInt($('opt-workers').value, 10) || 4,
-    blur_radius:   parseInt($('opt-blur').value,    10) || 20,
-    darken_alpha:  parseInt($('opt-darken').value,  10) || 180,
+    blur_radius:   $('opt-blur').value === '' ? 20 : parseInt($('opt-blur').value, 10),
+    darken_alpha:  $('opt-darken').value === '' ? null : parseInt($('opt-darken').value, 10),
     cover_fit:     $('opt-cover-fit').value || null,
     spine_source:  $('opt-spine-source').value || null,
     output_format: $('opt-format').value,
     skip_existing: $('opt-skip').checked,
     dry_run:       $('opt-dry').checked,
     no_logos:      $('opt-no-logos').checked,
+    shadow:        $('opt-shadow').checked,
+    reflection:    $('opt-reflection').checked,
+    spine_title:   $('opt-spine-title').checked,
+    title_names:   $('input-names').value.trim() || null,
     rgb_matrix:    _getRgbMatrix(),
   };
+}
+
+async function checkCovers() {
+  if (_rendering) return;
+
+  _setRendering(true, '⏳ CHECKING…');
+  _resetProgress();
+  _showProgressPanel();
+  _appendLog('🔍 Checking covers…');
+
+  try {
+    const res = await fetch('/api/check', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        profile:    profileSelect.value,
+        covers_dir: inputCovers.value.trim(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Unknown error');
+    data.lines.forEach(_appendLog);
+  } catch (err) {
+    _appendLog(`✘ Check failed: ${err.message}`);
+  }
+  _setRendering(false);
+}
+
+async function testCover() {
+  if (_rendering) return;
+
+  _setRendering(true, '⏳ TESTING…');
+  _resetProgress();
+  _showProgressPanel();
+  _appendLog('🖼 Testing one cover…');
+
+  try {
+    const res = await fetch('/api/test-cover', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ ..._buildPayload(), cover: $('input-test').value.trim() }),
+    });
+    if (!res.ok) {
+      const { detail } = await res.json();
+      throw new Error(typeof detail === 'string' ? detail : 'Invalid option value');
+    }
+    const name = decodeURIComponent(res.headers.get('X-Cover'));
+    _showLivePreview(URL.createObjectURL(await res.blob()), name);
+    _appendLog(`✔ ${name} — not saved; click the preview to see it full size`);
+  } catch (err) {
+    _appendLog(`✘ Test failed: ${err.message}`);
+  }
+  _setRendering(false);
 }
 
 async function startRender() {
@@ -348,8 +409,13 @@ async function startRender() {
  */
 function _updateLivePreview(stem, fmt) {
   if (!livePreviewImg) return;
-  livePreviewImg.src = `/api/preview/${encodeURIComponent(stem)}.${fmt}?t=${Date.now()}`;
-  livePreviewImg.alt = stem;
+  _showLivePreview(`/api/preview/${encodeURIComponent(stem)}.${fmt}?t=${Date.now()}`, stem);
+}
+
+function _showLivePreview(src, name) {
+  if (livePreviewImg.src.startsWith('blob:')) URL.revokeObjectURL(livePreviewImg.src);
+  livePreviewImg.src = src;
+  livePreviewImg.alt = name;
   livePreviewImg.classList.remove('hidden');
   if (livePreviewIdle) livePreviewIdle.classList.add('hidden');
 }
@@ -385,7 +451,7 @@ function _showProgressPanel() {
 
 // ─── Form lock/unlock ────────────────────────────────────────────────────────
 
-function _setRendering(state) {
+function _setRendering(state, label = '⏳ RENDERING…') {
   _rendering = state;
 
   // Disable/enable all inputs
@@ -397,7 +463,9 @@ function _setRendering(state) {
   if (state) {
     btnRender.classList.add('rendering');
     btnRender.disabled    = true;
-    btnLabel.textContent  = '⏳ RENDERING…';
+    btnCheck.disabled     = true;
+    btnTest.disabled      = true;
+    btnLabel.textContent  = label;
   } else {
     btnRender.classList.remove('rendering');
     btnLabel.textContent = '▶ START RENDER';
@@ -408,7 +476,7 @@ function _setRendering(state) {
 // ─── Summary modal ────────────────────────────────────────────────────────────
 
 function _showSummary(data) {
-  const hasFails = data.failed > 0 || data.breaker_tripped;
+  const hasFails = data.errors.length > 0 || data.breaker_tripped;
 
   modalTitle.textContent = hasFails ? 'Render Finished With Errors' : 'Render Complete';
   modalTitle.className   = hasFails ? 'modal-title failed' : 'modal-title';
@@ -487,6 +555,9 @@ PATH_INPUTS.forEach(entry => {
 profileSelect.addEventListener('change', _onProfileChange);
 
 btnRender.addEventListener('click', startRender);
+btnCheck.addEventListener('click', checkCovers);
+btnTest.addEventListener('click', testCover);
+livePreviewImg.addEventListener('click', () => window.open(livePreviewImg.src, '_blank'));
 
 btnCloseModal.addEventListener('click', () => {
   summaryOverlay.classList.add('hidden');

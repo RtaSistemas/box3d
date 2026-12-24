@@ -376,3 +376,67 @@ The rule is documented as a constraint in `CLAUDE.md` to prevent future regressi
 - **Negative:** The helper is defined three times (CLI, GUI, web). A future refactor
   could extract it to `core/` or a shared utility, but the current scope does not
   justify the coupling.
+---
+
+## ADR-009: Template Blending in sRGB, Not Linear Light
+
+**Status:** Accepted — reverses the linear-light blending introduced in v3.0.2
+
+**Date:** 2026-12
+
+### Context
+
+v3.0.2 moved the Screen blend and the cover composite to linear light. The profile templates,
+however, were authored in an editor that blends in sRGB. The arcade and dvd templates carry a
+near-white, very low-alpha (≈ 12/255) highlight across the whole cover face. In linear light
+that highlight is far stronger on dark pixels: a level of 30 became 67 instead of 40. Mean
+cover-face level rose from ~80 to ~99 and the artwork looked washed out.
+
+Two later "quality" additions also cost fidelity against a 4× supersampled reference: the
+unsharp mask (≈ −9 dB PSNR, visible halos) and the 1 px blur of the silhouette mask.
+
+### Decision
+
+- Blend in sRGB.
+- Do not sharpen the cover after the warp.
+- Do not blur the silhouette mask.
+
+### Consequences
+
+- **Positive:** Colours and contrast match the source artwork again.
+- **Negative:** A template with a hard (binary) alpha edge is no longer softened at render time.
+  Fix the template itself with the Designer's "Fix Alpha" or `tools/fix_template_alpha.py`.
+
+---
+
+## ADR-010: ImageMagick as the Only Image Engine
+
+**Status:** Accepted — replaces the Pillow/NumPy engine and the optional pyvips backend
+
+**Date:** 2026-12
+
+### Context
+
+Rendering was spread over three tools: Pillow (load, resize, blur, save), NumPy (blending) and
+pyvips (warp), with Pillow as a second, visibly worse warp for machines without libvips. The same
+command could therefore give different output on different machines, and the cover was resampled
+twice: resized to the face size, then warped.
+
+### Decision
+
+- ImageMagick, called in-process through Wand, performs every image operation.
+- No fallback. If ImageMagick is missing, the CLI stops with a clear message and a diagnostic report.
+- `-distort Perspective` maps the original cover onto the box face in a single EWA pass.
+- Support ImageMagick 6.9 (Linux distributions) and 7 (Windows, macOS), using only operations
+  that behave the same in both.
+- Pillow stays in the `[gui]` extra only, because Tk can only display Pillow images.
+
+### Consequences
+
+- **Positive:** One engine and one result everywhere; sharper detail and clean edges.
+- **Positive:** Far less code: no coordinate caches, locks, feathering or backend selection.
+- **Negative:** ImageMagick must be present. The standalone executables bundle it, and on Linux
+  x86-64 a pinned, hash-checked AppImage is downloaded when the library is missing.
+- **Negative (breaking):** `--warp-kernel` values changed to ImageMagick filters.
+- **Security:** ImageMagick can interpret script formats. `_safe_open()` therefore detects the
+  format from the file content and only ever starts the PNG, JPEG, WebP, BMP or TIFF decoder.

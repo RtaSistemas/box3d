@@ -18,18 +18,16 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from wand.image import Image
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.models    import LogoSlot, ProfileGeometry, Quad, RenderOptions, SpineLayout
 from core.registry  import ProfileRegistry, ProfileError, _load_profile
-from engine.blending    import (
-    alpha_weighted_screen, apply_color_matrix, build_silhouette_mask,
-    dst_in, linear_alpha_composite,
-)
-from engine.perspective import resize_for_fit, solve_coefficients, warp
+from engine.blending    import apply_color_matrix, is_rgba, scale_alpha, screen_over
+from engine.perspective import fit_box, warp
+from tests.helpers      import load, pixels, px, solid, solid_rgb
 from engine.spine_builder import build_spine
 
 ASSETS   = ROOT / "tests" / "assets"
@@ -51,7 +49,7 @@ class TestModels:
     def test_render_options_defaults(self):
         opts = RenderOptions()
         assert opts.blur_radius  == 20
-        assert opts.darken_alpha == 180
+        assert opts.darken_alpha is None      # the profile decides
         assert opts.output_format == "webp"
         assert opts.workers == 4
         assert opts.no_rotate is False
@@ -72,7 +70,7 @@ class TestModels:
 
     def test_render_options_valid_kernels_accepted(self):
         """All valid warp_kernel values must be accepted without raising."""
-        for kernel in ("lbb", "nohalo", "bicubic", "bilinear"):
+        for kernel in ("robidoux", "robidoux-sharp", "mitchell", "catrom"):
             opts = RenderOptions(warp_kernel=kernel)
             assert opts.warp_kernel == kernel
 
@@ -97,15 +95,38 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
+DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba",
+                  "cd", "saturn", "ds", "3ds"]
+
+
 class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", "dvd"}
+        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES}
 
-    def test_profile_count(self):
-        reg = ProfileRegistry(PROFILES).load()
-        assert len(reg) == 3
+    @pytest.mark.parametrize("name", DRAWN_PROFILES)
+    def test_drawn_profile_shows_the_whole_cover(self, name):
+        """The template matches its JSON, frames the box and leaves the cover visible."""
+        from core.pipeline import _safe_open
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get(name)
+        g = p.geometry
+        template = _safe_open(p.template_path)
+        assert template.size == (g.template_w, g.template_h)
+        for x, y in g.cover_quad.as_list() + g.spine_quad.as_list():
+            assert 0 <= x <= g.template_w and 0 <= y <= g.template_h
+
+        out = pixels(compose_cover(solid((300, 300), (200, 40, 40, 255)), p,
+                                   RenderOptions(), template_img=template))
+        assert out[0, 0, 3] == 0                              # outside the box
+        pts = g.cover_quad.as_list()
+        for u in (0.1, 0.5, 0.9):
+            for v in (0.1, 0.5, 0.9):
+                x, y = (sum(w * p_[i] for w, p_ in zip(
+                    ((1-u)*(1-v), u*(1-v), u*v, (1-u)*v), pts)) for i in (0, 1))
+                r, gr, _, a = (int(c) for c in out[int(y), int(x)])
+                assert a == 255 and r - gr > 80               # still clearly red
 
     def test_get_mvs_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -124,7 +145,120 @@ class TestRegistry:
     def test_get_dvd_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
         p   = reg.get("dvd")
-        assert p.geometry.spine_w == 72
+        assert p.geometry.spine_w == 136
+
+    def test_a_cover_with_the_real_proportions_is_not_cut(self):
+        """The on-screen size is foreshortened; crop and fit must not use it."""
+        for p in ProfileRegistry(PROFILES).load().all():
+            aspect = p.geometry.cover_aspect
+            w      = aspect * 1000
+            for mode in ("crop", "fit"):
+                x0, y0, x1, y1 = fit_box(w, 1000, aspect, 1, mode)
+                assert abs(x0) < 1 and abs(y0) < 1 and abs(x1 - w) < 1 and abs(y1 - 1000) < 1
+
+    def test_crop_and_fit_equal_stretch_for_a_matching_cover(self):
+        from core.pipeline import _safe_open
+        from engine.compositor import compose_cover
+        p     = ProfileRegistry(PROFILES).load().get("dvd")
+        cover = solid((round(p.geometry.cover_aspect * 1000), 1000), (200, 60, 60, 255))
+        a, b, c = (pixels(compose_cover(cover, p, RenderOptions(cover_fit=m),
+                                        template_img=_safe_open(p.template_path))).astype(int)
+                   for m in ("stretch", "crop", "fit"))
+        assert abs(a - b).max() <= 2 and abs(a - c).max() <= 2
+
+    @pytest.mark.parametrize("value, ok", [(None, True), (0.7, True), (0, False), (-1, False), ("x", False)])
+    def test_cover_aspect_is_optional_and_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        data = json.loads(path.read_text()) | {"cover_aspect": value}
+        path.write_text(json.dumps(data))
+        registry = ProfileRegistry(tmp_path).load()
+        assert ("dvd" in registry) is ok
+        if ok:
+            assert registry.get("dvd").geometry.cover_aspect == value
+
+    @pytest.mark.parametrize("name", ["dvd", "wii", "wii-red", "ds", "3ds"])
+    def test_no_gap_between_the_art_and_an_opaque_frame(self, name):
+        """The art must reach under the frame, or the background shows as a thin line."""
+        from engine.compositor import compose_cover
+        profile = ProfileRegistry(PROFILES).load().get(name)
+        box = compose_cover(solid((400, 400), (120, 120, 120, 255)), profile, RenderOptions(),
+                            template_img=load(profile.template_path))
+        for q in (profile.geometry.cover_quad, profile.geometry.spine_quad):
+            x      = (q.bl[0] + q.br[0]) // 2
+            y      = (q.bl[1] + q.br[1]) // 2
+            column = pixels(box)[y - 20:y + 5, x, 3]
+            assert column.min() >= 200
+
+    def test_missing_cover_aspect_warns_only_for_fit_and_crop(self, tmp_path, caplog):
+        import shutil
+        from dataclasses import replace
+        from core.pipeline import RenderPipeline
+        p = ProfileRegistry(PROFILES).load().get("dvd")
+        p = replace(p, geometry=replace(p.geometry, cover_aspect=None))
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "c.webp")
+        for mode, warned in ((None, False), ("crop", True)):
+            caplog.clear()
+            RenderPipeline(p, tmp_path, tmp_path / "out",
+                           RenderOptions(dry_run=True, cover_fit=mode)).run()
+            assert ("no cover_aspect" in caplog.text) is warned
+
+    @pytest.mark.parametrize("value, ok", [
+        (None, True), ("#d5111b", True), ("red", False), ("#fff", False), (5, False)])
+    def test_spine_color_is_optional_and_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_color": value}))
+        assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
+
+    @pytest.mark.parametrize("value, ok", [(0, True), (255, True), (-1, False), (256, False), ("x", False)])
+    def test_spine_darken_is_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_darken": value}))
+        assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
+
+    @pytest.mark.parametrize("profile, option, used", [
+        ("dvd", None, 180), ("gba", None, 60), ("gba", 200, 200), ("gba", 0, 0)])
+    def test_the_profile_sets_the_spine_darkness_unless_overridden(self, monkeypatch, profile, option, used):
+        from core.pipeline import _safe_open
+        from engine import compositor
+        p, seen = ProfileRegistry(PROFILES).load().get(profile), {}
+        def spy(**kw):
+            seen.update(kw)
+            return build_spine(**kw)
+        monkeypatch.setattr(compositor, "build_spine", spy)
+        compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(darken_alpha=option),
+                                 template_img=_safe_open(p.template_path))
+        assert seen["darken_alpha"] == used
+
+    def test_spine_color_replaces_the_cover_and_keeps_logos(self):
+        from dataclasses import replace
+        p    = ProfileRegistry(PROFILES).load().get("dvd")
+        geom = replace(p.geometry, spine_color="#d5111b")
+        logo = solid((40, 40), (255, 255, 255, 255))
+        out  = pixels(build_spine(solid((300, 400), (0, 200, 0, 255)), geom, p.layout,
+                                  20, 180, logo, None, None))
+        assert tuple(out[2, 2]) == (0xd5, 0x11, 0x1b, 255)
+        assert out[p.layout.game.center_y, geom.spine_w // 2, 1] > 150
+
+    @pytest.mark.parametrize("color, dark, outlined", [
+        (None, False, True), ("#d5111b", False, False), ("#f4f4f5", True, False)])
+    def test_title_style_depends_on_the_spine(self, monkeypatch, color, dark, outlined):
+        from dataclasses import replace
+        from core.pipeline import _safe_open
+        from engine import compositor
+        p = ProfileRegistry(PROFILES).load().get("dvd")
+        p = replace(p, geometry=replace(p.geometry, spine_color=color))
+        seen = {}
+        monkeypatch.setattr(compositor, "render_title", lambda *a, **k: seen.update(k))
+        compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(),
+                                 template_img=_safe_open(p.template_path), title="Go")
+        assert seen["outline"] is outlined
+        assert (seen["color"] != "white") is dark
 
     def test_get_unknown_raises(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -187,41 +321,49 @@ class TestRegistry:
 
 class TestPerspective:
 
-    def test_solve_coefficients_returns_8(self):
-        src = [(0,0),(100,0),(100,200),(0,200)]
-        dst = [(0,10),(100,5),(100,195),(0,190)]
-        assert len(solve_coefficients(src, dst)) == 8
-
     def test_warp_output_size(self):
-        img = Image.new("RGBA", (100, 200), (255,0,0,255))
+        img = solid((100, 200), (255,0,0,255))
         dst = [(0,0),(300,0),(300,500),(0,500)]
         out = warp(img, 400, 600, dst)
         assert out.size == (400, 600)
 
     def test_warp_output_is_rgba(self):
-        img = Image.new("RGBA", (50,100), (0,255,0,200))
+        img = solid((50,100), (0,255,0,200))
         out = warp(img, 200, 300, [(0,0),(200,0),(200,300),(0,300)])
-        assert out.mode == "RGBA"
+        assert is_rgba(out)
 
-    @pytest.mark.parametrize("mode", ["stretch","fit","crop"])
-    def test_resize_for_fit_modes(self, mode):
-        img = Image.new("RGBA", (400, 200), (100,100,100,255))
-        out = resize_for_fit(img, 200, 200, mode)
-        assert out.size == (200, 200)
-        assert out.mode == "RGBA"
+    def test_fit_box_stretch_uses_whole_source(self):
+        assert fit_box(400, 200, 200, 200, "stretch") == (0, 0, 400, 200)
 
-    def test_resize_fit_letterbox_transparent(self):
-        img = Image.new("RGBA", (400, 100), (200,0,0,255))  # wide
-        out = resize_for_fit(img, 200, 200, "fit")
-        # Top-left corner must be transparent (letterbox)
-        assert out.getpixel((0,0))[3] == 0
+    def test_fit_box_crop_is_centred_inside_source(self):
+        assert fit_box(400, 200, 200, 200, "crop") == (100, 0, 300, 200)
+
+    def test_fit_box_fit_extends_past_source(self):
+        assert fit_box(400, 200, 200, 200, "fit") == (0, -100, 400, 300)
+
+    def test_crop_keeps_only_the_centre(self):
+        """Red | green | red source: 'crop' must show green only."""
+        src = solid((300, 100), (255, 0, 0, 255))
+        src.composite(solid((100, 100), (0, 255, 0, 255)), left=100, top=0)
+        out = warp(src, 120, 120, [(10,10),(110,10),(110,110),(10,110)],
+                   fit_box(300, 100, 100, 100, "crop"))
+        for x in (13, 60, 106):
+            assert px(out, x, 60) == (0, 255, 0, 255)
+        assert px(out, 5, 60)[3] == 0, "cropped-away pixels spilled past the quad"
+
+    def test_fit_letterbox_is_transparent(self):
+        src = solid((400, 100), (200, 0, 0, 255))
+        out = warp(src, 200, 200, [(0,0),(200,0),(200,200),(0,200)],
+                   fit_box(400, 100, 200, 200, "fit"))
+        assert px(out, 100, 10)[3] == 0
+        assert px(out, 100, 100) == (200, 0, 0, 255)
 
     @pytest.mark.parametrize("name", ["mvs","arcade","dvd"])
     def test_warp_all_profiles_no_crash(self, name):
         reg  = ProfileRegistry(PROFILES).load()
         p    = reg.get(name)
         g    = p.geometry
-        img  = Image.new("RGBA", (g.cover_w, g.cover_h), (100,150,200,255))
+        img  = solid((g.cover_w, g.cover_h), (100,150,200,255))
         out  = warp(img, g.template_w, g.template_h, g.cover_quad.as_list())
         assert out.size == (g.template_w, g.template_h)
 
@@ -232,169 +374,95 @@ class TestPerspective:
 
 class TestBlending:
 
-    def test_alpha_weighted_screen_black_src_no_change(self):
+    def test_screen_over_black_src_no_change(self):
         """Screen with opaque black source must leave dest unchanged (±1 rounding)."""
-        dst = Image.new("RGBA", (10,10), (80,120,200,255))
-        src = Image.new("RGBA", (10,10), (0,0,0,255))
-        out = alpha_weighted_screen(dst, src)
-        r, g, b, _ = out.getpixel((5,5))
+        dst = solid((10,10), (80,120,200,255))
+        src = solid((10,10), (0,0,0,255))
+        out = screen_over(dst, src)
+        r, g, b, _ = px(out, 5, 5)
         assert abs(r-80)<=1 and abs(g-120)<=1 and abs(b-200)<=1
 
-    def test_alpha_weighted_screen_low_alpha_subtle(self):
+    def test_screen_over_low_alpha_subtle(self):
         """Near-white source with alpha≈12 must not wash out a dark cover."""
-        dst = Image.new("RGBA", (10,10), (80,80,80,255))
-        src = Image.new("RGBA", (10,10), (246,246,246,12))
-        out = alpha_weighted_screen(dst, src)
-        r, _, _, _ = out.getpixel((5,5))
+        dst = solid((10,10), (80,80,80,255))
+        src = solid((10,10), (246,246,246,12))
+        out = screen_over(dst, src)
+        r, _, _, _ = px(out, 5, 5)
         assert r < 120, "cover was washed out"
 
-    def test_alpha_weighted_screen_alpha_union(self):
+    def test_screen_over_alpha_union(self):
         """Alpha result is union(dst, src) — ADR-004.
 
-        The pipeline requires this so template pixels outside the
-        spine/cover warp area survive the subsequent dst_in clip.
-        A src with higher alpha MUST elevate the result alpha.
+        Template pixels outside the spine/cover warp area must survive.
+        Two partial alphas combine as coverage: 1 - (1-a)(1-b).
         """
         # src alpha (255) > dst alpha (128) → result must be 255
-        dst = Image.new("RGBA", (10,10), (100,100,100,128))
-        src = Image.new("RGBA", (10,10), (200,200,200,255))
-        out = alpha_weighted_screen(dst, src)
-        assert out.getpixel((5,5))[3] == 255, "alpha union failed: src alpha must win"
+        dst = solid((10,10), (100,100,100,128))
+        src = solid((10,10), (200,200,200,255))
+        out = screen_over(dst, src)
+        assert px(out, 5, 5)[3] == 255, "alpha union failed: src alpha must win"
 
-        # src alpha (64) < dst alpha (200) → result must stay 200
-        dst2 = Image.new("RGBA", (10,10), (100,100,100,200))
-        src2 = Image.new("RGBA", (10,10), (200,200,200,64))
-        out2 = alpha_weighted_screen(dst2, src2)
-        assert out2.getpixel((5,5))[3] == 200, "alpha union failed: dst alpha must win"
+        # 200 over 64 → 255 × (1 − (1 − 200/255)(1 − 64/255)) ≈ 214
+        dst2 = solid((10,10), (100,100,100,200))
+        src2 = solid((10,10), (200,200,200,64))
+        out2 = screen_over(dst2, src2)
+        assert abs(px(out2, 5, 5)[3] - 214) <= 1
 
-    def test_dst_in_white_mask_unchanged(self):
-        dst  = Image.new("RGBA", (10,10), (255,0,0,200))
-        mask = Image.new("L",    (10,10), 255)
-        assert dst_in(dst, mask).getpixel((5,5))[3] == 200
+    def test_screen_over_transparent_dst_returns_src(self):
+        """Template frame pixels outside the faces keep their own colour.
 
-    def test_dst_in_black_mask_transparent(self):
-        dst  = Image.new("RGBA", (10,10), (255,0,0,200))
-        mask = Image.new("L",    (10,10), 0)
-        assert dst_in(dst, mask).getpixel((5,5))[3] == 0
+        ImageMagick 6 and 7 differ on this for a plain ``screen`` composite.
+        """
+        out = screen_over(solid((10,10), (0,0,0,0)), solid((10,10), (200,100,50,128)))
+        r, g, b, a = px(out, 5, 5)
+        assert abs(r-200)<=1 and abs(g-100)<=1 and abs(b-50)<=1 and abs(a-128)<=1
 
-    def test_dst_in_preserves_rgb(self):
-        dst  = Image.new("RGBA", (10,10), (42,84,168,255))
-        mask = Image.new("L",    (10,10), 128)
-        r, g, b, _ = dst_in(dst, mask).getpixel((5,5))
-        assert (r, g, b) == (42, 84, 168)
+    def test_blend_ops_do_not_modify_inputs(self):
+        """The template is shared by all workers, so it must never change."""
+        dst, src = solid((10,10), (80,80,80,255)), solid((10,10), (200,100,50,128))
+        before = pixels(dst).tolist(), pixels(src).tolist()
+        screen_over(dst, src)
+        scale_alpha(src, 0.5)
+        apply_color_matrix(src, "2 0 0  0 2 0  0 0 2")
+        assert (pixels(dst).tolist(), pixels(src).tolist()) == before
 
-    def test_build_silhouette_union(self):
-        import numpy as np
-        a = Image.new("RGBA", (10,10), (255,0,0,0))
-        b = Image.new("RGBA", (10,10), (0,0,255,200))
-        mask = build_silhouette_mask(a, b)
-        arr  = np.array(mask)
-        assert arr.max() == 200
+    def test_smooth_alpha_antialiases_edge_and_keeps_rgb(self):
+        from engine.blending import smooth_alpha
+        img = solid((40, 40), (0, 0, 0, 0))
+        img.composite(solid((20, 40), (10, 120, 230, 255)), left=20, top=0)
+        out = pixels(smooth_alpha(img))
+        assert out[20, 5, 3] == 0 and out[20, 35, 3] == 255
+        assert 0 < out[20, 19, 3] < 128 < out[20, 21, 3] < 255
+        assert tuple(out[20, 21, :3]) == (10, 120, 230)
+
+    def test_scale_alpha_leaves_rgb(self):
+        r, g, b, a = px(scale_alpha(solid((4,4), (42,84,168,200)), 0.5), 1, 1)
+        assert (r, g, b) == (42, 84, 168) and abs(a - 100) <= 1
 
     def test_apply_color_matrix_scales_channel(self):
-        img = Image.new("RGBA", (10,10), (100,100,100,255))
+        img = solid((10,10), (100,100,100,255))
         out = apply_color_matrix(img, "1.5 0 0  0 1.0 0  0 0 0.8")
-        r, g, b, _ = out.getpixel((5,5))
-        assert r == 150 and g == 100 and b == 80
+        r, g, b, _ = px(out, 5, 5)
+        assert abs(r-150) <= 1 and g == 100 and abs(b-80) <= 1
 
     def test_apply_color_matrix_clips_at_255(self):
-        img = Image.new("RGBA", (10,10), (200,100,100,255))
+        img = solid((10,10), (200,100,100,255))
         out = apply_color_matrix(img, "2.0 0 0  0 1.0 0  0 0 1.0")
-        assert out.getpixel((5,5))[0] == 255
+        assert px(out, 5, 5)[0] == 255
 
-    def test_alpha_weighted_screen_uses_linear_space(self):
-        """
-        Screen blend of two identical medium-gray images in linear space must
-        produce a result that is LESS bright than the sRGB-space computation.
+    def test_screen_over_blends_in_srgb(self):
+        """Screen(128, 128) must be the sRGB value (~192), not linear-light (~169)."""
+        dst = solid((10, 10), (128, 128, 128, 255))
+        src = solid((10, 10), (128, 128, 128, 255))
+        r, _, _, _ = px(screen_over(dst, src), 5, 5)
+        assert abs(r - 192) <= 1
 
-        In sRGB space:  screen(128, 128) = 1−(1−128/255)² ≈ 192
-        In linear space: the same inputs linearise to ≈ 0.216, producing a
-        linear screen result that converts back to sRGB ≈ 169.
-
-        If this test fails (result ≥ sRGB-space value) the blend is operating
-        in sRGB rather than linear light.
-        """
-        dst = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
-        src = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
-        out = alpha_weighted_screen(dst, src)
-        r, _, _, _ = out.getpixel((5, 5))
-        # Screen must always lighten relative to either input
-        assert r > 128, f"Screen blend must lighten the result; got {r}"
-        # sRGB-space screen of (128, 128) ≈ 192; linear result ≈ 169
-        srgb_space_result = int(255 * (1 - (1 - 128 / 255) ** 2))  # ≈ 192
-        assert r < srgb_space_result, (
-            f"Result {r} is ≥ sRGB-space screen result {srgb_space_result}; "
-            "blend may not be operating in linear light."
-        )
-
-
-class TestLinearAlphaComposite:
-    """
-    Verifies linear_alpha_composite correctness across degenerate and
-    mixed-alpha cases.
-    """
-
-    def test_transparent_dst_returns_src(self):
-        """Compositing over a fully-transparent canvas gives the source."""
-        src = Image.new("RGBA", (10, 10), (200, 100, 50, 200))
-        dst = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert a == 200
-        assert abs(r - 200) <= 2 and abs(g - 100) <= 2 and abs(b - 50) <= 2
-
-    def test_opaque_src_replaces_dst(self):
-        """Fully-opaque src completely replaces dst regardless of dst content."""
-        src = Image.new("RGBA", (10, 10), (255, 0, 0, 255))
-        dst = Image.new("RGBA", (10, 10), (0, 255, 0, 255))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert r == 255 and g == 0 and b == 0 and a == 255
-
-    def test_transparent_src_leaves_dst_unchanged(self):
-        """Fully-transparent src must not alter dst at all."""
-        dst = Image.new("RGBA", (10, 10), (100, 150, 200, 180))
-        src = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
-        out = linear_alpha_composite(dst, src)
-        r, g, b, a = out.getpixel((5, 5))
-        assert abs(r - 100) <= 1 and abs(g - 150) <= 1 and abs(b - 200) <= 1
-        assert a == 180
-
-    def test_output_mode_is_rgba(self):
-        """Output is always RGBA."""
-        dst = Image.new("RGBA", (5, 5), (0, 0, 0, 0))
-        src = Image.new("RGBA", (5, 5), (128, 128, 128, 128))
-        assert linear_alpha_composite(dst, src).mode == "RGBA"
-
-    def test_output_size_matches_dst(self):
-        """Output size matches dst size."""
-        dst = Image.new("RGBA", (32, 48), (0, 0, 0, 0))
-        src = Image.new("RGBA", (32, 48), (64, 128, 192, 200))
-        out = linear_alpha_composite(dst, src)
-        assert out.size == (32, 48)
-
-    def test_half_alpha_blend_is_brighter_than_srgb(self):
-        """
-        Compositing a bright half-alpha src over a dark dst in linear space
-        produces a brighter mid-tone than the sRGB-space blend would.
-
-        This is the canonical linear-blending quality test:
-          dst_lin = srgb_to_linear(30)  ≈ 0.012  (very dark)
-          src_lin = srgb_to_linear(230) ≈ 0.771  (bright)
-          blend_lin = 0.012·(1−0.5) + 0.771·0.5 ≈ 0.392
-          sRGB(0.392) ≈ 0.666 × 255 ≈ 170
-
-          sRGB blend (incorrect):
-          blend = (30/255)·0.5 + (230/255)·0.5 = 130/255 ≈ 130
-        """
-        dst = Image.new("RGBA", (10, 10), (30, 30, 30, 255))
-        src = Image.new("RGBA", (10, 10), (230, 230, 230, 128))   # half-alpha
-        out = linear_alpha_composite(dst, src)
-        r, _, _, _ = out.getpixel((5, 5))
-        srgb_blend = int(30 * 0.5 + 230 * 0.5)  # ≈ 130 (incorrect sRGB blend)
-        assert r > srgb_blend, (
-            f"Linear blend ({r}) should be brighter than sRGB blend ({srgb_blend})"
-        )
+    def test_low_alpha_highlight_matches_srgb_value(self):
+        """Regression: v3.0.2-v3.0.7 lifted a dark cover (30) to ~67 here."""
+        dst = solid((10, 10), (30, 30, 30, 255))
+        src = solid((10, 10), (246, 246, 246, 12))
+        r, _, _, _ = px(screen_over(dst, src), 5, 5)
+        assert abs(r - 40) <= 1
 
 
 # ===========================================================================
@@ -410,15 +478,15 @@ class TestSpineBuilder:
         return ProfileRegistry(PROFILES).load().get(name).layout
 
     def test_output_is_rgba(self):
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         strip = build_spine(cover, self._geom(), self._layout(),
                             blur_radius=10, darken_alpha=100,
                             game_logo=None, top_logo=None, bottom_logo=None)
-        assert strip.mode == "RGBA"
+        assert is_rgba(strip)
 
     @pytest.mark.parametrize("name", ["mvs","arcade","dvd"])
     def test_output_dimensions(self, name):
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         geom  = self._geom(name)
         strip = build_spine(cover, geom, self._layout(name),
                             blur_radius=10, darken_alpha=100,
@@ -427,33 +495,33 @@ class TestSpineBuilder:
 
     def test_darken_zero_brighter(self):
         import numpy as np
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         dark  = build_spine(cover, self._geom(), self._layout(),
                             blur_radius=10, darken_alpha=220,
                             game_logo=None, top_logo=None, bottom_logo=None)
         light = build_spine(cover, self._geom(), self._layout(),
                             blur_radius=10, darken_alpha=0,
                             game_logo=None, top_logo=None, bottom_logo=None)
-        assert np.array(light).mean() > np.array(dark).mean()
+        assert pixels(light).mean() > pixels(dark).mean()
 
     def test_with_logos(self):
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         strip = build_spine(cover, self._geom(), self._layout(),
                             blur_radius=10, darken_alpha=100,
-                            game_logo    = Image.open(ASSETS / "marquee.webp").convert("RGBA"),
-                            top_logo     = Image.open(ASSETS / "logo_top.png").convert("RGBA"),
-                            bottom_logo  = Image.open(ASSETS / "logo_bottom.png").convert("RGBA"))
-        assert strip.mode == "RGBA"
+                            game_logo    = load(ASSETS / "marquee.webp"),
+                            top_logo     = load(ASSETS / "logo_top.png"),
+                            bottom_logo  = load(ASSETS / "logo_bottom.png"))
+        assert is_rgba(strip)
 
     def test_missing_logo_skipped(self):
         """Passing None for a logo slot is silently accepted."""
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         strip = build_spine(cover, self._geom(), self._layout(),
                             blur_radius=5, darken_alpha=0,
                             game_logo   = None,
                             top_logo    = None,
                             bottom_logo = None)
-        assert strip.mode == "RGBA"
+        assert is_rgba(strip)
 
 
 # ===========================================================================
@@ -503,8 +571,8 @@ class TestPipeline:
             output_dir=tmp_path, temp_dir=tmp_path/"temp",
             options=opts, logo_paths={}, marquees_dir=tmp_path/"m",
         ).run()
-        result = Image.open(tmp_path / "cover.webp").convert("RGBA")
-        arr    = np.array(result)
+        result = load(tmp_path / "cover.webp")
+        arr    = pixels(result)
         cy, cx = result.height//2, result.width//2
         face   = arr[cy-80:cy+80, cx-40:cx+80, :3]
         assert face.std() > 5, "cover face is blank"
@@ -670,20 +738,20 @@ class TestCompositor:
     def test_compose_cover_returns_rgba_image(self):
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img=cover, profile=profile, options=RenderOptions(),
             template_img=template,
         )
-        assert isinstance(result, Image.Image)
-        assert result.mode == "RGBA"
+        assert isinstance(result, Image)
+        assert is_rgba(result)
 
     def test_compose_cover_output_size_matches_template(self):
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img=cover, profile=profile, options=RenderOptions(),
             template_img=template,
@@ -693,38 +761,38 @@ class TestCompositor:
     def test_compose_cover_with_all_logos(self):
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img    = cover,
             profile      = profile,
             options      = RenderOptions(),
-            game_logo    = Image.open(ASSETS / "marquee.webp").convert("RGBA"),
-            top_logo     = Image.open(ASSETS / "logo_top.png").convert("RGBA"),
-            bottom_logo  = Image.open(ASSETS / "logo_bottom.png").convert("RGBA"),
+            game_logo    = load(ASSETS / "marquee.webp"),
+            top_logo     = load(ASSETS / "logo_top.png"),
+            bottom_logo  = load(ASSETS / "logo_bottom.png"),
             template_img = template,
         )
-        assert result.mode == "RGBA"
+        assert is_rgba(result)
         assert result.size == template.size
 
     def test_compose_cover_game_logo_none_accepted(self):
         """All logo params are optional — None must not crash."""
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img=cover, profile=profile, options=RenderOptions(),
             game_logo=None, top_logo=None, bottom_logo=None,
             template_img=template,
         )
-        assert result.mode == "RGBA"
+        assert is_rgba(result)
 
     def test_compose_cover_none_template_raises(self):
         """compose_cover with template_img=None must raise AssertionError."""
         from engine.compositor import compose_cover
         profile = ProfileRegistry(PROFILES).load().get("mvs")
-        cover   = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover   = load(ASSETS / "cover.webp")
         with pytest.raises(AssertionError):
             compose_cover(
                 cover_img=cover, profile=profile, options=RenderOptions(),
@@ -736,8 +804,8 @@ class TestCompositor:
         """compose_cover must succeed for every built-in profile."""
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get(name)
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img=cover, profile=profile, options=RenderOptions(),
             template_img=template,
@@ -749,8 +817,8 @@ class TestCompositor:
         import numpy as np
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
 
         neutral = compose_cover(
             cover_img=cover, profile=profile,
@@ -761,7 +829,7 @@ class TestCompositor:
             options=RenderOptions(rgb_matrix="1.4 0 0  0 1.0 0  0 0 0.6"),
             template_img=template,
         )
-        assert not (np.array(neutral) == np.array(warm)).all(), (
+        assert not (pixels(neutral) == pixels(warm)).all(), (
             "rgb_matrix had no effect on output pixels"
         )
 
@@ -769,13 +837,13 @@ class TestCompositor:
         """no_rotate=True produces valid RGBA output without crash."""
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("arcade")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
         result   = compose_cover(
             cover_img=cover, profile=profile,
             options=RenderOptions(no_rotate=True), template_img=template,
         )
-        assert result.mode == "RGBA"
+        assert is_rgba(result)
 
     # ------------------------------------------------------------------
     # _composite() signature / contract
@@ -798,8 +866,8 @@ class TestCompositor:
         w, h = geom.spine_w, geom.spine_h
         with pytest.raises(AssertionError):
             _composite(
-                cover_img    = Image.new("RGBA", (w, h), (100, 150, 200, 255)),
-                spine_img    = Image.new("RGBA", (w, h), (80,  80,  80,  255)),
+                cover_img    = solid((w, h), (100, 150, 200, 255)),
+                spine_img    = solid((w, h), (80,  80,  80,  255)),
                 geom         = geom,
                 rgb_matrix   = None,
                 template_img = None,
@@ -810,19 +878,21 @@ class TestCompositor:
     # ------------------------------------------------------------------
 
     def test_compose_cover_performs_no_disk_read(self):
-        """compose_cover must not call Image.open — engine is zero I/O."""
+        """compose_cover must not read any file — engine is zero I/O."""
         from unittest.mock import patch
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
 
-        with patch("PIL.Image.open") as mock_open:
+        with patch("builtins.open") as mock_open, \
+             patch.object(Image, "read") as mock_read:
             compose_cover(
                 cover_img=cover, profile=profile, options=RenderOptions(),
                 template_img=template,
             )
             mock_open.assert_not_called()
+            mock_read.assert_not_called()
 
     def test_compositor_module_has_no_path_import(self):
         """engine.compositor must not import Path (removed with render_cover)."""
@@ -859,8 +929,8 @@ class TestCompositor:
         import numpy as np
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
 
         result_zero = compose_cover(
             cover_img=cover, profile=profile,
@@ -870,8 +940,8 @@ class TestCompositor:
             cover_img=cover, profile=profile,
             options=RenderOptions(template_opacity=1.0), template_img=template,
         )
-        arr_zero = np.array(result_zero)
-        arr_full = np.array(result_full)
+        arr_zero = pixels(result_zero)
+        arr_full = pixels(result_full)
         # With opacity=0 template has no effect; outputs must differ from opacity=1
         assert not np.array_equal(arr_zero, arr_full), (
             "template_opacity=0.0 produced the same output as template_opacity=1.0"
@@ -882,20 +952,36 @@ class TestCompositor:
         import numpy as np
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
 
-        r0 = np.array(compose_cover(cover_img=cover, profile=profile,
+        r0 = pixels(compose_cover(cover_img=cover, profile=profile,
                                     options=RenderOptions(template_opacity=0.0),
                                     template_img=template))
-        r5 = np.array(compose_cover(cover_img=cover, profile=profile,
+        r5 = pixels(compose_cover(cover_img=cover, profile=profile,
                                     options=RenderOptions(template_opacity=0.5),
                                     template_img=template))
-        r1 = np.array(compose_cover(cover_img=cover, profile=profile,
+        r1 = pixels(compose_cover(cover_img=cover, profile=profile,
                                     options=RenderOptions(template_opacity=1.0),
                                     template_img=template))
         assert not np.array_equal(r0, r5), "opacity=0.5 matches opacity=0.0"
         assert not np.array_equal(r5, r1), "opacity=0.5 matches opacity=1.0"
+
+    @pytest.mark.parametrize("name", ["arcade", "dvd"])
+    def test_cover_face_is_not_washed_out(self, name):
+        """The template may lift the cover face only slightly (was +25% in v3.0.2+)."""
+        import numpy as np
+        from engine.compositor import compose_cover
+        profile  = ProfileRegistry(PROFILES).load().get(name)
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
+
+        def face(opacity: float) -> float:
+            out = compose_cover(cover_img=cover, profile=profile, template_img=template,
+                                options=RenderOptions(template_opacity=opacity))
+            return float(pixels(out)[200:700, 150:500, :3].mean())
+
+        assert face(1.0) - face(0.0) < 15
 
     def test_warp_kernel_propagated_through_options(self):
         """compose_cover must pass warp_kernel from options down to the warp call."""
@@ -903,8 +989,8 @@ class TestCompositor:
         from engine.compositor import compose_cover
         import engine.compositor as ec
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        cover    = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        template = Image.open(profile.template_path).convert("RGBA")
+        cover    = load(ASSETS / "cover.webp")
+        template = load(profile.template_path)
 
         called_kernels: list[str | None] = []
         original_warp = ec.warp
@@ -916,11 +1002,11 @@ class TestCompositor:
         with patch.object(ec, "warp", side_effect=recording_warp):
             compose_cover(
                 cover_img=cover, profile=profile,
-                options=RenderOptions(warp_kernel="nohalo"), template_img=template,
+                options=RenderOptions(warp_kernel="mitchell"), template_img=template,
             )
 
-        assert all(k == "nohalo" for k in called_kernels), (
-            f"Expected kernel='nohalo' in all warp calls, got: {called_kernels}"
+        assert all(k == "mitchell" for k in called_kernels), (
+            f"Expected kernel='mitchell' in all warp calls, got: {called_kernels}"
         )
 
 
@@ -931,7 +1017,7 @@ class TestCompositor:
 class TestPipelineEngineIoPurge:
 
     def test_template_loaded_via_safe_open(self, tmp_path):
-        """HIGH-2: template must be loaded through _safe_open, not Image.open."""
+        """HIGH-2: template must be loaded through _safe_open."""
         import shutil
         from unittest.mock import patch
         from core.pipeline import RenderPipeline
@@ -962,46 +1048,57 @@ class TestPipelineEngineIoPurge:
         )
         assert stats.succeeded == 1
 
-    def test_safe_open_oom_guard_downscales(self, tmp_path):
-        """_safe_open must call thumbnail when image exceeds 8192px."""
-        from unittest.mock import patch, MagicMock, PropertyMock
-        from core.pipeline import _safe_open
+    @pytest.mark.parametrize("fmt", ["png", "jpeg", "webp", "bmp", "tiff"])
+    def test_safe_open_supported_formats(self, tmp_path, fmt):
+        path = tmp_path / f"img.{fmt}"
+        path.write_bytes(solid_rgb((40, 30), (200, 100, 50)).make_blob(fmt))
+        img = load(path)
+        assert is_rgba(img) and img.size == (40, 30)
+        assert all(abs(a - b) <= 4 for a, b in zip(px(img, 20, 15), (200, 100, 50, 255)))
 
-        # Write a real tiny file so Image.open succeeds at the file level
-        real = Image.new("RGBA", (4, 4), (200, 100, 50, 255))
-        img_path = tmp_path / "big.png"
-        real.save(str(img_path))
+    def test_safe_open_converts_grayscale(self, tmp_path):
+        gray = solid_rgb((10, 10), (90, 90, 90))
+        gray.transform_colorspace("gray")
+        path = tmp_path / "gray.png"
+        path.write_bytes(gray.make_blob("png"))
+        assert is_rgba(load(path)) and px(load(path), 5, 5) == (90, 90, 90, 255)
 
-        # Make the in-memory image report itself as oversized
-        mock_img = MagicMock(spec=Image.Image)
-        type(mock_img).width  = PropertyMock(return_value=10000)
-        type(mock_img).height = PropertyMock(return_value=100)
+    def test_safe_open_uses_first_frame_of_animation(self, tmp_path):
+        anim = solid((20, 20), (255, 0, 0, 255))
+        anim.sequence.append(solid((20, 20), (0, 0, 255, 255)))
+        path = tmp_path / "anim.webp"
+        path.write_bytes(anim.make_blob("webp"))
+        r, _, b, _ = px(load(path), 10, 10)
+        assert r > 200 and b < 50
 
-        with patch("PIL.Image.open") as mock_open:
-            # _safe_open uses `with Image.open(...) as raw:` — mock the context manager
-            mock_open.return_value.__enter__.return_value.convert.return_value = mock_img
-            _safe_open(img_path)
+    @pytest.mark.parametrize("payload", [
+        b"push graphic-context\nviewbox 0 0 640 480\nimage over 0,0 0,0 '/etc/passwd'\n",
+        b"<?xml version='1.0'?><image><read filename='/etc/passwd'/></image>",
+        b"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>",
+        b"%!PS-Adobe-3.0\n",
+        b"",
+    ])
+    def test_safe_open_rejects_script_formats(self, tmp_path, payload):
+        """A script renamed to .png must never reach an ImageMagick interpreter."""
+        path = tmp_path / "evil.png"
+        path.write_bytes(payload)
+        with pytest.raises(ValueError, match="not a supported image"):
+            load(path)
 
-        mock_img.thumbnail.assert_called_once_with((8192, 8192), Image.BICUBIC)
+    @pytest.mark.parametrize("fmt", ["png", "jpeg", "webp"])
+    def test_safe_open_rejects_truncated_file(self, tmp_path, fmt):
+        """ImageMagick 6 decodes half a JPEG without complaint; we must not."""
+        with load(ASSETS / "cover.webp") as img:
+            blob = img.make_blob(fmt)
+        path = tmp_path / "half.img"
+        path.write_bytes(blob[:len(blob) // 2])
+        with pytest.raises(Exception):
+            load(path)
 
-    def test_safe_open_no_downscale_when_within_limit(self, tmp_path):
-        """_safe_open must NOT call thumbnail for images within 8192px."""
-        from unittest.mock import patch, MagicMock, PropertyMock
-        from core.pipeline import _safe_open
-
-        real = Image.new("RGBA", (4, 4), (200, 100, 50, 255))
-        img_path = tmp_path / "normal.png"
-        real.save(str(img_path))
-
-        mock_img = MagicMock(spec=Image.Image)
-        type(mock_img).width  = PropertyMock(return_value=800)
-        type(mock_img).height = PropertyMock(return_value=1000)
-
-        with patch("PIL.Image.open") as mock_open:
-            mock_open.return_value.__enter__.return_value.convert.return_value = mock_img
-            _safe_open(img_path)
-
-        mock_img.thumbnail.assert_not_called()
+    def test_safe_open_accepts_jpeg_with_trailing_data(self, tmp_path):
+        path = tmp_path / "motion.jpg"
+        path.write_bytes(solid_rgb((40, 30), (9, 9, 9)).make_blob("jpeg") + bytes(200_000))
+        assert load(path).size == (40, 30)
 
     def test_stop_event_cancels_pipeline_cooperatively(self, tmp_path):
         """stop_event set before run() skips pending covers without raising exceptions."""
@@ -1014,7 +1111,7 @@ class TestPipelineEngineIoPurge:
         covers.mkdir()
         # Create two covers so we have something to process
         for name in ("a.png", "b.png"):
-            Image.new("RGBA", (100, 100), (1, 2, 3, 255)).save(str(covers / name))
+            (covers / name).write_bytes(solid((100, 100), (1, 2, 3, 255)).make_blob("png"))
 
         out = tmp_path / "out"
         profile = ProfileRegistry(PROFILES).load().get("mvs")
@@ -1032,23 +1129,13 @@ class TestPipelineEngineIoPurge:
         assert report.failed == 0
         assert report.succeeded == 0
 
-    def test_compositor_module_has_no_image_open_call(self):
-        """engine.compositor must contain no Image.open() call (zero I/O contract)."""
-        import ast, inspect
-        import engine.compositor as ec
-        src  = inspect.getsource(ec)
-        tree = ast.parse(src)
-        for node in ast.walk(tree):
-            # Detect `Image.open(...)` — Attribute node whose value is Name "Image"
-            if (
-                isinstance(node, ast.Attribute)
-                and node.attr == "open"
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "Image"
-            ):
-                pytest.fail(
-                    "Image.open() call found in engine.compositor — zero I/O contract violated"
-                )
+    @pytest.mark.parametrize("module", ["blending", "compositor", "perspective", "spine_builder"])
+    def test_engine_module_has_no_file_access(self, module):
+        """Engine sources must not open, read or save files, nor use os/pathlib."""
+        import re
+        src = (ROOT / "engine" / f"{module}.py").read_text(encoding="utf-8")
+        assert not re.search(r"\bopen\(|filename=|\.save\(|\.read\(|^(import|from) (os|pathlib)\b",
+                             src, re.M)
 
     def test_skip_existing_returns_skip_status(self, tmp_path):
         """_process_one with skip_existing=True must skip pre-existing output."""
@@ -1107,7 +1194,7 @@ class TestEngineAsserts:
 
     def test_compose_cover_rejects_none_cover(self):
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        template = Image.open(profile.template_path).convert("RGBA")
+        template = load(profile.template_path)
         with pytest.raises(AssertionError, match="cover_img must not be None"):
             from engine.compositor import compose_cover
             compose_cover(
@@ -1118,8 +1205,8 @@ class TestEngineAsserts:
     def test_compose_cover_rejects_non_rgba_cover(self):
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get("mvs")
-        template = Image.open(profile.template_path).convert("RGBA")
-        rgb_cover = Image.new("RGB", (100, 200), (100, 150, 200))
+        template = load(profile.template_path)
+        rgb_cover = solid_rgb((100, 200), (100, 150, 200))
         with pytest.raises(AssertionError, match="RGBA mode"):
             compose_cover(
                 cover_img=rgb_cover, profile=profile,
@@ -1129,8 +1216,8 @@ class TestEngineAsserts:
     def test_compose_cover_rejects_non_rgba_template(self):
         from engine.compositor import compose_cover
         profile = ProfileRegistry(PROFILES).load().get("mvs")
-        cover   = Image.open(ASSETS / "cover.webp").convert("RGBA")
-        rgb_tpl = Image.new("RGB", (703, 1000), (0, 0, 0))
+        cover   = load(ASSETS / "cover.webp")
+        rgb_tpl = solid_rgb((703, 1000), (0, 0, 0))
         with pytest.raises(AssertionError, match="RGBA mode"):
             compose_cover(
                 cover_img=cover, profile=profile,
@@ -1149,7 +1236,7 @@ class TestEngineAsserts:
 
     def test_build_spine_rejects_negative_blur(self):
         from engine.spine_builder import build_spine
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         with pytest.raises(AssertionError, match="blur_radius"):
             build_spine(
                 cover=cover, geom=self._base_geom(), layout=self._base_layout(),
@@ -1159,7 +1246,7 @@ class TestEngineAsserts:
 
     def test_build_spine_rejects_darken_out_of_range(self):
         from engine.spine_builder import build_spine
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         with pytest.raises(AssertionError, match="darken_alpha"):
             build_spine(
                 cover=cover, geom=self._base_geom(), layout=self._base_layout(),
@@ -1169,7 +1256,7 @@ class TestEngineAsserts:
 
     def test_build_spine_rejects_darken_negative(self):
         from engine.spine_builder import build_spine
-        cover = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover = load(ASSETS / "cover.webp")
         with pytest.raises(AssertionError, match="darken_alpha"):
             build_spine(
                 cover=cover, geom=self._base_geom(), layout=self._base_layout(),
@@ -1180,7 +1267,7 @@ class TestEngineAsserts:
     def test_build_spine_rejects_invalid_logo_alpha(self):
         import dataclasses
         from engine.spine_builder import build_spine
-        cover  = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover  = load(ASSETS / "cover.webp")
         layout = dataclasses.replace(self._base_layout(), logo_alpha=1.5)
         with pytest.raises(AssertionError, match="logo_alpha"):
             build_spine(
@@ -1193,7 +1280,7 @@ class TestEngineAsserts:
         import dataclasses
         from core.models import LogoSlot
         from engine.spine_builder import build_spine
-        cover  = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover  = load(ASSETS / "cover.webp")
         geom   = self._base_geom()
         # Place game logo center_y way beyond spine height
         bad_slot = dataclasses.replace(
@@ -1212,7 +1299,7 @@ class TestEngineAsserts:
         import dataclasses
         from core.models import LogoSlot
         from engine.spine_builder import build_spine
-        cover  = Image.open(ASSETS / "cover.webp").convert("RGBA")
+        cover  = load(ASSETS / "cover.webp")
         geom   = self._base_geom()
         # center_y exactly at spine boundary — must pass
         edge_slot = dataclasses.replace(self._base_layout().game, center_y=geom.spine_h)
@@ -1222,7 +1309,7 @@ class TestEngineAsserts:
             blur_radius=0, darken_alpha=0,
             game_logo=None, top_logo=None, bottom_logo=None,
         )
-        assert result.mode == "RGBA"
+        assert is_rgba(result)
 
 
 # ===========================================================================
@@ -1321,368 +1408,77 @@ class TestCircuitBreaker:
 
 
 # ===========================================================================
-# Warp backend: pyvips (lbb) vs PIL (BICUBIC) regression suite
+# engine/perspective — quality and thread safety
 # ===========================================================================
 
-class TestWarpBackend:
-    """
-    Covers the pyvips lbb warp path and its PIL fallback.
+class TestWarpQuality:
 
-    Quality invariants validated here:
-    - Geometry: output size and mode are identical between backends.
-    - Alpha smoothness: pyvips lbb produces a full gradient (≥200 unique alpha
-      values) versus PIL's binary (≤3) pre-feathering state.
-    - Transparency: pixels outside the destination quad are fully transparent.
-    - Content: solid-colour source maps to a recognisable colour in the warped
-      output interior.
-    - Thread safety: 8 concurrent warps do not corrupt each other.
-    - Cache: the coordinate-map cache is keyed correctly so distinct geometries
-      never collide.
-    - Fallback: PIL path is invoked when pyvips is unavailable.
-    """
+    _QUAD = [(80,60),(480,40),(500,440),(60,460)]
 
-    # Shared fixture geometry
-    _SRC_W, _SRC_H = 400, 300
-    _CW, _CH       = 600, 500          # canvas size
-    _DST_NEAR      = [(80,60),(480,40),(500,440),(60,460)]   # quad inside canvas
-    _DST_FAR_CORNER = [(0,0),(_CW,0),(_CW,_CH),(0,_CH)]     # full-canvas identity
+    def _warp(self, **kwargs):
+        return warp(solid((400, 300), (200, 100, 50, 255)), 600, 500, self._QUAD, **kwargs)
 
-    def _solid_src(self, color=(200, 100, 50, 255)):
-        return Image.new("RGBA", (self._SRC_W, self._SRC_H), color)
+    def test_outside_quad_is_transparent(self):
+        out = self._warp()
+        for x, y in ((0, 0), (599, 0), (0, 499), (599, 499), (300, 20)):
+            assert px(out, x, y)[3] == 0
 
-    # ------------------------------------------------------------------
-    # Output contract (both backends must satisfy)
-    # ------------------------------------------------------------------
+    def test_solid_colour_is_preserved(self):
+        assert px(self._warp(), 280, 250) == (200, 100, 50, 255)
 
-    def test_warp_output_size(self):
-        """Canvas size must equal (canvas_w, canvas_h) regardless of backend."""
-        out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR)
-        assert out.size == (self._CW, self._CH)
+    def test_edges_are_antialiased(self):
+        """The slanted edges must have intermediate alpha values, no stair steps."""
+        alpha = pixels(self._warp())[:, :, 3]
+        partial = (alpha > 0) & (alpha < 255)
+        assert partial.sum() > 500
+        assert partial[250].sum() <= 6, "edge is blurred over too many pixels"
 
-    def test_warp_output_mode_is_rgba(self):
-        """Output must always be RGBA."""
-        out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR)
-        assert out.mode == "RGBA"
+    def test_edge_has_no_colour_fringe(self):
+        """Transparent surroundings must not darken the edge pixels."""
+        arr  = pixels(self._warp()).astype(int)
+        edge = arr[(arr[:, :, 3] > 30) & (arr[:, :, 3] < 225)][:, :3]
+        assert abs(edge - [200, 100, 50]).max() <= 6
 
-    def test_warp_rgb_source_converted_to_rgba(self):
-        """RGB input must be accepted and output RGBA."""
-        rgb_src = Image.new("RGB", (self._SRC_W, self._SRC_H), (100, 150, 200))
-        out = warp(rgb_src, self._CW, self._CH, self._DST_NEAR)
-        assert out.mode == "RGBA"
+    def test_corners_land_on_the_quad(self):
+        alpha = pixels(self._warp())[:, :, 3]
+        assert alpha[250:, :].max(axis=0).nonzero()[0].max() in range(494, 502)
+        assert alpha.max(axis=1).nonzero()[0].min() in range(37, 42)
 
-    def test_warp_outside_quad_is_transparent(self):
-        """Pixels clearly outside the destination quad must be fully transparent."""
-        import numpy as np
-        out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR)
-        arr = np.array(out)
-        # top-left corner is outside the quad (quad starts at x=80, y=60)
-        corner = arr[5:20, 5:20, 3]
-        assert corner.max() == 0, (
-            f"pixels outside quad are not transparent (max alpha={corner.max()})"
-        )
+    def test_every_kernel_changes_the_result(self):
+        """ImageMagick 7 ignores filters selected by name; ours must apply."""
+        with load(ASSETS / "cover.webp") as cover:
+            renders = {k: pixels(warp(cover, 600, 500, self._QUAD, kernel=k)).tobytes()
+                       for k in ("robidoux", "robidoux-sharp", "mitchell", "catrom")}
+        assert len(set(renders.values())) == 4
 
-    def test_warp_quad_interior_is_opaque(self):
-        """Centre of the warped quad must be fully opaque for a solid-colour source."""
-        import numpy as np
-        out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR)
-        arr = np.array(out)
-        cy, cx = self._CH // 2, self._CW // 2
-        patch = arr[cy-10:cy+10, cx-10:cx+10, 3]
-        assert patch.min() == 255, (
-            f"centre of warped quad is not opaque (min alpha={patch.min()})"
-        )
+    def test_filters_match_the_model_options(self):
+        from core.models import WARP_KERNELS
+        from engine.perspective import _FILTERS
+        assert tuple(_FILTERS) == WARP_KERNELS
 
-    def test_warp_solid_colour_preserved_in_interior(self):
-        """Interior pixels must carry the source colour (±8 rounding tolerance)."""
-        import numpy as np
-        r, g, b = 200, 100, 50
-        out = warp(self._solid_src((r, g, b, 255)), self._CW, self._CH, self._DST_NEAR)
-        arr = np.array(out)
-        cy, cx = self._CH // 2, self._CW // 2
-        patch = arr[cy-5:cy+5, cx-5:cx+5]
-        opaque = patch[patch[:,:,3] == 255]
-        assert len(opaque) > 0, "no fully-opaque pixels found in interior"
-        assert abs(int(opaque[:,0].mean()) - r) <= 8
-        assert abs(int(opaque[:,1].mean()) - g) <= 8
-        assert abs(int(opaque[:,2].mean()) - b) <= 8
+    def test_backend_label_names_version_and_filter(self):
+        from engine.perspective import get_backend_label
+        label = get_backend_label("mitchell")
+        assert label.startswith("ImageMagick ") and "filter=mitchell" in label
 
-    # ------------------------------------------------------------------
-    # pyvips quality: smooth alpha edges
-    # ------------------------------------------------------------------
+    def test_concurrent_warps_match_sequential(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with load(ASSETS / "cover.webp") as cover:
+            def job(i: int) -> bytes:
+                quad = [(x + i, y) for x, y in self._QUAD]
+                return pixels(warp(cover, 600, 500, quad)).tobytes()
+            expected = [job(i) for i in range(8)]
+            with ThreadPoolExecutor(8) as pool:
+                assert list(pool.map(job, range(8))) == expected
 
-    def test_vips_lbb_produces_smooth_alpha(self):
-        """
-        pyvips lbb must produce a smooth anti-aliased alpha gradient at quad
-        boundaries (≥200 unique values across the canvas).
+    def test_minimum_source_size(self):
+        assert warp(solid((1, 1), (255, 0, 0, 255)), 50, 50,
+                    [(0,0),(50,0),(50,50),(0,50)]).size == (50, 50)
 
-        PIL BICUBIC without feathering produces binary alpha (≤3 unique values).
-        The pyvips path must NOT require external feathering to be smooth.
-        """
-        import numpy as np
-        import engine.perspective as ep
-
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed — skipping quality assertion")
-
-        out  = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR, feather=0)
-        arr  = np.array(out)
-        alpha_unique = len(np.unique(arr[:, :, 3]))
-        assert alpha_unique >= 200, (
-            f"pyvips lbb produced only {alpha_unique} unique alpha values; "
-            f"expected ≥200 (smooth gradient). Backend may have regressed to PIL."
-        )
-
-    def test_pil_fallback_has_binary_alpha_without_feather(self):
-        """
-        PIL BICUBIC without feathering must produce near-binary alpha — confirms
-        that feathering IS needed in the PIL path and that the pyvips path is
-        providing something fundamentally different.
-        """
-        import numpy as np
-        from unittest.mock import patch
-        import engine.perspective as ep
-
-        with patch.object(ep, "_PYVIPS_AVAILABLE", False):
-            out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR, feather=0)
-        arr = np.array(out)
-        alpha_unique = len(np.unique(arr[:, :, 3]))
-        assert alpha_unique <= 3, (
-            f"PIL feather=0 produced {alpha_unique} unique alpha values; "
-            f"expected ≤3 (binary 0/255 from BICUBIC perspective transform)."
-        )
-
-    def test_pil_feather_smooths_alpha(self):
-        """PIL with feather=1.2 must produce more unique alpha values than feather=0."""
-        import numpy as np
-        from unittest.mock import patch
-        import engine.perspective as ep
-
-        with patch.object(ep, "_PYVIPS_AVAILABLE", False):
-            hard = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR, feather=0)
-            soft = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR, feather=1.2)
-
-        n_hard = len(np.unique(np.array(hard)[:,:,3]))
-        n_soft = len(np.unique(np.array(soft)[:,:,3]))
-        assert n_soft > n_hard, "feather=1.2 did not increase alpha diversity"
-
-    # ------------------------------------------------------------------
-    # PIL fallback path
-    # ------------------------------------------------------------------
-
-    def test_pil_fallback_invoked_when_vips_unavailable(self):
-        """warp() must still return valid RGBA when pyvips is mocked out."""
-        from unittest.mock import patch
-        import engine.perspective as ep
-
-        with patch.object(ep, "_PYVIPS_AVAILABLE", False):
-            out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR)
-        assert out.mode == "RGBA"
-        assert out.size == (self._CW, self._CH)
-
-    def test_pil_fallback_feather_zero(self):
-        """PIL fallback with feather=0 must not crash and must return RGBA."""
-        from unittest.mock import patch
-        import engine.perspective as ep
-
-        with patch.object(ep, "_PYVIPS_AVAILABLE", False):
-            out = warp(self._solid_src(), self._CW, self._CH, self._DST_NEAR, feather=0)
-        assert out.mode == "RGBA"
-
-    # ------------------------------------------------------------------
-    # Coordinate-map cache correctness
-    # ------------------------------------------------------------------
-
-    def test_index_cache_different_geometries_independent(self):
-        """
-        Two distinct quad geometries must produce distinct cache entries.
-        If cache keying is wrong, one quad's map would corrupt the other's warp.
-        """
-        import numpy as np
-        import engine.perspective as ep
-
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed")
-
-        # Quad A: left-tilted
-        dstA = [(50,50),(350,100),(370,440),(30,460)]
-        # Quad B: right-tilted (mirror of A)
-        dstB = [(250,100),(550,50),(570,460),(230,440)]
-
-        src  = self._solid_src()
-        outA = warp(src, self._CW, self._CH, dstA)
-        outB = warp(src, self._CW, self._CH, dstB)
-
-        arrA = np.array(outA)
-        arrB = np.array(outB)
-        # The two warps must differ (different quads → different pixel positions)
-        assert not np.array_equal(arrA, arrB), (
-            "Two distinct quad geometries produced identical output — cache collision?"
-        )
-
-    def test_index_cache_same_geometry_reused(self):
-        """
-        Calling warp() twice with identical geometry must hit the cache on the
-        second call and produce bit-identical output.
-        """
-        import numpy as np
-        import engine.perspective as ep
-
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed")
-
-        src  = self._solid_src()
-        out1 = warp(src, self._CW, self._CH, self._DST_NEAR)
-        out2 = warp(src, self._CW, self._CH, self._DST_NEAR)
-
-        assert np.array_equal(np.array(out1), np.array(out2)), (
-            "Identical geometry produced different outputs — cache may be corrupted"
-        )
-
-    # ------------------------------------------------------------------
-    # Thread safety
-    # ------------------------------------------------------------------
-
-    def test_thread_safety_concurrent_warps(self):
-        """
-        8 threads running warp() concurrently on the same geometry must all
-        succeed and produce identical results.
-        """
-        import numpy as np
-        import threading
-        import engine.perspective as ep
-
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed — thread-safety test targets pyvips path")
-
-        src     = self._solid_src()
-        results = [None] * 8
-        errors  = []
-
-        def worker(idx):
-            try:
-                results[idx] = np.array(
-                    warp(src, self._CW, self._CH, self._DST_NEAR)
-                )
-            except Exception as exc:
-                errors.append(f"thread {idx}: {exc}")
-
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
-        for t in threads: t.start()
-        for t in threads: t.join()
-
-        assert not errors, f"Thread errors: {errors}"
-        assert all(r is not None for r in results), "Some threads returned None"
-        ref = results[0]
-        for i, r in enumerate(results[1:], 1):
-            assert np.array_equal(ref, r), (
-                f"Thread {i} produced a different result — possible race condition"
-            )
-
-    # ------------------------------------------------------------------
-    # Edge cases
-    # ------------------------------------------------------------------
-
-    def test_warp_minimum_source_size(self):
-        """1×1 source image must not crash and must return correct canvas size."""
-        tiny = Image.new("RGBA", (1, 1), (255, 0, 0, 255))
-        out  = warp(tiny, self._CW, self._CH, self._DST_NEAR)
-        assert out.size == (self._CW, self._CH)
-        assert out.mode == "RGBA"
-
-    def test_warp_all_profiles_backend_geometry(self):
-        """All built-in profiles must produce output matching template dimensions."""
-        reg = ProfileRegistry(PROFILES).load()
-        for name in ["mvs", "arcade", "dvd"]:
-            p   = reg.get(name)
-            g   = p.geometry
-            img = Image.new("RGBA", (g.cover_w, g.cover_h), (128, 128, 128, 255))
-            out = warp(img, g.template_w, g.template_h, g.cover_quad.as_list())
-            assert out.size == (g.template_w, g.template_h), (
-                f"Profile '{name}': expected {(g.template_w, g.template_h)}, "
-                f"got {out.size}"
-            )
-
-    def test_warp_identity_quad_fills_canvas(self):
-        """Full-canvas quad (identity-like transform) must fill the interior of the canvas.
-
-        The pyvips lbb/nohalo interpolation kernel samples a neighbourhood of
-        pixels around each output coordinate.  At the very edges of a
-        full-canvas quad the kernel reaches outside the source boundary and
-        pulls from the transparent background, giving a 1-2 px anti-aliased
-        fade along each canvas edge.  The interior (5 px from each edge) must
-        be fully opaque.
-        """
-        import numpy as np
-        full_dst = [(0,0),(self._CW,0),(self._CW,self._CH),(0,self._CH)]
-        out = warp(self._solid_src(), self._CW, self._CH, full_dst)
-        arr = np.array(out)
-        # Interior of the canvas must be fully opaque
-        interior = arr[5:-5, 5:-5, 3]
-        assert interior.min() == 255, (
-            "Identity-like quad left transparent pixels in the canvas interior "
-            f"(min alpha in 5px-inset interior = {interior.min()})"
-        )
-
-    # ------------------------------------------------------------------
-    # Backend env-var (BOX3D_WARP_BACKEND)
-    # ------------------------------------------------------------------
-
-    def test_vips_kernel_env_var_is_read(self):
-        """_VIPS_KERNEL must reflect BOX3D_WARP_BACKEND at import time."""
-        import engine.perspective as ep
-        # _VIPS_KERNEL defaults to 'lbb' if env var is absent
-        assert ep._VIPS_KERNEL in ("lbb", "nohalo", "bicubic", "bilinear"), (
-            f"Unexpected _VIPS_KERNEL value: {ep._VIPS_KERNEL!r}"
-        )
-
-    def test_get_backend_label_reflects_kernel(self):
-        """get_backend_label() must include the requested kernel name in its output."""
-        import engine.perspective as ep
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed")
-        for kernel in ("lbb", "nohalo", "bicubic", "bilinear"):
-            label = ep.get_backend_label(kernel)
-            assert kernel in label, (
-                f"get_backend_label({kernel!r}) did not include kernel in label: {label!r}"
-            )
-        # Fallback for invalid kernel uses module default
-        label_invalid = ep.get_backend_label("bad_kernel")
-        assert ep._VIPS_KERNEL in label_invalid
-
-    def test_get_backend_label_pil_fallback(self):
-        """get_backend_label() must return PIL fallback string when pyvips unavailable."""
-        from unittest.mock import patch
-        import engine.perspective as ep
-        with patch.object(ep, "_PYVIPS_AVAILABLE", False):
-            label = ep.get_backend_label("lbb")
-        assert "PIL" in label and "fallback" in label
-
-    def test_coord_cache_evicts_oldest_entry(self):
-        """_COORD_CACHE must not exceed _COORD_CACHE_MAX entries."""
-        import engine.perspective as ep
-
-        if not ep._PYVIPS_AVAILABLE:
-            pytest.skip("pyvips not installed")
-
-        original_cache = ep._COORD_CACHE
-        from collections import OrderedDict
-        ep._COORD_CACHE = OrderedDict()
-
-        try:
-            max_entries = ep._COORD_CACHE_MAX
-            # Fill cache beyond its limit using different canvas sizes
-            for w in range(max_entries + 3):
-                src = Image.new("RGBA", (10, 10), (128, 128, 128, 255))
-                pts = [(0, 0), (10, 0), (10, 10), (0, 10)]
-                ep._get_coord_array(100 + w, 100, ep.solve_coefficients(
-                    [(0, 0), (10, 0), (10, 10), (0, 10)], pts,
-                ))
-            assert len(ep._COORD_CACHE) <= max_entries, (
-                f"Cache grew to {len(ep._COORD_CACHE)} entries, "
-                f"exceeding limit of {max_entries}"
-            )
-        finally:
-            ep._COORD_CACHE = original_cache
+    def test_warp_does_not_modify_source(self):
+        src = solid((40, 30), (1, 2, 3, 255))
+        warp(src, 60, 50, [(5,5),(50,5),(50,45),(5,45)], (10, 0, 30, 30))
+        assert src.size == (40, 30)
 
 
 # ===========================================================================
@@ -1734,60 +1530,445 @@ class TestInputValidation:
 # ---------------------------------------------------------------------------
 
 class TestDiagnostics:
-    """Tests for cli.diagnostics.write_pyvips_diagnostic()."""
+    """Tests for cli.diagnostics."""
 
-    def test_writes_file_to_directory(self, tmp_path):
-        """write_pyvips_diagnostic must create a log file under the given directory."""
-        from cli.diagnostics import write_pyvips_diagnostic
+    def test_writes_report_and_creates_directory(self, tmp_path):
+        from cli.diagnostics import write_imagemagick_diagnostic
+        path = write_imagemagick_diagnostic(tmp_path / "sub" / "logs")
+        text = path.read_text(encoding="utf-8")
+        assert path.name.startswith("imagemagick_diagnostic_") and path.suffix == ".log"
+        for section in ("[PLATFORM]", "[PYINSTALLER]", "[ENVIRONMENT]", "[IMAGEMAGICK]"):
+            assert section in text
+        assert "Version : ImageMagick" in text and "Status  : OK" in text
 
-        result = write_pyvips_diagnostic(tmp_path)
-
-        assert result.exists(), "diagnostic file was not created"
-        assert result.parent == tmp_path
-        assert result.name.startswith("pyvips_diagnostic_")
-        assert result.suffix == ".log"
-
-    def test_returns_path_object(self, tmp_path):
-        """write_pyvips_diagnostic must return a Path, not a string."""
-        from cli.diagnostics import write_pyvips_diagnostic
-
-        result = write_pyvips_diagnostic(tmp_path)
-
-        assert isinstance(result, Path)
-
-    def test_creates_directory_if_missing(self, tmp_path):
-        """write_pyvips_diagnostic must create log_dir when it does not exist."""
-        from cli.diagnostics import write_pyvips_diagnostic
-
-        nested = tmp_path / "sub" / "logs"
-        result = write_pyvips_diagnostic(nested)
-
-        assert nested.exists()
-        assert result.exists()
-
-    def test_report_contains_expected_sections(self, tmp_path):
-        """The written report must contain all mandatory diagnostic sections."""
-        from cli.diagnostics import write_pyvips_diagnostic
-
-        path = write_pyvips_diagnostic(tmp_path)
-        content = path.read_text(encoding="utf-8")
-
-        for section in ("[PLATFORM]", "[PYINSTALLER]", "[SYS.PATH]",
-                        "[PYVIPS IMPORT]", "[CTYPES DLL LOAD PROBES]"):
-            assert section in content, f"Missing section {section!r} in diagnostic report"
-
-    def test_handles_oserror_gracefully(self, tmp_path, capsys):
-        """write_pyvips_diagnostic must not raise when write_text fails with OSError."""
+    def test_disk_error_is_only_a_warning(self, tmp_path, capsys):
         from unittest.mock import patch
-        from cli.diagnostics import write_pyvips_diagnostic
-
+        from cli.diagnostics import write_imagemagick_diagnostic
         with patch("pathlib.Path.write_text", side_effect=OSError("disk full")):
-            result = write_pyvips_diagnostic(tmp_path)
+            assert isinstance(write_imagemagick_diagnostic(tmp_path), Path)
+        assert "disk full" in capsys.readouterr().err
 
-        captured = capsys.readouterr()
-        assert "WARNING" in captured.err
-        assert "disk full" in captured.err
-        assert isinstance(result, Path)
+    def test_missing_library_is_reported(self, tmp_path):
+        """Without ImageMagick the report is still written and names the problem."""
+        from unittest.mock import patch
+        from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
+        with patch.dict(sys.modules, {"wand.api": None}):
+            assert "not available" in imagemagick_error()
+            text = write_imagemagick_diagnostic(tmp_path).read_text(encoding="utf-8")
+        assert "Status  : ImageMagick is not available" in text
+
+    def test_missing_format_is_reported(self):
+        from unittest.mock import patch
+        from cli.diagnostics import imagemagick_error
+        with patch("wand.version.formats", lambda f: [] if f == "WEBP" else [f]):
+            assert imagemagick_error().endswith("WEBP")
+
+    def test_cli_render_exits_cleanly_without_imagemagick(self, tmp_path, caplog):
+        from unittest.mock import patch
+        from cli import main as cli_main
+        with patch.object(sys, "argv", ["box3d", "render", "--profile", "mvs"]), \
+             patch.object(cli_main, "_DATA", tmp_path), \
+             patch.object(cli_main, "imagemagick_error", lambda: "ImageMagick is not available"), \
+             pytest.raises(SystemExit) as exc:
+            cli_main.main()
+        assert exc.value.code == 1
+
+
+class TestImageMagickInstall:
+    """Tests for cli.imagemagick (no network: the download is faked)."""
+
+    _FAKE = b"""#!/bin/sh
+mkdir -p squashfs-root/usr/lib/ImageMagick-7.1.2/config-Q16HDRI squashfs-root/usr/etc/ImageMagick-7
+"""
+
+    @pytest.fixture
+    def im(self, tmp_path, monkeypatch):
+        import hashlib, io
+        import cli.imagemagick as im
+        self.downloads = []
+
+        def urlopen(url, timeout):
+            self.downloads.append(url)
+            return io.BytesIO(self._FAKE)
+
+        monkeypatch.setattr(im, "_TOOLS", tmp_path / "tools")
+        monkeypatch.setattr(im, "_SHA256", hashlib.sha256(self._FAKE).hexdigest())
+        monkeypatch.setattr(im.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(im, "_library_loads", lambda: False)
+        monkeypatch.setattr(im, "_can_install", lambda: True)
+        # setenv first, so monkeypatch restores both variables afterwards
+        monkeypatch.setenv("MAGICK_HOME", "unset")
+        monkeypatch.setenv("MAGICK_CONFIGURE_PATH", "unset")
+        return im
+
+    def test_nothing_is_downloaded_when_the_library_loads(self, im, monkeypatch):
+        import os
+        monkeypatch.setattr(im, "_library_loads", lambda: True)
+        im.ensure_imagemagick()
+        assert self.downloads == [] and os.environ["MAGICK_HOME"] == "unset"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="the fake AppImage is a shell script")
+    def test_installs_once_and_points_wand_at_it(self, im):
+        import os
+        im.ensure_imagemagick()
+        im.ensure_imagemagick()
+        usr = im._TOOLS / f"imagemagick-{im._VERSION}" / "usr"
+        assert len(self.downloads) == 1
+        assert os.environ["MAGICK_HOME"] == str(usr)
+        assert "config-Q16HDRI" in os.environ["MAGICK_CONFIGURE_PATH"]
+        assert [p.name for p in im._TOOLS.iterdir()] == [f"imagemagick-{im._VERSION}"]
+
+    def test_wrong_hash_is_never_executed(self, im, monkeypatch, caplog):
+        import os
+        monkeypatch.setattr(im, "_SHA256", "0" * 64)
+        monkeypatch.setattr(im.subprocess, "run", lambda *a, **k: pytest.fail("executed"))
+        im.ensure_imagemagick()
+        assert "SHA-256" in caplog.text
+        assert list(im._TOOLS.iterdir()) == [] and os.environ["MAGICK_HOME"] == "unset"
+
+    def test_offline_is_reported_without_raising(self, im, monkeypatch, caplog):
+        def offline(url, timeout):
+            raise OSError("network unreachable")
+        monkeypatch.setattr(im.urllib.request, "urlopen", offline)
+        im.ensure_imagemagick()
+        assert "network unreachable" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Shadow and reflection
+# ---------------------------------------------------------------------------
+
+class TestGround:
+    """Tests for engine.ground (--shadow / --reflection)."""
+
+    @staticmethod
+    def _slanted_box():
+        """100x200 canvas; opaque box whose bottom edge drops from y=150 to y=199."""
+        box = solid((100, 200), (0, 0, 0, 0))
+        for x in range(100):
+            box.composite(solid((1, 130 + x // 2), (200, 0, 0, 255)), left=x, top=20)
+        # A green line just above the ground makes the mirroring measurable.
+        for x in range(100):
+            box.composite(solid((1, 4), (0, 200, 0, 255)), left=x, top=146 + x // 2)
+        return box
+
+    def test_reflection_touches_the_slanted_ground_line_everywhere(self):
+        from engine.ground import add_ground
+        out = pixels(add_ground(self._slanted_box(), shadow=False, reflection=True)).astype(int)
+        for x in (0, 30, 60, 99):
+            ground = 150 + x // 2
+            below  = out[ground + 1, x]
+            assert below[3] > 90, f"gap under the box at column {x}"
+            assert below[1] > 150 and below[0] < 50, "nearest rows must mirror the green line"
+            assert out[ground + 10, x][0] > 150, "further rows must mirror the red body"
+            assert out[ground + 10, x][3] < below[3], "the reflection must fade"
+
+    def test_box_itself_is_unchanged(self):
+        import numpy as np
+        from engine.ground import add_ground
+        box = self._slanted_box()
+        before = pixels(box).copy()
+        out = pixels(add_ground(box, shadow=True, reflection=True))
+        side = (out.shape[1] - 100) // 2
+        opaque = before[..., 3] == 255
+        assert np.array_equal(out[:200, side:side + 100][opaque], before[opaque])
+        assert np.array_equal(pixels(box), before), "the argument must not be modified"
+
+    def test_shadow_is_black_and_follows_the_line(self):
+        from engine.ground import add_ground
+        out  = pixels(add_ground(self._slanted_box(), shadow=True, reflection=False))
+        side = (out.shape[1] - 100) // 2
+        for x in (10, 90):
+            r, g, b, a = out[150 + x // 2 + 1, side + x]
+            assert a > 60 and max(r, g, b) < 5
+        assert out[60, 0][3] == 0, "no shadow far above the ground"
+
+    def test_canvas_growth(self):
+        from engine.ground import add_ground
+        box = self._slanted_box()
+        assert add_ground(box, shadow=True,  reflection=False).size == (120, 210)
+        assert add_ground(box, shadow=False, reflection=True).size  == (100, 244)
+        assert add_ground(box, shadow=True,  reflection=True).size  == (120, 244)
+
+    def test_canvas_never_exceeds_the_limit(self, monkeypatch):
+        import engine.ground as ground
+        monkeypatch.setattr(ground, "_MAX_DIM", 205)
+        out = ground.add_ground(self._slanted_box(), shadow=True, reflection=True)
+        assert out.size == (120, 205)
+
+    def test_empty_render(self):
+        from engine.ground import add_ground
+        out = add_ground(solid((50, 50), (0, 0, 0, 0)), shadow=True, reflection=True)
+        assert pixels(out).max() == 0
+
+    @pytest.mark.parametrize("flags, size", [
+        ([], (703, 1000)), (["--shadow"], (803, 1050)), (["--reflection"], (703, 1220)),
+    ])
+    def test_cli_flags_reach_the_render(self, tmp_path, flags, size):
+        import shutil
+        from cli.main import build_parser, cmd_render
+        covers = tmp_path / "covers"; covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "cover.webp")
+        args = build_parser().parse_args([
+            "render", "-p", "mvs", "-i", str(covers), "-o", str(tmp_path / "out"), *flags])
+        assert cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
+        assert load(tmp_path / "out" / "cover.webp").size == size
+
+
+# ---------------------------------------------------------------------------
+# Pre-batch cover check
+# ---------------------------------------------------------------------------
+
+class TestCoverCheck:
+    """Tests for engine.measure, core.triage and ``box3d check``."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def covers(cls, tmp_path_factory):
+        """One cover of every kind the check must tell apart."""
+        from core.pipeline import _encode
+        d = tmp_path_factory.mktemp("check")
+        cover = load(ASSETS / "cover.webp")
+        (d / "good.webp").write_bytes((ASSETS / "cover.webp").read_bytes())
+        (d / "sub").mkdir()
+        with cover.clone() as img:
+            img.transform(resize="700x")
+            (d / "sub" / "copy.png").write_bytes(_encode(img, "png"))
+        with load(ASSETS / "marquee.webp") as img:
+            img.resize(200, 280)
+            (d / "tiny.png").write_bytes(_encode(img, "png"))
+        with load(PROFILES / "mvs" / "template.png") as img:
+            # Enlarged from very few pixels: large enough, but out of focus.
+            img.resize(24, 36)
+            img.resize(800, 1200)
+            (d / "soft.png").write_bytes(_encode(img, "png"))
+        (d / "flat.png").write_bytes(_encode(solid((800, 1200), (200, 30, 30, 255)), "png"))
+        (d / "broken.jpg").write_bytes(b"not an image")
+        (d / "broken.png").write_bytes((d / "flat.png").read_bytes())
+        return d
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def report(cls, covers):
+        from core.pipeline import check_covers
+        return check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"), workers=2)
+
+    def test_each_problem_is_found(self, report):
+        assert report.total == 7 and not report.clean
+        assert set(report.problems) == {
+            "tiny.png", "soft.png", "flat.png", "broken.jpg", "broken.png"}
+        assert report.problems["tiny.png"][0].startswith("small (200x280")
+        assert report.problems["soft.png"] == ["blurry"]
+        assert report.problems["flat.png"] == ["blank"]
+        assert report.problems["broken.jpg"][0].startswith("unreadable (")
+
+    def test_resized_copy_is_a_look_alike_and_blanks_are_not(self, report):
+        assert report.similar == [["good.webp", "sub/copy.png"]]
+
+    def test_two_covers_with_one_output_name(self, report):
+        assert report.conflicts == [["broken.jpg", "broken.png"]]
+
+    def test_lines_mention_every_finding(self, report):
+        text = "\n".join(report.lines())
+        for name in ("tiny.png", "soft.png", "sub/copy.png", "broken.jpg"):
+            assert name in text
+        assert "7 cover(s) checked" in report.lines()[-1]
+
+    def test_calm_but_sharp_artwork_is_not_blurry(self):
+        """The dvd template is mostly flat areas; relative sharpness must accept it."""
+        from core.triage import _MIN_SHARPNESS
+        from engine.measure import measure
+        assert measure(load(PROFILES / "dvd" / "template.png"))[1] > _MIN_SHARPNESS
+
+    def test_small_depends_on_the_profile(self):
+        from dataclasses import replace
+        from core.triage import CoverStats, build_report
+        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        stats = {Path("a.png"): CoverStats(600, 900, 0.2, 0.4, 1)}
+        assert build_report(stats, {}, geom).clean
+        q = geom.cover_quad
+        big = replace(q, **{k: tuple(3 * v for v in getattr(q, k)) for k in ("tl", "tr", "br", "bl")})
+        assert not build_report(stats, {}, replace(geom, cover_quad=big)).clean
+
+    @pytest.mark.parametrize("size, found", [
+        ((1410, 2000), None), ((1300, 2000), None), ((1550, 2000), None),
+        ((2000, 2000), "too wide"), ((1000, 2000), "too tall"),
+    ])
+    def test_cover_of_another_format_is_reported(self, size, found):
+        """A square cover in a tall box is stretched; small differences between scans are not."""
+        from dataclasses import replace
+        from core.triage import CoverStats, build_report
+        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        stats = {Path("a.png"): CoverStats(*size, 0.2, 0.4, 1)}
+        problems = build_report(stats, {}, geom).problems.get("a.png", [])
+        assert [p for p in problems if "wrong shape" in p and found in p] if found else not problems
+        assert build_report(stats, {}, replace(geom, cover_aspect=None)).clean
+
+    def test_stop_event_ends_the_check_early(self, covers):
+        from threading import Event
+        from core.pipeline import check_covers
+        stop = Event(); stop.set()
+        report = check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+                              workers=1, stop_event=stop)
+        assert report.total == 1
+
+    def test_cli_exit_codes(self, covers, tmp_path, capsys):
+        import shutil
+        from cli.main import build_parser, cmd_check
+        registry = ProfileRegistry(PROFILES).load()
+
+        def run(directory):
+            return cmd_check(build_parser().parse_args(
+                ["check", "-p", "mvs", "-i", str(directory)]), registry)
+
+        assert run(covers) == 1
+        assert "blurry" in capsys.readouterr().out
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "cover.webp")
+        assert run(tmp_path) == 0
+        assert run(tmp_path / "missing") == 1
+
+
+# ---------------------------------------------------------------------------
+# Spine title
+# ---------------------------------------------------------------------------
+
+class TestSpineTitle:
+    """Tests for engine.title and --spine-title / --title-font."""
+
+    @pytest.mark.parametrize("stem, title", [
+        ("Street Fighter II (USA) [!]",               "Street Fighter II"),
+        ("Legend of Zelda, The - Oracle (Europe)",    "The Legend of Zelda - Oracle"),
+        ("King of Fighters, The (Japan)",             "The King of Fighters"),
+        ("Hello, The Game",                           "Hello, The Game"),
+        ("super_mario_world",                         "super mario world"),
+        ("Poke\u0301mon",                             "Pok\u00e9mon"),
+        ("(USA)",                                     "(USA)"),
+    ])
+    def test_title_from_file_name(self, stem, title):
+        from core.titles import title_from_stem
+        assert title_from_stem(stem) == title
+
+    @pytest.mark.parametrize("text", ["Go", "Street Fighter II", "The King of Fighters 98 - The Slugfest"])
+    def test_covers_the_slot_so_that_it_is_only_ever_shrunk(self, text):
+        from engine.title import render_title
+        img = render_title(text, 281, 79)
+        assert img.width >= 281 or img.height >= 79
+
+    def test_two_lines_only_when_letters_get_larger(self):
+        from engine.title import render_title
+        short, long = render_title("Final Fight", 281, 79), render_title("Teenage Mutant Ninja Turtles", 281, 79)
+        assert short.width / short.height > 3
+        assert long.width / long.height < 3
+
+    def test_dash_is_dropped_at_the_line_break(self, monkeypatch):
+        import engine.title as title
+        drawn = []
+        monkeypatch.setattr(title, "_draw", lambda text, font, size, *_: drawn.append(text))
+        title.render_title("Metal Slug X - Super Vehicle-001", 281, 79)
+        assert drawn == ["Metal Slug X\nSuper Vehicle-001"]
+
+    def test_white_letters_with_dark_outline(self):
+        from engine.title import render_title
+        a = pixels(render_title("Go", 281, 79))
+        opaque = a[a[..., 3] == 255][:, :3]
+        assert (opaque.min(1) > 250).any() and (opaque.max(1) < 5).any()
+
+    def test_special_characters_are_literal(self, tmp_path, monkeypatch):
+        """ImageMagick reads '@file' and expands '%w' in some text operators."""
+        from engine.title import render_title
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "x").write_text("a much longer text than the name of the file")
+        assert render_title("@x", 281, 79).width < 2 * render_title("ox", 281, 79).width
+        assert render_title("%w", 281, 79).signature != render_title("1", 281, 79).signature
+
+    def test_missing_glyphs_are_reported(self, caplog):
+        from engine.title import render_title
+        assert render_title("ドラゴン 3", 281, 79) is None
+        assert "--title-font" in caplog.text
+        assert render_title("Ação é Coração", 281, 79) is not None
+
+    def _render(self, tmp_path, *flags, marquee=False):
+        import shutil
+        from cli.main import build_parser, cmd_render
+        for name in ("covers", "marquees"):
+            (tmp_path / name).mkdir(exist_ok=True)
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "Game (USA).webp")
+        if marquee:
+            shutil.copy(ASSETS / "marquee.webp", tmp_path / "marquees" / "Game (USA).webp")
+        out  = tmp_path / "out"
+        args = build_parser().parse_args([
+            "render", "-p", "mvs", "-f", "png", "-i", str(tmp_path / "covers"),
+            "-o", str(out), "--marquees-dir", str(tmp_path / "marquees"), *flags])
+        code = cmd_render(args, ProfileRegistry(PROFILES).load())
+        files = list(out.glob("*.png"))
+        return code, load(files[0]).signature if files else None
+
+    def test_title_appears_only_without_a_logo(self, tmp_path):
+        plain  = self._render(tmp_path)
+        titled = self._render(tmp_path, "--spine-title")
+        assert plain[0] == titled[0] == 0 and plain != titled
+        for flag in ("--no-logos", "--no-game-logo", "--no-spine"):
+            assert self._render(tmp_path, flag) == self._render(tmp_path, flag, "--spine-title")
+        assert self._render(tmp_path, marquee=True) == \
+            self._render(tmp_path, "--spine-title", marquee=True)
+
+    _DAT = b"""<?xml version="1.0"?>
+<!DOCTYPE datafile PUBLIC "-//X//DTD//EN" "http://example.invalid/datafile.dtd">
+<datafile><header><name>FinalBurn Neo</name><description>Header</description></header>
+<game name="kof98"><description>The King of Fighters '98 - The Slugfest / King of Fighters '98 - Dream Match (NGM-2420)</description><rom name="a.p1"/></game>
+<machine name="aerofgt"><description>Aero Fighters (World / USA + Canada) (newer)</description></machine>
+</datafile>"""
+    _GAMELIST = """<gameList><game id="7"><path>./sub/KOF98.zip</path>
+<name>King of Fighters '98, The</name><image>./images/kof98-image.png</image></game>
+<game><path>.\\mslugx.zip</path><name>Metal Slug X</name></game>
+<game><path>./empty.zip</path></game></gameList>""".encode()
+
+    def test_names_from_mame_dat(self):
+        import io
+        from core.titles import read_names
+        assert read_names(io.BytesIO(self._DAT)) == {
+            "kof98": "The King of Fighters '98 - The Slugfest", "aerofgt": "Aero Fighters"}
+
+    def test_names_from_gamelist(self):
+        import io
+        from core.titles import read_names
+        assert read_names(io.BytesIO(self._GAMELIST)) == {
+            "kof98": "The King of Fighters '98", "mslugx": "Metal Slug X",
+            "kof98-image": "The King of Fighters '98"}
+
+    @pytest.mark.parametrize("data", [b"", b"clrmamepro ( name x )", b"<a><b/></a>", b"<gameList><game>"])
+    def test_unusable_names_list(self, data):
+        import io
+        from core.titles import read_names
+        with pytest.raises(ValueError):
+            read_names(io.BytesIO(data))
+
+    def test_names_list_reaches_the_spine(self, tmp_path, caplog):
+        """A listed cover gets the list's title; an unlisted one keeps its file name."""
+        listed = tmp_path / "list.dat"
+        listed.write_text('<datafile><game name="game (usa)"><description>Metal Slug X'
+                          "</description></game></datafile>")
+        by_list = self._render(tmp_path, "--title-names", str(listed))
+        assert by_list[0] == 0 and by_list != self._render(tmp_path, "--spine-title")
+
+        listed.write_text('<datafile><game name="other"><description>X</description></game></datafile>')
+        assert self._render(tmp_path, "--title-names", str(listed)) == \
+            self._render(tmp_path, "--spine-title")
+        assert "Not in the names list" in caplog.text
+
+    @pytest.mark.parametrize("flag", ["--title-names", "--title-font"])
+    def test_bad_file_stops_the_batch_with_an_error_code(self, tmp_path, flag):
+        bad = tmp_path / "bad"; bad.write_bytes(b"neither")
+        assert self._render(tmp_path, flag, str(bad)) == (1, None)
+        assert self._render(tmp_path, flag, str(tmp_path / "missing")) == (1, None)
+
+    def test_title_font_implies_title_and_is_validated(self, tmp_path):
+        from engine.title import DEFAULT_FONT
+        titled = self._render(tmp_path, "--spine-title")
+        assert self._render(tmp_path, "--title-font", str(DEFAULT_FONT)) == titled
+        fake = tmp_path / "fake.ttf"; fake.write_bytes(b"not a font")
+        from core.pipeline import _is_font
+        assert _is_font(DEFAULT_FONT) and not _is_font(fake) and not _is_font(tmp_path / "none.ttf")
 
 
 # ---------------------------------------------------------------------------
@@ -1820,7 +2001,6 @@ class TestNoSpineAndGranularLogos:
     def test_no_spine_result_differs_from_default(self, tmp_path):
         """A no-spine render must produce a pixel-different result from the normal render."""
         import shutil, numpy as np
-        from PIL import Image
         covers = tmp_path / "covers"; covers.mkdir()
         shutil.copy(ASSETS / "cover.webp", covers / "cover.webp")
 
@@ -1848,8 +2028,8 @@ class TestNoSpineAndGranularLogos:
             **common,
         ).run()
 
-        img_normal  = np.array(Image.open(next(out_normal.glob("*.webp"))).convert("RGBA"), dtype=np.float32)
-        img_nospine = np.array(Image.open(next(out_nospine.glob("*.webp"))).convert("RGBA"), dtype=np.float32)
+        img_normal  = pixels(load(next(out_normal.glob("*.webp"))))
+        img_nospine = pixels(load(next(out_nospine.glob("*.webp"))))
         assert not np.array_equal(img_normal, img_nospine), \
             "no_spine render should differ from normal render"
 
@@ -1966,3 +2146,260 @@ class TestNoSpineAndGranularLogos:
             no_logos=True,
         ).run()
         assert stats.succeeded == 1
+
+
+# ===========================================================================
+# TestAuditFixes — regression tests for BOX3D-AUDIT findings
+# ===========================================================================
+
+class TestAuditFixes:
+    """Regression tests for every critical finding in BOX3D-AUDIT.md."""
+
+    # -----------------------------------------------------------------------
+    # HV-04 — blending RGBA mode assertions
+    # -----------------------------------------------------------------------
+
+    def test_screen_over_rejects_rgb_dst(self):
+        """screen_over must assert-fail when dst is RGB, not silently IndexError."""
+        dst_rgb = solid_rgb((10, 10), (128, 64, 32))
+        src     = solid((10, 10), (200, 100, 50, 128))
+        with pytest.raises(AssertionError, match="dst must be RGBA"):
+            screen_over(dst_rgb, src)
+
+    def test_screen_over_accepts_rgba_dst(self):
+        """Sanity: screen_over must succeed when dst is RGBA."""
+        dst = solid((10, 10), (128, 64, 32, 255))
+        src = solid((10, 10), (200, 100, 50, 128))
+        result = screen_over(dst, src)
+        assert is_rgba(result)
+
+    # -----------------------------------------------------------------------
+    # RD-02 — Atomic delivery: temp+rename
+    # -----------------------------------------------------------------------
+
+    def test_atomic_delivery_no_tmp_files_on_success(self, tmp_path):
+        """No .tmp files must survive in output_dir after a successful render."""
+        import shutil
+        covers = tmp_path / "covers"; covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "cover.webp")
+
+        from core.pipeline import RenderPipeline
+        out = tmp_path / "out"
+        RenderPipeline(
+            profile=ProfileRegistry(PROFILES).load().get("mvs"),
+            covers_dir=covers,
+            output_dir=out,
+            options=RenderOptions(workers=1),
+        ).run()
+
+        tmp_files = list(out.rglob("*.tmp"))
+        assert tmp_files == [], f"Unexpected .tmp files found: {tmp_files}"
+
+    def test_atomic_delivery_cleanup_on_save_error(self, tmp_path):
+        """On save failure the .tmp file must be deleted (no partial files left)."""
+        import shutil
+        from unittest.mock import patch
+        covers = tmp_path / "covers"; covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "cover.webp")
+        out = tmp_path / "out"; out.mkdir()
+
+        from core.pipeline import RenderPipeline
+        pipeline = RenderPipeline(
+            profile=ProfileRegistry(PROFILES).load().get("mvs"),
+            covers_dir=covers,
+            output_dir=out,
+            options=RenderOptions(workers=1),
+        )
+
+        # Simulate the disk filling up half-way through the .tmp file
+        real_write = Path.write_bytes
+
+        def boom(self, data):
+            if self.suffix == ".tmp":
+                real_write(self, data[:100])
+                raise OSError("simulated disk full")
+            return real_write(self, data)
+
+        with patch.object(Path, "write_bytes", boom):
+            summary = pipeline.run()
+
+        # The cover must be recorded as an error (not ok)
+        assert summary.failed == 1
+        # No .tmp file must remain
+        tmp_files = list(out.rglob("*.tmp"))
+        assert tmp_files == [], f"Temp file not cleaned up: {tmp_files}"
+
+    # -----------------------------------------------------------------------
+    # PF-01 / RD-01 — _safe_open: thumbnail before convert
+    # -----------------------------------------------------------------------
+
+    @pytest.mark.parametrize("fmt", ["png", "jpeg"])
+    def test_safe_open_downscales_large_image(self, tmp_path, fmt):
+        """_safe_open must return an image ≤8192px even for inputs >8192px."""
+        from core.pipeline import _safe_open
+        # Create an image slightly over the 8192px limit
+        big_path = tmp_path / f"big.{fmt}"
+        big_path.write_bytes(solid_rgb((9000, 500), (200, 100, 50)).make_blob(fmt))
+
+        result = _safe_open(big_path)
+        assert result.width in (8191, 8192)
+        assert abs(result.height - 455) <= 1   # aspect ratio kept
+        assert is_rgba(result)
+
+    def test_safe_open_accepts_100_megapixels(self, tmp_path):
+        """A 10000×10000 input must be downscaled, not rejected."""
+        path = tmp_path / "huge.png"
+        path.write_bytes(solid_rgb((10_000, 10_000), (100, 150, 200)).make_blob("png"))
+        assert load(path).size == (8192, 8192)
+
+    # -----------------------------------------------------------------------
+    # HV-03 — parse_rgb_str only catches ValueError
+    # -----------------------------------------------------------------------
+
+    def test_parse_rgb_str_returns_none_on_bad_format(self):
+        """parse_rgb_str must return None (not raise) for malformed input."""
+        from cli.utils import parse_rgb_str
+        assert parse_rgb_str("not,numbers,here") is None
+        assert parse_rgb_str("1.0,2.0")          is None   # only 2 values
+        assert parse_rgb_str("1.0,2.0,99.9")     is None   # out of [0..5] range
+
+    def test_parse_rgb_str_valid_input(self):
+        """parse_rgb_str must return a matrix string for valid R,G,B input."""
+        from cli.utils import parse_rgb_str
+        result = parse_rgb_str("1.0,0.9,1.1")
+        assert result is not None
+        assert "1.0" in result and "0.9" in result and "1.1" in result
+
+    # -----------------------------------------------------------------------
+    # Spine logos
+    # -----------------------------------------------------------------------
+
+    def _paste(self, logo, *, rotate=0, alpha=1.0, max_w=50, max_h=50, center_y=100):
+        from engine.spine_builder import _paste_logo
+        canvas = solid((60, 200), (0, 0, 0, 0))
+        _paste_logo(canvas, logo, LogoSlot(max_w=max_w, max_h=max_h,
+                                           center_y=center_y, rotate=rotate), alpha)
+        return pixels(canvas)
+
+    def test_spine_logo_alpha_applied_correctly(self):
+        """logo_alpha=0.5 must halve the logo's own alpha (200 → 100)."""
+        arr = self._paste(solid((40, 40), (255, 255, 255, 200)), alpha=0.5)
+        assert abs(int(arr[100, 30, 3]) - 100) <= 1
+
+    @pytest.mark.parametrize("rotate, red_row", [(90, 110), (-90, 90)])
+    def test_spine_logo_rotation_direction(self, rotate, red_row):
+        """Profile angles are counter-clockwise: at +90 the left half ends at the bottom."""
+        logo = solid((40, 20), (0, 0, 255, 255))
+        logo.composite(solid((20, 20), (255, 0, 0, 255)), left=0, top=0)
+        arr = self._paste(logo, rotate=rotate)
+        assert arr[red_row, 30, 0] == 255
+        assert arr[200 - red_row, 30, 2] == 255
+
+    def test_spine_logo_is_never_upscaled(self):
+        ys, xs = self._paste(solid((10, 10), (255, 0, 0, 255)))[:, :, 3].nonzero()
+        assert (xs.min(), xs.max(), ys.min(), ys.max()) == (25, 34, 95, 104)
+
+    def test_spine_logo_is_shrunk_and_kept_inside(self):
+        ys, xs = self._paste(solid((100, 100), (255, 0, 0, 255)), center_y=0)[:, :, 3].nonzero()
+        assert xs.max() - xs.min() + 1 == 50
+        assert ys.min() == 2, "logo must keep the 2 px margin"
+
+
+# ===========================================================================
+# Imports inside functions — the GUI cannot be opened in CI
+# ===========================================================================
+
+def _first_party_imports() -> list[tuple[str, str, str]]:
+    import ast
+    found = []
+    for package in ("cli", "core", "engine", "gui", "web"):
+        for path in sorted((ROOT / package).glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and node.level == 0 \
+                        and node.module.split(".")[0] in ("cli", "core", "engine"):
+                    found += [(f"{package}/{path.name}", node.module, a.name) for a in node.names]
+    return found
+
+
+@pytest.mark.parametrize("where, module, name", _first_party_imports())
+def test_first_party_import_resolves(where, module, name):
+    """Catches names removed from core/engine but still imported lazily."""
+    import importlib
+    assert hasattr(importlib.import_module(module), name), f"{where} imports {module}.{name}"
+
+
+class TestVisualReport:
+    """tests/run_visual_tests.py — the page used to approve profiles by eye."""
+
+    def test_every_profile_and_group_is_in_the_report(self):
+        from tests.run_visual_tests import GROUP_LABELS, OPTION_VARIANTS, profile_variants
+        registry = ProfileRegistry(PROFILES).load()
+        variants = profile_variants(registry) + OPTION_VARIANTS
+        assert {v.profile for v in variants if v.group == "1_profiles"} == set(registry.names())
+        assert {v.group for v in variants} == set(GROUP_LABELS)
+        assert len({v.id for v in variants}) == len(variants)
+
+    def test_report_uses_the_given_cover(self, tmp_path):
+        import shutil
+        from tests.run_visual_tests import main
+        (tmp_path / "covers" / "mvs").mkdir(parents=True)
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "mvs" / "Fish & Chips.webp")
+        assert main(["--out", str(tmp_path), "--covers", str(tmp_path / "covers"), "--groups", "1_profiles"]) == 0
+        html = (tmp_path / "report.html").read_text(encoding="utf-8")
+        assert "Fish &amp; Chips" in html and "{{" not in html
+        assert html.count("data:image/webp;base64,") == len(ProfileRegistry(PROFILES).load())
+
+
+class TestTestCover:
+    """RenderPipeline.render_test — one cover before the batch."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        (d / "sub").mkdir(parents=True)
+        for name in ("Alpha.webp", "Beta 2.webp", "sub/Beta.webp"):
+            shutil.copy(ASSETS / "cover.webp", d / name)
+        return d
+
+    def _pipeline(self, covers, out, **options):
+        from core.pipeline import RenderPipeline
+        return RenderPipeline(ProfileRegistry(PROFILES).load().get("mvs"), covers, out,
+                              RenderOptions(**options))
+
+    def test_same_image_as_the_batch_and_nothing_written(self, covers, tmp_path):
+        out  = tmp_path / "out"
+        pipe = self._pipeline(covers, out, output_format="png", spine_title=True, shadow=True)
+        name, data = pipe.render_test()
+        assert name == "Alpha.webp" and not out.exists()
+        pipe.run()
+        assert data == (out / "Alpha.png").read_bytes()
+
+    def test_cover_is_chosen_by_name(self, covers, tmp_path):
+        from core.pipeline import _pick_cover
+        assert _pick_cover(covers, "").name == "Alpha.webp"
+        assert _pick_cover(covers, "beta").name == "Beta.webp"      # the exact name wins
+        assert _pick_cover(covers, "ta 2").name == "Beta 2.webp"
+        assert _pick_cover(covers, "Beta.webp").name == "Beta.webp"
+        with pytest.raises(ValueError, match="No cover matches 'zelda'"):
+            _pick_cover(covers, "zelda")
+        with pytest.raises(ValueError, match="No cover images"):
+            _pick_cover(tmp_path / "missing", "")
+
+    def test_bad_assets_raise(self, covers, tmp_path):
+        with pytest.raises(OSError):
+            self._pipeline(covers, tmp_path, spine_title=True,
+                           title_names=tmp_path / "none.xml").render_test()
+
+    def test_cli_writes_only_the_test_file(self, covers, tmp_path):
+        from cli.main import build_parser, cmd_render
+        registry, out = ProfileRegistry(PROFILES).load(), tmp_path / "out"
+
+        def run(*extra):
+            return cmd_render(build_parser().parse_args(
+                ["render", "-p", "mvs", "-i", str(covers), "-o", str(out), *extra]), registry)
+
+        assert run("--test", "zelda") == 1
+        assert run("--test") == 0
+        assert run("--test", "beta", "-f", "png") == 0
+        assert sorted(f.name for f in out.iterdir()) == ["box3d-test.png", "box3d-test.webp"]

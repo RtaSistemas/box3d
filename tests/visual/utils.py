@@ -8,12 +8,14 @@ Thresholds
 ----------
 MSE_THRESHOLD   Mean squared error per element.  5.0 tolerates ±2-pixel
                 cross-platform differences from floating-point divergence
-                in Gaussian blur and BICUBIC warp resampling while still
+                in Gaussian blur and perspective warp resampling while still
                 catching any meaningful regression.
 
-MAX_DIFF        Maximum single-element absolute difference.  20 (~8% of
+MAX_DIFF        Maximum single-element absolute difference.  25 (~10% of
                 full range) flags gross per-pixel corruption that low MSE
-                might not catch if errors are spatially isolated.
+                might not catch if errors are spatially isolated.  The
+                baselines come from ImageMagick 6.9; version 7 differs by up
+                to 22 on a few spine-logo pixels (MSE 0.01).
 """
 
 from __future__ import annotations
@@ -21,20 +23,22 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from wand.image import Image
+
+from tests.helpers import load, pixels
 
 MSE_THRESHOLD: float = 5.0
-MAX_DIFF:      float = 20.0
+MAX_DIFF:      float = 25.0
 
 
 def load_rgba(path: Path) -> np.ndarray:
     """Load a PNG as a float32 (H, W, 4) RGBA array."""
-    return np.array(Image.open(path).convert("RGBA"), dtype=np.float32)
+    return image_to_array(load(path))
 
 
-def image_to_array(img: Image.Image) -> np.ndarray:
-    """Convert a PIL RGBA Image to float32 array."""
-    return np.array(img.convert("RGBA"), dtype=np.float32)
+def image_to_array(img: Image) -> np.ndarray:
+    """Convert an RGBA Image to float32 array."""
+    return pixels(img).astype(np.float32)
 
 
 def mse(a: np.ndarray, b: np.ndarray) -> float:
@@ -58,7 +62,8 @@ def save_diff(actual: np.ndarray, expected: np.ndarray, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     diff_rgb = np.abs(actual[:, :, :3] - expected[:, :, :3])
     amplified = np.clip(diff_rgb * 10, 0, 255).astype(np.uint8)
-    Image.fromarray(amplified, "RGB").save(str(path))
+    with Image.from_array(amplified) as diff:
+        path.write_bytes(diff.make_blob("png"))
 
 
 def compare(
@@ -72,6 +77,10 @@ def compare(
     If the comparison fails the thresholds AND *diff_path* is provided,
     a diff image is written there for inspection.
     """
+    # Colour under a fully transparent pixel is invisible and differs between
+    # ImageMagick versions.
+    actual, expected = (np.where(a[..., 3:] == 0, 0, a) for a in (actual, expected))
+
     m = mse(actual, expected)
     d = max_abs_diff(actual, expected)
 

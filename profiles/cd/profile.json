@@ -1,0 +1,80 @@
+{
+  "name": "cd",
+  "description": "CD jewel case with a black tray strip (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1631,
+    "height": 1600
+  },
+  "spine": {
+    "width": 194,
+    "height": 1523
+  },
+  "cover": {
+    "width": 1317,
+    "height": 1499
+  },
+  "spine_quad": {
+    "tl": [
+      22,
+      70
+    ],
+    "tr": [
+      66,
+      43
+    ],
+    "br": [
+      66,
+      1568
+    ],
+    "bl": [
+      22,
+      1541
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      269,
+      55
+    ],
+    "tr": [
+      1587,
+      133
+    ],
+    "br": [
+      1587,
+      1477
+    ],
+    "bl": [
+      269,
+      1556
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#f6f6f6",
+  "cover_aspect": 1.013,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 116,
+      "max_h": 259,
+      "center_y": 152,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 128,
+      "max_h": 838,
+      "center_y": 762,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 116,
+      "max_h": 228,
+      "center_y": 1363,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}

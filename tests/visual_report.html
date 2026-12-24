@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>box3d — Relatório visual</title>
+<style>
+  :root {
+    --bg: #0f1117; --surface: #1a1d27; --border: #2a2d3e; --accent: #4a9eff;
+    --ok: #3ddc84; --err: #ff5252; --text: #e0e0e0; --muted: #9a9ca8; --stage: #e4e7ea;
+    --cell: 220px;
+  }
+  body.dark-stage { --stage: #08090f; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  header { background: var(--surface); padding: 16px 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; }
+  h1 { font-size: 1.3rem; color: var(--accent); }
+  header label { display: flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--muted); }
+  .stats { margin-left: auto; font-size: .9rem; color: var(--muted); }
+  .stats b { color: var(--ok); } .stats b.bad { color: var(--err); }
+  .pill { background: var(--bg); border: 1px solid var(--border); border-radius: 20px; padding: 7px 14px; font-size: .85rem; }
+  nav { background: var(--surface); border-block: 1px solid var(--border); padding: 10px 24px; display: flex; gap: 8px; overflow-x: auto; position: sticky; top: 0; z-index: 5; }
+  nav a { color: var(--muted); text-decoration: none; font-size: .8rem; padding: 6px 12px; border: 1px solid var(--border); border-radius: 20px; white-space: nowrap; }
+  nav a:hover { color: var(--accent); border-color: var(--accent); }
+  main { padding: 24px; }
+  section { margin-bottom: 44px; scroll-margin-top: 64px; }
+  h2 { color: var(--accent); font-size: 1rem; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--cell), 100%), 1fr)); gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .card:hover { border-color: var(--accent); } .card.failed { border-color: var(--err); }
+  .card-img { color: var(--err); font-size: 2rem; display: grid; place-items: center; width: 100%; height: calc(var(--cell) * 1.15); padding: 10px; border: 0; background: var(--stage); }
+  button.card-img { cursor: zoom-in; }
+  .card-img img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+  .card-body { padding: 12px; }
+  .card-title { font-weight: 600; font-size: .95rem; }
+  .card-desc { font-size: .8rem; color: var(--muted); margin: 3px 0 8px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .badge { font-size: .7rem; padding: 2px 6px; border-radius: 4px; background: #252836; color: #b5b7c2; }
+  .meta { font-size: .72rem; color: var(--muted); } .err { color: var(--err); word-break: break-word; }
+  footer { text-align: center; padding: 20px; color: var(--muted); font-size: .8rem; }
+
+  dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; background: var(--stage); color: var(--text); }
+  dialog[open] { display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface); }
+  .bar strong { flex: 1 1 100px; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar output { min-width: 48px; text-align: center; font-size: .85rem; color: var(--accent); }
+  #stage { flex: 1; min-height: 0; overflow: hidden; position: relative; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+  #stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>box3d · Relatório visual</h1>
+  <label>Tamanho <input type="range" id="cell" min="140" max="800" step="10" value="220"></label>
+  <button class="pill" id="bg">Fundo escuro</button>
+  <div class="stats">{{TOTAL}} imagens · <b>{{OK}}</b> ok · <b class="bad">{{FAILED}}</b> com erro</div>
+</header>
+<nav>{{NAV}}</nav>
+<main>{{SECTIONS}}</main>
+<footer>Gerado em {{DATE}}</footer>
+
+<dialog id="view" aria-label="Imagem ampliada">
+  <div class="bar">
+    <strong id="name"></strong>
+    <button class="pill" id="prev" aria-label="Anterior">‹</button>
+    <button class="pill" id="next" aria-label="Próxima">›</button>
+    <button class="pill" id="out" aria-label="Diminuir">−</button>
+    <output id="pct"></output>
+    <button class="pill" id="in" aria-label="Aumentar">+</button>
+    <button class="pill" id="fit">Ajustar</button>
+    <button class="pill" id="real">100%</button>
+    <button class="pill" id="close" aria-label="Fechar">✕</button>
+  </div>
+  <div id="stage"><img id="big" alt=""></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const view = $('view'), stage = $('stage'), big = $('big');
+const thumbs = [...document.querySelectorAll('button.card-img img')];
+let at = 0, scale = 1, x = 0, y = 0;      // scale 1 = one image pixel per CSS pixel
+
+$('cell').oninput = e => document.documentElement.style.setProperty('--cell', e.target.value + 'px');
+$('bg').onclick = () => { $('bg').textContent = document.body.classList.toggle('dark-stage') ? 'Fundo claro' : 'Fundo escuro'; };
+
+function draw() {
+  big.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  $('pct').textContent = Math.round(scale * 100) + '%';
+}
+// Zoom keeping the image point under (cx, cy) in place.
+function zoom(to, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  to = Math.min(8, Math.max(.05, to));
+  x = cx - (cx - x) * to / scale;
+  y = cy - (cy - y) * to / scale;
+  scale = to;
+  draw();
+}
+function fit() {
+  const t = thumbs[at], w = +t.getAttribute('width'), h = +t.getAttribute('height');
+  scale = Math.min((stage.clientWidth - 24) / w, (stage.clientHeight - 24) / h);
+  x = (stage.clientWidth - w * scale) / 2;
+  y = (stage.clientHeight - h * scale) / 2;
+  draw();
+}
+function show(i) {
+  at = (i + thumbs.length) % thumbs.length;
+  big.src = thumbs[at].src;
+  big.alt = thumbs[at].alt;
+  $('name').textContent = thumbs[at].alt;
+  if (!view.open) view.showModal();
+  fit();
+}
+thumbs.forEach((t, i) => t.parentElement.onclick = () => show(i));
+$('prev').onclick = () => show(at - 1);
+$('next').onclick = () => show(at + 1);
+$('in').onclick   = () => zoom(scale * 1.4);
+$('out').onclick  = () => zoom(scale / 1.4);
+$('fit').onclick  = fit;
+$('real').onclick = () => zoom(1);
+$('close').onclick = () => view.close();
+addEventListener('resize', () => view.open && fit());
+view.onkeydown = e => {
+  const act = { ArrowLeft: 'prev', ArrowRight: 'next', '+': 'in', '=': 'in', '-': 'out', '0': 'fit', '1': 'real' }[e.key];
+  if (act) $(act).click();
+};
+
+const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+stage.addEventListener('wheel', e => { e.preventDefault(); zoom(scale * Math.exp(-e.deltaY * .0015), ...local(e)); }, { passive: false });
+stage.ondblclick = e => scale < .99 ? zoom(1, ...local(e)) : fit();
+
+// One finger or the mouse drags; two fingers pinch.
+const fingers = new Map();
+stage.onpointerdown = e => { stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, local(e)); };
+stage.onpointerup = stage.onpointercancel = e => fingers.delete(e.pointerId);
+stage.onpointermove = e => {
+  if (!fingers.has(e.pointerId)) return;
+  const centre = () => { const p = [...fingers.values()]; return [0, 1].map(k => p.reduce((s, q) => s + q[k], 0) / p.length); };
+  const spread = () => { const [a, b] = [...fingers.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+  const c0 = centre(), d0 = spread();
+  fingers.set(e.pointerId, local(e));
+  const c1 = centre(), d1 = spread();
+  x += c1[0] - c0[0];
+  y += c1[1] - c0[1];
+  d0 && d1 ? zoom(scale * d1 / d0, ...c1) : draw();
+};
+</script>
+</body>
+</html>

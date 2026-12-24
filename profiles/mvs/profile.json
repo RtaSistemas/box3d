@@ -11,15 +11,16 @@
 
   "spine_quad": {
     "tl": [0,   58], "tr": [100,  92],
-    "br": [100, 998], "bl": [0,  945]
+    "br": [100, 993], "bl": [0, 942]
   },
   "cover_quad": {
-    "tl": [100,  95], "tr": [638,  42],
-    "br": [638, 922], "bl": [100, 998]
+    "tl": [100, 93], "tr": [638,  42],
+    "br": [638, 922], "bl": [100, 993]
   },
 
   "spine_source_frac": 0.20,
   "spine_source": "left",
+  "cover_aspect": 0.705,
   "cover_fit": "stretch",
 
   "spine_layout": {

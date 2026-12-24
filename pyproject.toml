@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name        = "box3d"
 version     = "3.0.0rc1"
-description = "Arcade game 3D box art generator — plugin profiles, pure Pillow + NumPy"
+description = "Arcade game 3D box art generator — plugin profiles, rendered with ImageMagick"
 readme      = "README.md"
 license     = { text = "MIT" }
 requires-python = ">=3.11"
-keywords    = ["arcade", "retrogaming", "box-art", "image-processing", "pillow"]
+keywords    = ["arcade", "retrogaming", "box-art", "image-processing", "imagemagick"]
 
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -24,15 +24,13 @@ classifiers = [
 ]
 
 dependencies = [
-    "Pillow>=10.0",
-    "numpy>=1.24",
+    "Wand>=0.6.13",   # needs the ImageMagick library (6.9 or 7) on the system
 ]
 
 [project.optional-dependencies]
-dev     = ["pytest>=8.0"]
-web     = ["fastapi>=0.111", "uvicorn[standard]>=0.29", "httpx>=0.27"]
-gui     = ["customtkinter>=5.2", "Pillow>=10.0"]
-quality = ["pyvips>=2.2"]
+dev = ["pytest>=8.0", "numpy>=1.24"]
+web = ["fastapi>=0.111", "uvicorn[standard]>=0.29", "httpx>=0.27"]
+gui = ["customtkinter>=5.2", "Pillow>=10.0"]
 
 [project.scripts]
 box3d     = "cli.main:main"
@@ -46,6 +44,9 @@ Issues     = "https://github.com/Rtasistemas/box3d/issues"
 [tool.setuptools.packages.find]
 where  = ["."]
 include = ["core*", "engine*", "cli*", "web*", "gui*"]
+
+[tool.setuptools.package-data]
+engine = ["fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths        = ["tests"]
