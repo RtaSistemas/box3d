@@ -102,7 +102,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 On Linux x86-64 `cli/imagemagick.py` downloads ImageMagick when it is missing. Elsewhere, or for the faster system package, install version 6.9 or 7:
 
 ```bash
-sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu
+sudo apt install libmagickwand-dev           # Debian / Ubuntu
 brew install imagemagick                    # macOS
 choco install imagemagick                   # Windows (or the "dll" installer from imagemagick.org)
 ```

@@ -17,7 +17,7 @@ jobs:
   # ------------------------------------------------------------------
   test:
     name: Test gate (Python 3.11)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
@@ -65,7 +65,7 @@ jobs:
       # page is as complete as possible for partial failures.
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-24.04]
         include:
           - os: windows-latest
             # PyInstaller appends .exe automatically on Windows.
@@ -74,7 +74,7 @@ jobs:
             gui_build_name: box3d-gui-windows-x64
             # GUI uses --onedir; the folder is zipped for distribution.
             gui_artifact_path: dist/box3d-gui-windows-x64.zip
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             build_name: box3d-linux-x64
             artifact_path: dist/box3d-linux-x64
             gui_build_name: box3d-gui-linux-x64
@@ -94,7 +94,7 @@ jobs:
         run: python -m pip install --upgrade pip
 
       - name: Install ImageMagick (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev
@@ -117,7 +117,7 @@ jobs:
         run: python -c "from cli.diagnostics import imagemagick_error as e; import sys; sys.exit(e())"
 
       - name: Build standalone executable (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           pyinstaller \
             --onefile \
@@ -170,7 +170,7 @@ jobs:
             cli/main.py
 
       - name: Build GUI executable (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           pyinstaller \
             --onefile \

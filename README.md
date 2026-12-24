@@ -88,7 +88,7 @@ not needed. The system package is used when present and renders about twice as f
 On other platforms, or to use the system package, install ImageMagick 6.9 or 7:
 
 ```bash
-sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu
+sudo apt install libmagickwand-dev           # Debian / Ubuntu
 brew install imagemagick                    # macOS
 choco install imagemagick                   # Windows (or the "dll" installer from imagemagick.org)
 ```

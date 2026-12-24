@@ -21,7 +21,7 @@ concurrency:
 jobs:
   test:
     name: Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # last release with the ImageMagick 6 package
 
     strategy:
       # Run all matrix combinations even if one fails, so the full
