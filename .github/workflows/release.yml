@@ -37,8 +37,8 @@ jobs:
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
-      - name: Install package with dev + web dependencies
-        run: python -m pip install -e ".[dev,web]"
+      - name: Install package with dev dependencies
+        run: python -m pip install -e ".[dev]"
 
       - name: Run test suite
         run: pytest tests/ -v --tb=short
@@ -105,8 +105,8 @@ jobs:
           if (-not $dll) { Write-Error "MagickWand DLL not found"; exit 1 }
           "MAGICK_HOME=$($dll.DirectoryName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Install runtime dependencies, web + gui extras, and PyInstaller
-        run: python -m pip install pyinstaller ".[web,gui]"
+      - name: Install runtime dependencies, gui extra, and PyInstaller
+        run: python -m pip install pyinstaller ".[gui]"
 
       - name: Verify ImageMagick on the build machine
         run: python -c "from cli.diagnostics import imagemagick_error as e; import sys; sys.exit(e())"
@@ -121,21 +121,8 @@ jobs:
             --add-data "profiles:profiles" \
             --add-data "engine/fonts:engine/fonts" \
             --add-data "cli/instructions_template.txt:cli" \
-            --add-data "web/ui:web/ui" \
-            --add-data "tools:tools" \
             --additional-hooks-dir hooks \
             --runtime-hook hooks/rthook_imagemagick.py \
-            --hidden-import uvicorn.logging \
-            --hidden-import uvicorn.loops \
-            --hidden-import uvicorn.loops.auto \
-            --hidden-import uvicorn.protocols \
-            --hidden-import uvicorn.protocols.http \
-            --hidden-import uvicorn.protocols.http.auto \
-            --hidden-import uvicorn.protocols.websockets \
-            --hidden-import uvicorn.protocols.websockets.auto \
-            --hidden-import uvicorn.lifespan \
-            --hidden-import uvicorn.lifespan.on \
-            --hidden-import fastapi \
             cli/main.py
 
       - name: Build standalone executable (Windows)
@@ -147,21 +134,8 @@ jobs:
             --add-data "profiles;profiles" `
             --add-data "engine/fonts;engine/fonts" `
             --add-data "cli/instructions_template.txt;cli" `
-            --add-data "web/ui;web/ui" `
-            --add-data "tools;tools" `
             --additional-hooks-dir hooks `
             --runtime-hook hooks/rthook_imagemagick.py `
-            --hidden-import uvicorn.logging `
-            --hidden-import uvicorn.loops `
-            --hidden-import uvicorn.loops.auto `
-            --hidden-import uvicorn.protocols `
-            --hidden-import uvicorn.protocols.http `
-            --hidden-import uvicorn.protocols.http.auto `
-            --hidden-import uvicorn.protocols.websockets `
-            --hidden-import uvicorn.protocols.websockets.auto `
-            --hidden-import uvicorn.lifespan `
-            --hidden-import uvicorn.lifespan.on `
-            --hidden-import fastapi `
             cli/main.py
 
       - name: Build GUI executable (Linux)

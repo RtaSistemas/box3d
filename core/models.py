@@ -228,8 +228,8 @@ class RenderSummary:
     """
     Structured result returned by ``RenderPipeline.run()``.
 
-    Replaces the old ``dict[str, int]`` so that callers (CLI, web API,
-    desktop UI) can consume structured data instead of parsing log strings.
+    Replaces the old ``dict[str, int]`` so that callers (CLI,
+    desktop GUI) can consume structured data instead of parsing log strings.
     """
     total:           int
     succeeded:       int

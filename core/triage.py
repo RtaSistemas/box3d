@@ -50,7 +50,7 @@ class TriageReport:
         return not (self.problems or self.similar or self.conflicts)
 
     def lines(self) -> list[str]:
-        """The report as text; the CLI, the GUI and the web UI all show these lines."""
+        """The report as text; the CLI and the GUI both show these lines."""
         out = [f"⚠  {path}: {', '.join(found)}" for path, found in sorted(self.problems.items())]
         out += [f"≈  look alike: {', '.join(group)}" for group in self.similar]
         out += [f"⚠  same output file, only one survives: {', '.join(group)}"

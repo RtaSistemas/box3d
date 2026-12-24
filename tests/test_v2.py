@@ -2355,7 +2355,7 @@ class TestAuditFixes:
 def _first_party_imports() -> list[tuple[str, str, str]]:
     import ast
     found = []
-    for package in ("cli", "core", "engine", "gui", "web"):
+    for package in ("cli", "core", "engine", "gui"):
         for path in sorted((ROOT / package).glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.ImportFrom) and node.level == 0 \

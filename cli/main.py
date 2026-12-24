@@ -1,7 +1,7 @@
 """
 cli/main.py — Command-line interface
 ======================================
-Entry point for all box3d CLI commands (render, profiles, designer).
+Entry point for all box3d CLI commands (render, check, profiles).
 
 Path resolution and first-run bootstrap are handled by :mod:`cli.bootstrap`.
 Shared utilities live in :mod:`cli.utils`.
@@ -13,11 +13,10 @@ import argparse
 import logging
 import os
 import sys
-import webbrowser
 from pathlib import Path
 
 from cli.bootstrap import (
-    _BUNDLE, _DATA, _PROFILES,
+    _DATA, _PROFILES,
     _bootstrap_data_dir, _bootstrap_instructions,
 )
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
@@ -59,7 +58,8 @@ Examples:
   box3d --profiles-dir ~/my-profiles render -p ps2
   box3d check -p mvs
   box3d profiles list
-  box3d designer
+
+Desktop interface, with the visual profile editor: box3d-gui
 """
     )
 
@@ -155,18 +155,6 @@ Examples:
     prof_p = subparsers.add_parser("profiles", help="Manage profiles")
     prof_p.add_argument("profiles_cmd", choices=["list", "validate"],
                         help="Profile action")
-
-    # --- Designer ---
-    subparsers.add_parser("designer",
-                          help="Open Box3D Designer Pro in the default browser")
-
-    # --- Serve ---
-    serve_p = subparsers.add_parser("serve",
-                                    help="Start the Box3D Web Control Center (requires [web] extra)")
-    serve_p.add_argument("--host", type=str, default="127.0.0.1",
-                         help="Bind address (default: 127.0.0.1)")
-    serve_p.add_argument("--port", type=int, default=8000,
-                         help="TCP port (default: 8000)")
 
     return parser
 
@@ -409,32 +397,6 @@ def cmd_profiles_validate(registry: ProfileRegistry) -> int:
     return 0
 
 
-def cmd_serve(args: argparse.Namespace) -> None:
-    """Start the Box3D Web Control Center via Uvicorn.
-
-    Imports ``uvicorn`` and ``web.server`` at call time (defensive import) so
-    that the CLI works normally on installations without the ``[web]`` extra.
-    If the packages are missing the user receives a clear installation hint
-    rather than a raw ``ImportError``.
-    """
-    try:
-        import uvicorn                  # noqa: PLC0415
-        from web.server import app      # noqa: PLC0415
-    except ImportError:
-        log.error(
-            "Web modules not found. Install with: pip install .[web]"
-        )
-        sys.exit(1)
-
-    log.info("Starting Box3D Control Center on http://%s:%d", args.host, args.port)
-    log.info("Press Ctrl+C to stop.")
-
-    # Pass the app object directly — avoids module-string lookups that fail
-    # inside a PyInstaller --onefile frozen binary.  reload=False is required
-    # for frozen execution (file watching cannot work on extracted temp files).
-    uvicorn.run(app, host=args.host, port=args.port, reload=False)
-
-
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -457,24 +419,11 @@ def main() -> None:
     args   = parser.parse_args()
 
     if getattr(args, "command", None) is None:
-        # No sub-command: try to launch the web server.
-        # If the web extras are not installed, fall back to the help text.
-        try:
-            import uvicorn  # noqa: F401
-            from web.server import app  # noqa: F401
-        except ImportError:
-            parser.print_help()
-            sys.exit(0)
-        _setup_logging(getattr(args, "verbose", False), getattr(args, "log_file", None))
-        _check_imagemagick(required=True)
-        print(f"box3d v{__version__} — starting web server at http://127.0.0.1:8000"
-              " (press Ctrl+C to stop)", flush=True)
-        import uvicorn
-        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False)
-        return
+        parser.print_help()
+        sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "check", "serve"))
+    _check_imagemagick(required=args.command in ("render", "check"))
 
     registry = None
     if args.command in ("render", "check", "profiles"):
@@ -495,19 +444,6 @@ def main() -> None:
             sys.exit(cmd_profiles_list(registry))
         elif args.profiles_cmd == "validate":
             sys.exit(cmd_profiles_validate(registry))
-
-    elif args.command == "serve":
-        cmd_serve(args)
-
-    elif args.command == "designer":
-        designer_path = _BUNDLE / "tools" / "box3d_designer_pro" / "index.html"
-        if not designer_path.exists():
-            log.error("Designer not found: %s", designer_path)
-            log.error("Ensure tools/box3d_designer_pro/index.html exists "
-                      "and that the release was built with --add-data for tools/.")
-            sys.exit(1)
-        webbrowser.open(designer_path.as_uri())
-        log.info("Designer opened in browser.")
 
 
 if __name__ == "__main__":

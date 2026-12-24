@@ -51,7 +51,7 @@ jobs:
         run: python -m pip install --upgrade pip
 
       - name: Install package with dev dependencies
-        run: python -m pip install -e ".[dev,web]"
+        run: python -m pip install -e ".[dev]"
 
       - name: Run test suite
         run: pytest tests/ -v --tb=short

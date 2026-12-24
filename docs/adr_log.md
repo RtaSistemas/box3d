@@ -183,7 +183,7 @@ geometry is lost during the silhouette clip.
 
 ## ADR-005: Web API — Sync Pipeline in Async Server via `asyncio.to_thread`
 
-**Status:** Accepted
+**Status:** Superseded by ADR-011 — the web interface was removed
 
 **Date:** 2026-03
 
@@ -440,3 +440,27 @@ twice: resized to the face size, then warped.
 - **Negative (breaking):** `--warp-kernel` values changed to ImageMagick filters.
 - **Security:** ImageMagick can interpret script formats. `_safe_open()` therefore detects the
   format from the file content and only ever starts the PNG, JPEG, WebP, BMP or TIFF decoder.
+
+---
+
+## ADR-011: One Graphical Interface
+
+**Status:** Accepted — removes the web Control Center and the browser Designer (ADR-005)
+
+**Date:** 2026-12
+
+### Context
+
+box3d had two graphical interfaces and two profile editors for the same job. Every option was written
+and tested twice, and they drifted apart: the web page had no cancel, no spine or logo switches and no
+warp filter, and both Designers had the same export bug, to be fixed twice.
+
+### Decision
+
+Keep the CLI and the desktop GUI. Remove `web/`, `box3d serve`, `box3d designer`, the `[web]` extra
+and `tools/box3d_designer_pro`. The desktop GUI was the more complete one and the most downloaded.
+
+### Consequences
+
+- **Positive:** One place for each option; smaller executables; no local HTTP server.
+- **Negative (breaking):** box3d can no longer be operated from a phone or another computer.

@@ -8,10 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
+  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
+  shows the help.
+
 ### Added
 
-- **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the web UI and
-  GUI: copies the covers that are small for the profile to a directory, to enlarge them with another program.
+- **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the GUI:
+  copies the covers that are small for the profile to a directory, to enlarge them with another program.
 
 ## [3.0.8RC] — 2026-12
 
@@ -178,6 +184,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+### Removed
+
+- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
+  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
+  shows the help.
 
 ### Added
 
