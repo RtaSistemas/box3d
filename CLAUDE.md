@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.0.7RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.0.8RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -226,7 +226,7 @@ The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, d
 ### GitHub Actions
 
 - **`ci.yml`** — Runs on push to `main` and all PRs. Tests Python 3.11, 3.12, 3.13 in matrix. Cancels in-flight runs on new commits.
-- **`release.yml`** — Triggered by `v*` tags. Runs the full test suite first, then builds standalone executables for Windows x64 and Linux x64 via PyInstaller (`hooks/hook-wand.py` bundles ImageMagick; the built CLI must render a cover before anything is published). Bundles: CLI + GUI executables, `profiles/`, `web/ui/`, `tools/`.
+- **`release.yml`** — Triggered by `v*` tags. Runs the full test suite first, then builds standalone executables for Windows x64 and Linux x64 via PyInstaller (`hooks/hook-wand.py` bundles ImageMagick; the built CLI must render a cover) and publishes only when both builds pass. Bundles: CLI + GUI executables, `profiles/`, `web/ui/`, `tools/`.
 
 ### Install command used in CI
 

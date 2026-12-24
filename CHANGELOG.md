@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.8RC] — 2026-12
+
 ### Changed
 
 - **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
