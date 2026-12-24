@@ -631,9 +631,7 @@ transparent canvas  (template_size)
 | `dvd` | DVD case | 633 × 907 px | stretch | left |
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px | stretch | left |
 | `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px | stretch | left |
-| `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
 | `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px | stretch | left |
-| `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
 | `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
 | `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |

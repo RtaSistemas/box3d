@@ -76,9 +76,7 @@ Built-in profiles:
 | `dvd` | Standard DVD case | 633 × 907 px |
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px |
 | `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px |
-| `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px |
 | `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px |
-| `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px |
 | `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px |
 | `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
