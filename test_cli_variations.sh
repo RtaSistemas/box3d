@@ -54,6 +54,7 @@ VARS=(
   "--profile dvd --spine-source right --cover-fit crop"
   "--profile mvs --no-rotate --no-logos --output-format png"
   "--profile arcade --workers 8 --skip-existing"
+  "--profile mvs --shadow --reflection"
 )
 
 for v in "${VARS[@]}"; do

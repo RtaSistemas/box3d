@@ -182,6 +182,11 @@ Simulates the pipeline without writing any files. Use this to verify inputs are 
 
 Disables all logo overlays on the spine (game logo, top logo, bottom logo).
 
+#### Shadow / Reflection
+
+Stand the box on a transparent ground with a soft shadow and/or a fading reflection. The output
+image becomes larger to make room for them.
+
 ---
 
 ## Running a Render
@@ -324,6 +329,8 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
   "skip_existing": false,
   "dry_run":       false,
   "no_logos":      false,
+  "shadow":        false,
+  "reflection":    false,
   "rgb_matrix":    null
 }
 ```

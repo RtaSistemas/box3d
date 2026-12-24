@@ -287,6 +287,8 @@ class ControlTab:
         self._no_game_logo_var  = ctk.BooleanVar(value=False)
         self._no_fixed_logos_var = ctk.BooleanVar(value=False)
         self._no_spine_var      = ctk.BooleanVar(value=False)
+        self._shadow_var        = ctk.BooleanVar(value=False)
+        self._reflection_var    = ctk.BooleanVar(value=False)
 
         flags_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
         flags_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
@@ -299,6 +301,8 @@ class ControlTab:
             ("No game logo",    self._no_game_logo_var),
             ("No fixed logos",  self._no_fixed_logos_var),
             ("No spine",        self._no_spine_var),
+            ("Shadow",          self._shadow_var),
+            ("Reflection",      self._reflection_var),
         ]:
             ctk.CTkCheckBox(
                 flags_frame, text=text, variable=var,
@@ -716,6 +720,8 @@ class ControlTab:
             spine_source     = spine_src,
             warp_kernel      = self._warp_kernel_var.get(),
             no_spine         = self._no_spine_var.get(),
+            shadow           = self._shadow_var.get(),
+            reflection       = self._reflection_var.get(),
             output_format    = self._format_var.get(),                    # type: ignore[assignment]
             skip_existing    = self._skip_var.get(),
             workers          = workers,
@@ -1043,6 +1049,8 @@ class ControlTab:
             ("no_game_logo",    self._no_game_logo_var),
             ("no_fixed_logos",  self._no_fixed_logos_var),
             ("no_spine",        self._no_spine_var),
+            ("shadow",          self._shadow_var),
+            ("reflection",      self._reflection_var),
         ]:
             if (v := cfg.get(key)) is not None:
                 var.set(bool(v))
@@ -1072,6 +1080,8 @@ class ControlTab:
             "no_game_logo":    self._no_game_logo_var.get(),
             "no_fixed_logos":  self._no_fixed_logos_var.get(),
             "no_spine":        self._no_spine_var.get(),
+            "shadow":          self._shadow_var.get(),
+            "reflection":      self._reflection_var.get(),
         })
         _save_config_file(cfg)
 

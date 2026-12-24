@@ -35,6 +35,7 @@ graph TD
         COMP["engine/compositor.py<br/>compose_cover()"]
         SPIN["engine/spine_builder.py<br/>build_spine()"]
         PERSP["engine/perspective.py<br/>warp()"]
+        GROUND["engine/ground.py<br/>add_ground()"]
         BLEND["engine/blending.py<br/>screen_over · color matrix · alpha"]
     end
 
@@ -63,6 +64,7 @@ graph TD
     COMP --> SPIN
     COMP --> PERSP
     COMP --> BLEND
+    COMP --> GROUND
     SPIN --> PERSP
     SPIN --> BLEND
 ```

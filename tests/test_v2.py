@@ -1499,6 +1499,87 @@ mkdir -p squashfs-root/usr/lib/ImageMagick-7.1.2/config-Q16HDRI squashfs-root/us
 
 
 # ---------------------------------------------------------------------------
+# Shadow and reflection
+# ---------------------------------------------------------------------------
+
+class TestGround:
+    """Tests for engine.ground (--shadow / --reflection)."""
+
+    @staticmethod
+    def _slanted_box():
+        """100x200 canvas; opaque box whose bottom edge drops from y=150 to y=199."""
+        box = solid((100, 200), (0, 0, 0, 0))
+        for x in range(100):
+            box.composite(solid((1, 130 + x // 2), (200, 0, 0, 255)), left=x, top=20)
+        # A green line just above the ground makes the mirroring measurable.
+        for x in range(100):
+            box.composite(solid((1, 4), (0, 200, 0, 255)), left=x, top=146 + x // 2)
+        return box
+
+    def test_reflection_touches_the_slanted_ground_line_everywhere(self):
+        from engine.ground import add_ground
+        out = pixels(add_ground(self._slanted_box(), shadow=False, reflection=True)).astype(int)
+        for x in (0, 30, 60, 99):
+            ground = 150 + x // 2
+            below  = out[ground + 1, x]
+            assert below[3] > 90, f"gap under the box at column {x}"
+            assert below[1] > 150 and below[0] < 50, "nearest rows must mirror the green line"
+            assert out[ground + 10, x][0] > 150, "further rows must mirror the red body"
+            assert out[ground + 10, x][3] < below[3], "the reflection must fade"
+
+    def test_box_itself_is_unchanged(self):
+        import numpy as np
+        from engine.ground import add_ground
+        box = self._slanted_box()
+        before = pixels(box).copy()
+        out = pixels(add_ground(box, shadow=True, reflection=True))
+        side = (out.shape[1] - 100) // 2
+        opaque = before[..., 3] == 255
+        assert np.array_equal(out[:200, side:side + 100][opaque], before[opaque])
+        assert np.array_equal(pixels(box), before), "the argument must not be modified"
+
+    def test_shadow_is_black_and_follows_the_line(self):
+        from engine.ground import add_ground
+        out  = pixels(add_ground(self._slanted_box(), shadow=True, reflection=False))
+        side = (out.shape[1] - 100) // 2
+        for x in (10, 90):
+            r, g, b, a = out[150 + x // 2 + 1, side + x]
+            assert a > 60 and max(r, g, b) < 5
+        assert out[60, 0][3] == 0, "no shadow far above the ground"
+
+    def test_canvas_growth(self):
+        from engine.ground import add_ground
+        box = self._slanted_box()
+        assert add_ground(box, shadow=True,  reflection=False).size == (120, 210)
+        assert add_ground(box, shadow=False, reflection=True).size  == (100, 244)
+        assert add_ground(box, shadow=True,  reflection=True).size  == (120, 244)
+
+    def test_canvas_never_exceeds_the_limit(self, monkeypatch):
+        import engine.ground as ground
+        monkeypatch.setattr(ground, "_MAX_DIM", 205)
+        out = ground.add_ground(self._slanted_box(), shadow=True, reflection=True)
+        assert out.size == (120, 205)
+
+    def test_empty_render(self):
+        from engine.ground import add_ground
+        out = add_ground(solid((50, 50), (0, 0, 0, 0)), shadow=True, reflection=True)
+        assert pixels(out).max() == 0
+
+    @pytest.mark.parametrize("flags, size", [
+        ([], (703, 1000)), (["--shadow"], (803, 1050)), (["--reflection"], (703, 1220)),
+    ])
+    def test_cli_flags_reach_the_render(self, tmp_path, flags, size):
+        import shutil
+        from cli.main import build_parser, cmd_render
+        covers = tmp_path / "covers"; covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "cover.webp")
+        args = build_parser().parse_args([
+            "render", "-p", "mvs", "-i", str(covers), "-o", str(tmp_path / "out"), *flags])
+        assert cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
+        assert load(tmp_path / "out" / "cover.webp").size == size
+
+
+# ---------------------------------------------------------------------------
 # --no-spine and granular logo flags
 # ---------------------------------------------------------------------------
 

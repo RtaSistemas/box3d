@@ -246,6 +246,8 @@ function _buildPayload() {
     skip_existing: $('opt-skip').checked,
     dry_run:       $('opt-dry').checked,
     no_logos:      $('opt-no-logos').checked,
+    shadow:        $('opt-shadow').checked,
+    reflection:    $('opt-reflection').checked,
     rgb_matrix:    _getRgbMatrix(),
   };
 }

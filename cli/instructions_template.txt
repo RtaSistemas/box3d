@@ -85,6 +85,10 @@ RENDER COMMAND — ALL OPTIONS
         --spine-source <edge>  Cover edge to sample: left | right | center
         --cover-fit    <mode>  Cover scaling: stretch | fit | crop
 
+  GROUND
+        --shadow               Soft shadow under the box (enlarges the canvas)
+        --reflection           Fading reflection below the box (enlarges the canvas)
+
   LOGOS
         --no-logos             Disable all logo overlays
         --no-rotate            Force all logo rotations to 0°

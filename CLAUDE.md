@@ -36,6 +36,7 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
+| `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `profiles`, `designer`, `serve`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
@@ -301,6 +302,8 @@ box3d render --profile <name>
   --dry-run               Validate inputs without rendering
   --no-rotate             Disable logo rotation on spine
   --no-spine              Skip spine strip entirely — render cover face only
+  --shadow                Soft shadow under the box (enlarges the canvas)
+  --reflection            Fading reflection below the box (enlarges the canvas)
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)

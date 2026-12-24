@@ -64,6 +64,8 @@ def render_case(case: SnapshotCase, registry: ProfileRegistry) -> Image:
         rgb_matrix   = case.rgb_matrix,
         no_rotate    = case.no_rotate,
         cover_fit    = case.cover_fit,
+        shadow       = case.ground,
+        reflection   = case.ground,
         spine_source = case.spine_source,
     )
 

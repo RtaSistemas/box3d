@@ -174,6 +174,8 @@ class RenderOptions:
     warp_kernel:      WarpKernel = "robidoux"    # one of WARP_KERNELS
     no_rotate:        bool = False               # force rotate=0 on all slots
     no_spine:         bool = False               # skip spine strip entirely
+    shadow:           bool = False               # soft shadow under the box
+    reflection:       bool = False               # mirrored, fading reflection on the ground
 
     output_format:  OutFormat = "webp"
     skip_existing:  bool      = False

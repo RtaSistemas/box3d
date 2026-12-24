@@ -50,6 +50,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Zero-disk-churn** | All intermediate images live in RAM — no temp files |
 | **Faithful colours** | The template is blended in sRGB, the space it was authored in, so the artwork is not washed out |
 | **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
+| **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
@@ -226,6 +227,8 @@ box3d render --profile <name> [options]
 | `--cover-fit` | `-c` | *(profile default)* | `stretch` · `fit` · `crop` |
 | `--spine-source` | | *(profile default)* | Edge sampled for spine: `left` · `right` · `center` |
 | `--no-rotate` | `-r` | — | Disable logo rotation on the spine |
+| `--shadow` | | — | Soft shadow where the box touches the ground (canvas grows on the sides and bottom) |
+| `--reflection` | | — | Fading reflection below the box (canvas grows at the bottom) |
 | `--no-logos` | `-l` | — | Skip all spine logo overlays |
 | `--top-logo` | | — | Override path to top spine logo |
 | `--bottom-logo` | | — | Override path to bottom spine logo |
@@ -493,6 +496,7 @@ box3d/
 │   ├── perspective.py   ← ImageMagick perspective distort (EWA) + stretch/fit/crop
 │   ├── blending.py      ← screen_over, scale_alpha, apply_color_matrix, smooth_alpha
 │   ├── spine_builder.py ← 2-D spine strip: sample → blur → darken → logo composite
+│   ├── ground.py        ← Shadow and reflection under the finished box
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │
 ├── web/                 ← Optional FastAPI backend (pip install .[web])

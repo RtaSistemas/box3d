@@ -101,6 +101,10 @@ Examples:
                           help="Force all logo rotations to 0 degrees")
     render_p.add_argument("--no-spine", action="store_true",
                           help="Render cover only — skip spine strip entirely")
+    render_p.add_argument("--shadow", action="store_true",
+                          help="Add a soft shadow where the box touches the ground (enlarges the canvas)")
+    render_p.add_argument("--reflection", action="store_true",
+                          help="Add a fading reflection below the box (enlarges the canvas)")
     render_p.add_argument("--no-logos", "-l", action="store_true",
                           help="Disable all logo overlays (game marquee + fixed top/bottom)")
     render_p.add_argument("--no-game-logo", action="store_true",
@@ -252,6 +256,8 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         warp_kernel      = args.warp_kernel,
         no_rotate        = args.no_rotate,
         no_spine         = args.no_spine,
+        shadow           = args.shadow,
+        reflection       = args.reflection,
         output_format    = args.output_format,
         skip_existing    = args.skip_existing,
         workers          = max(1, args.workers),

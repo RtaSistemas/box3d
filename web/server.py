@@ -102,6 +102,8 @@ class RenderRequest(BaseModel):
     no_game_logo:     bool  = Field(False, description="Disable per-game marquee logo only")
     no_fixed_logos:   bool  = Field(False, description="Disable fixed top/bottom system logos only")
     no_spine:         bool  = Field(False, description="Skip spine strip — render cover face only")
+    shadow:           bool  = Field(False, description="Add a soft shadow under the box")
+    reflection:       bool  = Field(False, description="Add a fading reflection below the box")
     template_opacity: float = Field(1.0, ge=0.0, le=1.0,
                                     description="Template lighting opacity (0.0=none, 1.0=full)")
     warp_kernel: WarpKernel = Field(
@@ -269,6 +271,8 @@ async def start_render(
         spine_source     = payload.spine_source,  # type: ignore[arg-type]  (Literal validated by Pydantic pattern)
         warp_kernel      = payload.warp_kernel,
         no_spine         = payload.no_spine,
+        shadow           = payload.shadow,
+        reflection       = payload.reflection,
         output_format    = payload.output_format,
         skip_existing    = payload.skip_existing,
         workers          = payload.workers,

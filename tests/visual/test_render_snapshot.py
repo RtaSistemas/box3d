@@ -90,6 +90,8 @@ def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image:
         rgb_matrix   = case.rgb_matrix,
         no_rotate    = case.no_rotate,
         cover_fit    = case.cover_fit,
+        shadow       = case.ground,
+        reflection   = case.ground,
         spine_source = case.spine_source,
     )
 
@@ -179,10 +181,11 @@ def test_render_output_is_rgba(case: SnapshotCase, registry: ProfileRegistry):
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_render_output_size_matches_profile(case: SnapshotCase, registry: ProfileRegistry):
-    """Output dimensions must match the profile template size exactly."""
+    """Output dimensions must match the profile template size, plus the ground if enabled."""
     profile = registry.get(case.profile_name)
     result  = _render(case, registry)
-    expected_size = (profile.geometry.template_w, profile.geometry.template_h)
+    w, h    = profile.geometry.template_w, profile.geometry.template_h
+    expected_size = (w + 2 * round(h * 0.05), h + round(h * 0.22)) if case.ground else (w, h)
     assert result.size == expected_size, (
         f"{case.id}: output size {result.size} "
         f"does not match profile template {expected_size}"

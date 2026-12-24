@@ -20,6 +20,7 @@ from core.models import Profile, ProfileGeometry, RenderOptions, SpineLayout
 from engine.blending import (
     apply_color_matrix, describe, is_rgba, scale_alpha, screen_over,
 )
+from engine.ground import add_ground
 from engine.perspective import fit_box, warp
 from engine.spine_builder import build_spine
 
@@ -65,7 +66,7 @@ def compose_cover(
             bottom_logo  = bottom_logo,
         )
 
-    return _composite(
+    result = _composite(
         cover_img         = cover_img,
         spine_img         = spine_strip,
         geom              = geom,
@@ -74,6 +75,9 @@ def compose_cover(
         template_img      = template_img,
         warp_kernel       = options.warp_kernel,
     )
+    if options.shadow or options.reflection:
+        result = add_ground(result, shadow=options.shadow, reflection=options.reflection)
+    return result
 
 
 # ---------------------------------------------------------------------------

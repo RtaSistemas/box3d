@@ -26,6 +26,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI, web
+  API, web UI and GUI. Both are off by default and follow the slanted base of any profile. The
+  canvas grows to make room for them.
 - **Automatic ImageMagick installation on Linux x86-64** (`cli/imagemagick.py`) — when the library
   is missing, the first render downloads the official AppImage, checks its SHA-256 and extracts it
   to `data/tools/`. The system package is preferred when present.
