@@ -5,7 +5,8 @@ Generates the flat spine strip that is later perspective-warped by the
 compositor.  Uses ImageMagick through Wand — in memory, no disk I/O.
 
 Pipeline:
-    1. Sample a colour band from the cover (left / right / center).
+    1. Sample a colour band from the cover (left / right / center), or fill the
+       strip with the profile's ``spine_color`` and skip steps 2 and 3.
     2. Scale to spine dimensions and apply Gaussian blur.
     3. Optional dark overlay.
     4. Composite logos (top → game → bottom) with per-slot rotation.
@@ -81,8 +82,35 @@ def build_spine(
             f"is outside spine bounds [0, {sh}]"
 
     # ------------------------------------------------------------------
-    # 1. Sample background strip from the cover
+    # 1–2. Background: plain colour, or a blurred and darkened cover strip
     # ------------------------------------------------------------------
+    if geom.spine_color:
+        canvas = Image(width=sw, height=sh, background=Color(geom.spine_color))
+        canvas.alpha_channel = "set"
+    else:
+        canvas = _cover_strip(cover, geom, blur_radius, darken_alpha)
+
+    # ------------------------------------------------------------------
+    # 3. Logos: top → game → bottom (per-slot rotation angle)
+    # ------------------------------------------------------------------
+    for logo, slot in (
+        (top_logo,    layout.top),
+        (game_logo,   layout.game),
+        (bottom_logo, layout.bottom),
+    ):
+        if logo is not None:
+            _paste_logo(canvas, logo, slot, layout.logo_alpha)
+    return canvas
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _cover_strip(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_alpha: int) -> Image:
+    """Return the spine background sampled from *cover*: blurred, then darkened."""
+    sw, sh = geom.spine_w, geom.spine_h
+    cw, ch = cover.size
     src_w  = max(10, int(cw * geom.spine_source_frac))
     source = geom.spine_source
 
@@ -111,30 +139,12 @@ def build_spine(
         canvas.virtual_pixel = "edge"
         canvas.blur(radius=0, sigma=blur_radius)
 
-    # ------------------------------------------------------------------
-    # 2. Dark overlay (optional)
-    # ------------------------------------------------------------------
     if darken_alpha > 0:
         with Image(width=sw, height=sh,
                    background=Color(f"rgba(0,0,0,{darken_alpha / 255:.6f})")) as overlay:
             canvas.composite(overlay, operator="over")
-
-    # ------------------------------------------------------------------
-    # 3. Logos: top → game → bottom (per-slot rotation angle)
-    # ------------------------------------------------------------------
-    for logo, slot in (
-        (top_logo,    layout.top),
-        (game_logo,   layout.game),
-        (bottom_logo, layout.bottom),
-    ):
-        if logo is not None:
-            _paste_logo(canvas, logo, slot, layout.logo_alpha)
     return canvas
 
-
-# ---------------------------------------------------------------------------
-# Internal helper
-# ---------------------------------------------------------------------------
 
 def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) -> None:
     """

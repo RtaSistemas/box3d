@@ -616,6 +616,8 @@ class DesignerEngine:
         }
         if extras.get("cover_aspect"):
             out["cover_aspect"] = extras["cover_aspect"]
+        if extras.get("spine_color"):
+            out["spine_color"] = extras["spine_color"]
         if extras.get("description"):
             out["description"] = extras["description"]
         if extras.get("author") and extras["author"] != "box3d":

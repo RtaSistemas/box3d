@@ -95,7 +95,8 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
-DRAWN_PROFILES = ["dvd-hd", "bluray", "case-white", "case-red", "cardboard", "cardboard-wide"]
+DRAWN_PROFILES = ["dvd-hd", "bluray", "case-white", "case-clear", "case-red",
+                  "case-red-band", "cardboard", "cardboard-wide"]
 
 
 class TestRegistry:
@@ -189,6 +190,38 @@ class TestRegistry:
             RenderPipeline(p, tmp_path, tmp_path / "out",
                            RenderOptions(dry_run=True, cover_fit=mode)).run()
             assert ("no cover_aspect" in caplog.text) is warned
+
+    @pytest.mark.parametrize("value, ok", [
+        (None, True), ("#d5111b", True), ("red", False), ("#fff", False), (5, False)])
+    def test_spine_color_is_optional_and_validated(self, tmp_path, value, ok):
+        import json, shutil
+        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
+        path = tmp_path / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_color": value}))
+        assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
+
+    def test_spine_color_replaces_the_cover_and_keeps_logos(self):
+        from dataclasses import replace
+        p    = ProfileRegistry(PROFILES).load().get("dvd")
+        geom = replace(p.geometry, spine_color="#d5111b")
+        logo = solid((40, 40), (255, 255, 255, 255))
+        out  = pixels(build_spine(solid((300, 400), (0, 200, 0, 255)), geom, p.layout,
+                                  20, 180, logo, None, None))
+        assert tuple(out[2, 2]) == (0xd5, 0x11, 0x1b, 255)
+        assert out[p.layout.game.center_y, geom.spine_w // 2, 1] > 150
+
+    @pytest.mark.parametrize("color, outlined", [(None, True), ("#d5111b", False), ("#ffe000", True)])
+    def test_title_outline_depends_on_the_spine(self, monkeypatch, color, outlined):
+        from dataclasses import replace
+        from core.pipeline import _safe_open
+        from engine import compositor
+        p = ProfileRegistry(PROFILES).load().get("dvd")
+        p = replace(p, geometry=replace(p.geometry, spine_color=color))
+        seen = {}
+        monkeypatch.setattr(compositor, "render_title", lambda *a, **k: seen.update(k))
+        compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(),
+                                 template_img=_safe_open(p.template_path), title="Go")
+        assert seen["outline"] is outlined
 
     def test_get_unknown_raises(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -1779,7 +1812,7 @@ class TestSpineTitle:
     def test_dash_is_dropped_at_the_line_break(self, monkeypatch):
         import engine.title as title
         drawn = []
-        monkeypatch.setattr(title, "_draw", lambda text, font, size: drawn.append(text))
+        monkeypatch.setattr(title, "_draw", lambda text, font, size, _outlined: drawn.append(text))
         title.render_title("Metal Slug X - Super Vehicle-001", 281, 79)
         assert drawn == ["Metal Slug X\nSuper Vehicle-001"]
 

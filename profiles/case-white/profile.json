@@ -1,79 +1,79 @@
 {
   "name": "case-white",
-  "description": "White case with DS-like proportions (original drawing)",
+  "description": "Clear case with DS-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1379,
+    "width": 1314,
     "height": 1600
   },
   "spine": {
-    "width": 176,
-    "height": 1371
+    "width": 184,
+    "height": 1408
   },
   "cover": {
-    "width": 1211,
-    "height": 1370
+    "width": 1162,
+    "height": 1408
   },
   "spine_quad": {
     "tl": [
-      12,
-      169
+      9,
+      140
     ],
     "tr": [
-      108,
-      192
+      123,
+      156
     ],
     "br": [
-      130,
-      1563
+      138,
+      1564
     ],
     "bl": [
-      37,
-      1518
+      26,
+      1529
     ]
   },
   "cover_quad": {
     "tl": [
-      140,
-      190
+      123,
+      156
     ],
     "tr": [
-      1351,
-      57
+      1285,
+      49
     ],
     "br": [
-      1330,
-      1303
+      1271,
+      1324
     ],
     "bl": [
-      161,
-      1560
+      138,
+      1564
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 1.1,
+  "cover_aspect": 1.12,
   "cover_fit": "stretch",
   "spine_layout": {
     "game": {
-      "max_w": 141,
-      "max_h": 452,
-      "center_y": 713,
+      "max_w": 136,
+      "max_h": 929,
+      "center_y": 774,
       "rotate": -90
     },
     "top": {
-      "max_w": 109,
-      "max_h": 137,
-      "center_y": 219,
-      "rotate": -90
+      "max_w": 132,
+      "max_h": 141,
+      "center_y": 106,
+      "rotate": 0
     },
     "bottom": {
-      "max_w": 109,
-      "max_h": 137,
-      "center_y": 1220,
-      "rotate": -90
+      "max_w": 110,
+      "max_h": 99,
+      "center_y": 1338,
+      "rotate": 0
     },
-    "logo_alpha": 0.9
+    "logo_alpha": 1.0
   }
 }

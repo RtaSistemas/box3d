@@ -24,9 +24,10 @@ _OUTLINE     = 0.08   # of the font size; keeps white text readable on a light s
 _OVERSIZE    = 2      # drawn larger than the slot; pasting the logo shrinks it to fit
 
 
-def render_title(text: str, width: int, height: int, font: Path | None = None) -> Image | None:
+def render_title(text: str, width: int, height: int, font: Path | None = None,
+                 outline: bool = True) -> Image | None:
     """
-    Return *text* as a white, outlined, transparent image for a *width* × *height* slot.
+    Return *text* as a white, optionally outlined, transparent image for a *width* × *height* slot.
 
     The text is broken into two lines when that allows larger letters.  The
     image is larger than the slot, never smaller, so shrinking it to fit fills
@@ -48,7 +49,7 @@ def render_title(text: str, width: int, height: int, font: Path | None = None) -
         for i in range(1, len(words)) if words[i] != "-"]
     # Largest letters first; among equals, the split with the shortest longest line.
     size, _, lines = max(_fitting_size(s, path, width, height) + (s,) for s in splits)
-    return _draw(lines, path, size * _OVERSIZE)
+    return _draw(lines, path, size * _OVERSIZE, outline)
 
 
 def _drawing(font: str, size: float) -> Drawing:
@@ -72,13 +73,13 @@ def _fitting_size(text: str, font: str, width: int, height: int) -> tuple[float,
     return min(100 * width / needed, height / (lines * _LINE_HEIGHT)), -needed
 
 
-def _draw(text: str, font: str, size: float) -> Image:
+def _draw(text: str, font: str, size: float, outlined: bool) -> Image:
     margin = round(size)
     lines  = text.split("\n")
     img = Image(width=round(_text_width(text, font, size)) + 2 * margin,
                 height=round(len(lines) * _LINE_HEIGHT * size) + 2 * margin,
                 background=Color("transparent"))
-    for outline in (True, False):   # the outline goes below every letter
+    for outline in (True, False) if outlined else (False,):   # the outline goes below every letter
         with _drawing(font, size) as draw:
             if outline:
                 draw.stroke_color = draw.fill_color = Color("black")

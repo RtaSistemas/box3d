@@ -8,6 +8,7 @@ the core engine, the rendering engine, and the profile registry.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, get_args
@@ -111,6 +112,9 @@ class ProfileGeometry:
     # width is foreshortened by the perspective.  None = cover_w / cover_h.
     cover_aspect:      float | None = None
 
+    # "#rrggbb": plain spine in this colour instead of the blurred cover.
+    spine_color:       str | None = None
+
     def __post_init__(self):
         """OOM Hardening Policy Validation"""
         max_dim = 8192
@@ -125,6 +129,8 @@ class ProfileGeometry:
             raise ValueError("Cover resolution exceeds hard limit.")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
+        if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
+            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb colour")
 
 
 @dataclass(frozen=True)

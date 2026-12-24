@@ -201,9 +201,11 @@ class DesignerTab:
 
         self._spine_frac_var   = ctk.StringVar(value="0.20")
         self._cover_aspect_var = ctk.StringVar(value="")
+        self._spine_color_var  = ctk.StringVar(value="")
         for lbl, var in [
             ("Spine frac (0.0–1.0)", self._spine_frac_var),
             ("Cover aspect (real width ÷ height, e.g. 0.705)", self._cover_aspect_var),
+            ("Spine colour (#rrggbb, empty = from the cover)", self._spine_color_var),
         ]:
             ctk.CTkLabel(left, text=lbl, font=F(10), text_color=_DIM,
                          ).grid(row=r, column=0, sticky="w", padx=14)
@@ -685,6 +687,7 @@ class DesignerTab:
             self._cover_fit_var.set(data.get("cover_fit", "stretch"))
             self._spine_frac_var.set(str(data.get("spine_source_frac", 0.20)))
             self._cover_aspect_var.set(str(data.get("cover_aspect") or ""))
+            self._spine_color_var.set(data.get("spine_color") or "")
             sl = data.get("spine_layout", {})
             self._logo_alpha_var.set(str(sl.get("logo_alpha", 0.85)))
             dh_map = {"game": "320", "top": "120", "bottom": "80"}
@@ -763,6 +766,7 @@ class DesignerTab:
             "cover_fit":         self._cover_fit_var.get(),
             "spine_source_frac": _flt(self._spine_frac_var, 0.20),
             "cover_aspect":      _flt(self._cover_aspect_var, 0.0),
+            "spine_color":       self._spine_color_var.get().strip(),
             "spine_layout":      sl,
             "description":       self._desc_var.get().strip(),
         }
@@ -807,6 +811,7 @@ class DesignerTab:
             ("dsn_cover_fit",    self._cover_fit_var),
             ("dsn_spine_frac",   self._spine_frac_var),
             ("dsn_cover_aspect", self._cover_aspect_var),
+            ("dsn_spine_color",  self._spine_color_var),
             ("dsn_grid_size",    self._grid_size_var),
             ("dsn_name",         self._name_var),
             ("dsn_desc",         self._desc_var),
@@ -830,6 +835,7 @@ class DesignerTab:
             "dsn_cover_fit":    self._cover_fit_var.get(),
             "dsn_spine_frac":   self._spine_frac_var.get(),
             "dsn_cover_aspect": self._cover_aspect_var.get(),
+            "dsn_spine_color":  self._spine_color_var.get(),
             "dsn_show_grid":    self._show_grid_var.get(),
             "dsn_snap":         self._snap_var.get(),
             "dsn_grid_size":    self._grid_size_var.get(),

@@ -557,7 +557,7 @@ box3d/
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
 │   ├── dvd/             ← DVD case  633 × 907 px
-│   └── …                ← six more, see Built-in profiles
+│   └── …                ← eight more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
@@ -631,12 +631,14 @@ transparent canvas  (template_size)
 | `dvd` | DVD case | 633 × 907 px | stretch | left |
 | `dvd-hd` | DVD case, high resolution | 1 172 × 2 000 px | stretch | left |
 | `bluray` | Blu-ray-style case, blue | 1 283 × 2 000 px | stretch | left |
-| `case-white` | White case, DS-like proportions | 1 379 × 1 600 px | stretch | left |
-| `case-red` | Red case, Switch-like proportions | 1 034 × 2 000 px | stretch | left |
+| `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
+| `case-clear` | Clear case with a red spine, Switch-like | 977 × 2 000 px | stretch | left |
+| `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
+| `case-red-band` | Same, with a red band above the cover | 977 × 2 000 px | stretch | left |
 | `cardboard` | Upright cardboard box | 1 260 × 2 000 px | stretch | left |
 | `cardboard-wide` | Landscape cardboard box | 1 608 × 1 500 px | stretch | left |
 
-The last six are original drawings, without brands or third-party artwork.
+The last eight are original drawings, without brands or third-party artwork.
 
 ### Folder structure
 
@@ -728,6 +730,7 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `spine` | `{width, height}` | yes | Logical spine strip dimensions |
 | `cover` | `{width, height}` | yes | On-screen size of the cover face |
 | `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
+| `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title loses its outline on a dark colour |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |

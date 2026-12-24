@@ -68,6 +68,8 @@ def compose_cover(
                 width  = slot.max_h if along else slot.max_w,
                 height = slot.max_w if along else slot.max_h,
                 font   = options.title_font,
+                # White letters need no outline on a plain dark spine.
+                outline = geom.spine_color is None or _is_light(geom.spine_color),
             )
         spine_strip = build_spine(
             cover        = cover_img,
@@ -140,6 +142,12 @@ def _composite(
 # ---------------------------------------------------------------------------
 # Effective geometry / layout (CLI overrides applied)
 # ---------------------------------------------------------------------------
+
+def _is_light(color: str) -> bool:
+    """True when white text is hard to read on *color* (``#rrggbb``)."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.299 * r + 0.587 * g + 0.114 * b > 128
+
 
 def _effective_geometry(profile: Profile, options: RenderOptions) -> ProfileGeometry:
     """Return a geometry object with any CLI overrides applied."""

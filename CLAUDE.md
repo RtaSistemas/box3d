@@ -63,7 +63,7 @@ Profiles are self-contained directories in `profiles/<name>/`:
 - `template.png` — RGBA box template (user-editable copy is created on first run)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and six original drawings: `dvd-hd`, `bluray`, `case-white`, `case-red`, `cardboard`, `cardboard-wide`
+Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and eight original drawings: `dvd-hd`, `bluray`, `case-white`, `case-clear`, `case-red`, `case-red-band`, `cardboard`, `cardboard-wide`
 
 New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
 
@@ -271,6 +271,7 @@ No code changes required.
   "cover_quad": { "tl": [x,y], "tr": [x,y], "br": [x,y], "bl": [x,y] },
   "spine_source": "left",
   "cover_aspect": <float: real width / height of the printed cover, optional>,
+  "spine_color": <"#rrggbb": plain spine instead of the blurred cover, optional>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
   "spine_layout": {

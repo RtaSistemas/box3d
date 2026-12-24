@@ -1,0 +1,80 @@
+{
+  "name": "case-clear",
+  "description": "Clear case with Switch-like proportions and red spine (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 977,
+    "height": 2000
+  },
+  "spine": {
+    "width": 119,
+    "height": 1822
+  },
+  "cover": {
+    "width": 856,
+    "height": 1822
+  },
+  "spine_quad": {
+    "tl": [
+      9,
+      124
+    ],
+    "tr": [
+      86,
+      133
+    ],
+    "br": [
+      97,
+      1955
+    ],
+    "bl": [
+      22,
+      1932
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      86,
+      133
+    ],
+    "tr": [
+      942,
+      60
+    ],
+    "br": [
+      930,
+      1774
+    ],
+    "bl": [
+      97,
+      1955
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#d5111b",
+  "cover_aspect": 0.624,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 88,
+      "max_h": 1203,
+      "center_y": 1002,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 86,
+      "max_h": 182,
+      "center_y": 137,
+      "rotate": 0
+    },
+    "bottom": {
+      "max_w": 71,
+      "max_h": 128,
+      "center_y": 1731,
+      "rotate": 0
+    },
+    "logo_alpha": 1.0
+  }
+}

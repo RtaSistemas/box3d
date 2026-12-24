@@ -441,6 +441,8 @@
 
         <div class="field"><label title="Real width ÷ height of the printed cover, without perspective. Used by fit and crop.">Cover aspect</label><input type="number" id="inp-cover-aspect" placeholder="0.705" min="0.1" max="10" step="0.005" style="width:70px"></div>
 
+        <div class="field"><label title="Plain spine in this colour (#rrggbb). Empty = blurred cover.">Spine colour</label><input type="text" id="inp-spine-color" placeholder="#rrggbb" maxlength="7" style="width:70px"></div>
+
         <div class="field"><label>Source frac</label><input type="number" id="inp-source-frac" value="0.20" min="0.05" max="0.5" step="0.05" style="width:70px"></div>
 
         <div class="field"><label>Logo alpha</label><input type="number" id="inp-logo-alpha" value="0.85" min="0" max="1" step="0.05" style="width:70px"></div>
@@ -861,6 +863,7 @@ function exportProfile(name, objects, templateImg, extras = {}) {
   // Remove description/author se vazios para não poluir profiles mínimos
   if (!out.description) delete out.description;
   if (extras.cover_aspect) out.cover_aspect = extras.cover_aspect;
+  if (extras.spine_color)  out.spine_color  = extras.spine_color;
   if (out.author === "box3d") delete out.author;
 
   return out;
@@ -1773,6 +1776,8 @@ function syncSettingControls(ex) {
 
   if ($("inp-cover-aspect")) $("inp-cover-aspect").value = ex.cover_aspect ?? "";
 
+  if ($("inp-spine-color")) $("inp-spine-color").value = ex.spine_color ?? "";
+
   if ($("inp-source-frac")  && ex.spine_source_frac != null) $("inp-source-frac").value = ex.spine_source_frac;
 
   if ($("inp-logo-alpha")   && ex.spine_layout?.logo_alpha != null) $("inp-logo-alpha").value = ex.spine_layout.logo_alpha;
@@ -1921,6 +1926,8 @@ function wireUI() {
   $("sel-spine-source").addEventListener("change", e => { extras.spine_source = e.target.value; refreshJson(); });
 
   $("sel-cover-fit").addEventListener("change",    e => { extras.cover_fit    = e.target.value; refreshJson(); });
+
+  $("inp-spine-color").addEventListener("input",   e => { extras.spine_color = e.target.value.trim(); refreshJson(); });
 
   $("inp-cover-aspect").addEventListener("input",  e => { extras.cover_aspect = parseFloat(e.target.value) || null; refreshJson(); });
 
@@ -2172,6 +2179,8 @@ function collectExtras() {
   extras.spine_source_frac = fv("inp-source-frac") || 0.20;
 
   extras.cover_aspect      = fv("inp-cover-aspect") || null;
+
+  extras.spine_color       = $("inp-spine-color").value.trim();
 
   extras.spine_layout = extras.spine_layout || {};
 

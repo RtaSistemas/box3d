@@ -1,0 +1,80 @@
+{
+  "name": "case-red-band",
+  "description": "Red case with a red band above the cover (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 977,
+    "height": 2000
+  },
+  "spine": {
+    "width": 119,
+    "height": 1844
+  },
+  "cover": {
+    "width": 864,
+    "height": 1608
+  },
+  "spine_quad": {
+    "tl": [
+      9,
+      124
+    ],
+    "tr": [
+      86,
+      133
+    ],
+    "br": [
+      97,
+      1977
+    ],
+    "bl": [
+      22,
+      1953
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      87,
+      369
+    ],
+    "tr": [
+      951,
+      280
+    ],
+    "br": [
+      941,
+      1792
+    ],
+    "bl": [
+      97,
+      1977
+    ]
+  },
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_color": "#c21019",
+  "cover_aspect": 0.714,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "game": {
+      "max_w": 88,
+      "max_h": 1217,
+      "center_y": 1014,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 86,
+      "max_h": 184,
+      "center_y": 138,
+      "rotate": 0
+    },
+    "bottom": {
+      "max_w": 71,
+      "max_h": 129,
+      "center_y": 1752,
+      "rotate": 0
+    },
+    "logo_alpha": 1.0
+  }
+}
