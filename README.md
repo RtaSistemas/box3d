@@ -635,7 +635,7 @@ transparent canvas  (template_size)
 | `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
-| `gba` | Square cardboard box, GBA-like, curved top flap | 2 038 × 2 000 px | stretch | right |
+| `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px | stretch | right |
 
 The last eight are original drawings, without brands or third-party artwork.
 

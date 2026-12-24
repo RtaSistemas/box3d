@@ -34,7 +34,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
   title then has no outline: white on a dark colour, grey on a light one.
 - **Seven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
-  `snes` and `gba`: original drawings, 1600 to 2000 px high.
+  `snes` and `gba`: original drawings, 1600 to 2000 px high. The three cardboard
+  boxes show the curved top flap above the spine.
 - **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
 - **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes

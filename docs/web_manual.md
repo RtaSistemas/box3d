@@ -80,7 +80,7 @@ Built-in profiles:
 | `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px |
-| `gba` | Square cardboard box, GBA-like, curved top flap | 2 038 × 2 000 px |
+| `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px |
 
 To add a custom profile, drop a directory into `profiles/` with a `profile.json` and `template.png`. It appears in the dropdown on the next page load.
 
