@@ -43,7 +43,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`), logging config |
-| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
+| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
@@ -163,7 +163,6 @@ data/
 │   └── marquees/   ← Optional per-game spine logos
 └── output/
     ├── converted/  ← Rendered 3D box output
-    ├── temp/       ← Pipeline scratch (currently unused)
     └── logs/       ← Log files (if --log-file used)
 ```
 
@@ -308,6 +307,8 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
+- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers
+- **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, min 3 errors) are regression-tested — change only with justification
 - **Profile path traversal checks in `registry.py`** — do not weaken the `^[a-zA-Z0-9_-]+$` validation

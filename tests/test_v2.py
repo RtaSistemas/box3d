@@ -2194,11 +2194,11 @@ class TestNoSpineAndGranularLogos:
 
 
 # ===========================================================================
-# TestAuditFixes — regression tests for BOX3D-AUDIT findings
+# TestAuditFixes — regression tests for the June 2026 audit
 # ===========================================================================
 
 class TestAuditFixes:
-    """Regression tests for every critical finding in BOX3D-AUDIT.md."""
+    """Regression tests for every critical finding of the June 2026 audit."""
 
     # -----------------------------------------------------------------------
     # HV-04 — blending RGBA mode assertions

@@ -26,7 +26,6 @@ FOLDER STRUCTURE
       │   └── marquees/     ← per-game logos (matched by filename stem)
       └── output/
           ├── converted/    ← rendered 3-D box art appears here
-          ├── temp/         ← auto-managed scratch space
           └── logs/         ← log files (use --log-file "")
 
 FILE NAMING CONVENTIONS

@@ -10,7 +10,6 @@ build/
 
 # Runtime output
 data/output/converted/
-data/output/temp/
 data/output/logs/
 data/tools/
 
