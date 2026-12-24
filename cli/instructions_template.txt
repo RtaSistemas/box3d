@@ -91,6 +91,7 @@ RENDER COMMAND — ALL OPTIONS
 
   LOGOS
         --spine-title          Write the game title on spines without a game logo
+        --title-names <file>   gamelist.xml or MAME DAT with full names (implies --spine-title)
         --title-font  <file>   TTF/OTF font for the title (implies --spine-title)
         --no-logos             Disable all logo overlays
         --no-rotate            Force all logo rotations to 0°

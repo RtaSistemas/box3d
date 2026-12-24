@@ -16,9 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import time
-import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -28,6 +26,7 @@ from wand.image import Image
 from wand.resource import limits
 
 from core.models import CoverResult, Profile, RenderOptions, RenderSummary
+from core.titles import read_names, title_from_stem
 from core.triage import CoverStats, TriageReport, build_report
 
 log = logging.getLogger("box3d.pipeline")
@@ -130,19 +129,6 @@ def _find_asset(directory: Path, stem: str) -> Path | None:
     return None
 
 
-def title_from_stem(stem: str) -> str:
-    """
-    Turn a file name into a game title.
-
-    ``Legend of Zelda, The - Oracle (USA) [!]`` → ``The Legend of Zelda - Oracle``
-    """
-    # macOS stores accents as separate characters, which fonts do not combine.
-    name  = unicodedata.normalize("NFC", stem).replace("_", " ")
-    title = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", name)
-    title = re.sub(r"^(.+?), (The|An|A)(?=\s*$|\s+-)", r"\2 \1", title, flags=re.IGNORECASE)
-    return " ".join(title.split()) or " ".join(name.split())
-
-
 def _is_font(path: Path) -> bool:
     if not path.is_file():
         return False
@@ -234,6 +220,7 @@ class RenderPipeline:
         self._skip_fixed_logos = no_logos or no_fixed_logos
         self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
         self._lock  = Lock()
+        self._names: dict[str, str] = {}   # filled by run() from options.title_names
 
     # ------------------------------------------------------------------
     # Pre-load shared assets (logos)
@@ -276,6 +263,16 @@ class RenderPipeline:
         except Exception as exc:
             log.warning("Cannot open game logo '%s': %s", path, exc)
             return None
+
+    def _load_names(self, path: Path, covers: list[Path]) -> None:
+        with path.open("rb") as f:
+            self._names = read_names(f)
+        unknown = [c.stem for c in covers if c.stem.lower() not in self._names]
+        log.info("Names list: %d of %d cover(s) found in %s",
+                 len(covers) - len(unknown), len(covers), path)
+        if unknown:
+            log.warning("Not in the names list, the file name is used instead: %s%s",
+                        ", ".join(unknown[:10]), ", …" if len(unknown) > 10 else "")
 
     # ------------------------------------------------------------------
     # Main run
@@ -338,6 +335,18 @@ class RenderPipeline:
                 elapsed_time=time.perf_counter() - t_start,
                 errors=[],
             )
+
+        if self.options.spine_title and self.options.title_names is not None:
+            try:
+                self._load_names(self.options.title_names, covers)
+            except (OSError, ValueError) as exc:
+                msg = f"Names list {self.options.title_names}: {exc}"
+                log.error(msg)
+                return RenderSummary(
+                    total=0, succeeded=0, skipped=0, failed=0, dry=0,
+                    elapsed_time=time.perf_counter() - t_start,
+                    errors=[msg],
+                )
 
         total = len(covers)
         _share_cpu(self.options.workers)
@@ -462,7 +471,7 @@ class RenderPipeline:
 
             title = None
             if self.options.spine_title and not self._skip_game_logo:
-                title = title_from_stem(cover_path.stem)
+                title = self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem)
 
             # --- Pure composition (zero I/O) ---
             result_img = compose_cover(

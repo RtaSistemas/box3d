@@ -43,7 +43,9 @@ def render_title(text: str, width: int, height: int, font: Path | None = None) -
 
     words  = text.split()
     splits = [" ".join(words)] + [
-        " ".join(words[:i]) + "\n" + " ".join(words[i:]) for i in range(1, len(words))]
+        # A dash between name and subtitle is not needed when the line breaks there.
+        " ".join(words[:i]).removesuffix(" -") + "\n" + " ".join(words[i:])
+        for i in range(1, len(words)) if words[i] != "-"]
     # Largest letters first; among equals, the split with the shortest longest line.
     size, _, lines = max(_fitting_size(s, path, width, height) + (s,) for s in splits)
     return _draw(lines, path, size * _OVERSIZE)

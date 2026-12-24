@@ -251,6 +251,7 @@ function _buildPayload() {
     shadow:        $('opt-shadow').checked,
     reflection:    $('opt-reflection').checked,
     spine_title:   $('opt-spine-title').checked,
+    title_names:   $('input-names').value.trim() || null,
     rgb_matrix:    _getRgbMatrix(),
   };
 }
@@ -440,7 +441,7 @@ function _setRendering(state, label = '⏳ RENDERING…') {
 // ─── Summary modal ────────────────────────────────────────────────────────────
 
 function _showSummary(data) {
-  const hasFails = data.failed > 0 || data.breaker_tripped;
+  const hasFails = data.errors.length > 0 || data.breaker_tripped;
 
   modalTitle.textContent = hasFails ? 'Render Finished With Errors' : 'Render Complete';
   modalTitle.className   = hasFails ? 'modal-title failed' : 'modal-title';

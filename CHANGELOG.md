@@ -26,6 +26,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
+  GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
 - **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
   the game title on spines without a game logo. The text comes from the file name, the size is
   automatic. Bundled font: Barlow Condensed Bold (OFL); `--title-font` selects another.
@@ -57,6 +59,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Exit code** — `box3d render` returned 0 when the batch could not start because of an invalid
+  input; it now returns 1 and shows the reason. The GUI and web UI no longer report it as done.
 - **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).
 - **Halos around artwork edges** — removed the unsharp mask and the extra blur of the outline.
 - **GUI thumbnail error** — a template that failed to load raised `NameError` in the Control tab.

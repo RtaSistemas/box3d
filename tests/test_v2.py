@@ -1695,7 +1695,7 @@ class TestSpineTitle:
         ("(USA)",                                     "(USA)"),
     ])
     def test_title_from_file_name(self, stem, title):
-        from core.pipeline import title_from_stem
+        from core.titles import title_from_stem
         assert title_from_stem(stem) == title
 
     @pytest.mark.parametrize("text", ["Go", "Street Fighter II", "The King of Fighters 98 - The Slugfest"])
@@ -1709,6 +1709,13 @@ class TestSpineTitle:
         short, long = render_title("Final Fight", 281, 79), render_title("Teenage Mutant Ninja Turtles", 281, 79)
         assert short.width / short.height > 3
         assert long.width / long.height < 3
+
+    def test_dash_is_dropped_at_the_line_break(self, monkeypatch):
+        import engine.title as title
+        drawn = []
+        monkeypatch.setattr(title, "_draw", lambda text, font, size: drawn.append(text))
+        title.render_title("Metal Slug X - Super Vehicle-001", 281, 79)
+        assert drawn == ["Metal Slug X\nSuper Vehicle-001"]
 
     def test_white_letters_with_dark_outline(self):
         from engine.title import render_title
@@ -1754,6 +1761,56 @@ class TestSpineTitle:
             assert self._render(tmp_path, flag) == self._render(tmp_path, flag, "--spine-title")
         assert self._render(tmp_path, marquee=True) == \
             self._render(tmp_path, "--spine-title", marquee=True)
+
+    _DAT = b"""<?xml version="1.0"?>
+<!DOCTYPE datafile PUBLIC "-//X//DTD//EN" "http://example.invalid/datafile.dtd">
+<datafile><header><name>FinalBurn Neo</name><description>Header</description></header>
+<game name="kof98"><description>The King of Fighters '98 - The Slugfest / King of Fighters '98 - Dream Match (NGM-2420)</description><rom name="a.p1"/></game>
+<machine name="aerofgt"><description>Aero Fighters (World / USA + Canada) (newer)</description></machine>
+</datafile>"""
+    _GAMELIST = """<gameList><game id="7"><path>./sub/KOF98.zip</path>
+<name>King of Fighters '98, The</name><image>./images/kof98-image.png</image></game>
+<game><path>.\\mslugx.zip</path><name>Metal Slug X</name></game>
+<game><path>./empty.zip</path></game></gameList>""".encode()
+
+    def test_names_from_mame_dat(self):
+        import io
+        from core.titles import read_names
+        assert read_names(io.BytesIO(self._DAT)) == {
+            "kof98": "The King of Fighters '98 - The Slugfest", "aerofgt": "Aero Fighters"}
+
+    def test_names_from_gamelist(self):
+        import io
+        from core.titles import read_names
+        assert read_names(io.BytesIO(self._GAMELIST)) == {
+            "kof98": "The King of Fighters '98", "mslugx": "Metal Slug X",
+            "kof98-image": "The King of Fighters '98"}
+
+    @pytest.mark.parametrize("data", [b"", b"clrmamepro ( name x )", b"<a><b/></a>", b"<gameList><game>"])
+    def test_unusable_names_list(self, data):
+        import io
+        from core.titles import read_names
+        with pytest.raises(ValueError):
+            read_names(io.BytesIO(data))
+
+    def test_names_list_reaches_the_spine(self, tmp_path, caplog):
+        """A listed cover gets the list's title; an unlisted one keeps its file name."""
+        listed = tmp_path / "list.dat"
+        listed.write_text('<datafile><game name="game (usa)"><description>Metal Slug X'
+                          "</description></game></datafile>")
+        by_list = self._render(tmp_path, "--title-names", str(listed))
+        assert by_list[0] == 0 and by_list != self._render(tmp_path, "--spine-title")
+
+        listed.write_text('<datafile><game name="other"><description>X</description></game></datafile>')
+        assert self._render(tmp_path, "--title-names", str(listed)) == \
+            self._render(tmp_path, "--spine-title")
+        assert "Not in the names list" in caplog.text
+
+    @pytest.mark.parametrize("flag", ["--title-names", "--title-font"])
+    def test_bad_file_stops_the_batch_with_an_error_code(self, tmp_path, flag):
+        bad = tmp_path / "bad"; bad.write_bytes(b"neither")
+        assert self._render(tmp_path, flag, str(bad)) == (1, None)
+        assert self._render(tmp_path, flag, str(tmp_path / "missing")) == (1, None)
 
     def test_title_font_implies_title_and_is_validated(self, tmp_path):
         from engine.title import DEFAULT_FONT

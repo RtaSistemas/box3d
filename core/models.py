@@ -178,6 +178,7 @@ class RenderOptions:
     reflection:       bool = False               # mirrored, fading reflection on the ground
     spine_title:      bool = False               # write the game title when it has no logo
     title_font:       Path | None = None         # None = the bundled font
+    title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 
     output_format:  OutFormat = "webp"
     skip_existing:  bool      = False

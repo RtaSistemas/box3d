@@ -105,6 +105,8 @@ class RenderRequest(BaseModel):
     shadow:           bool  = Field(False, description="Add a soft shadow under the box")
     reflection:       bool  = Field(False, description="Add a fading reflection below the box")
     spine_title:      bool  = Field(False, description="Write the title on spines without a game logo")
+    title_names:      str | None = Field(
+        None, description="Path to a gamelist.xml or MAME DAT with the full game names")
     template_opacity: float = Field(1.0, ge=0.0, le=1.0,
                                     description="Template lighting opacity (0.0=none, 1.0=full)")
     warp_kernel: WarpKernel = Field(
@@ -282,6 +284,12 @@ async def start_render(
             status_code=400,
         )
 
+    if payload.spine_title and payload.title_names and not Path(payload.title_names).is_file():
+        return JSONResponse(
+            {"status": "error", "detail": f"Names list not found: {payload.title_names}"},
+            status_code=400,
+        )
+
     # --- RGB matrix ---
     # RenderOptions.rgb_matrix expects the diagonal matrix string consumed by
     # engine/blending.apply_color_matrix() — e.g. "1.1 0 0  0 1.0 0  0 0 0.9".
@@ -304,6 +312,7 @@ async def start_render(
         shadow           = payload.shadow,
         reflection       = payload.reflection,
         spine_title      = payload.spine_title,
+        title_names      = Path(payload.title_names) if payload.title_names else None,
         output_format    = payload.output_format,
         skip_existing    = payload.skip_existing,
         workers          = payload.workers,

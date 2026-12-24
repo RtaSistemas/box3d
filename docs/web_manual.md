@@ -185,7 +185,8 @@ Disables all logo overlays on the spine (game logo, top logo, bottom logo).
 #### Spine Title
 
 Writes the game title on spines that have no game logo. The title is the cover's file name without
-tags such as `(USA)` or `[!]`.
+tags such as `(USA)` or `[!]`. For MAME short names such as `kof98`, enter a `gamelist.xml` or a MAME
+DAT (XML) under **Names list** to write the full name.
 
 #### Shadow / Reflection
 
@@ -345,6 +346,7 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
   "shadow":        false,
   "reflection":    false,
   "spine_title":   false,
+  "title_names":   null,
   "rgb_matrix":    null
 }
 ```

@@ -57,7 +57,6 @@ continua como está.
 | Ideia | Ganho | Esforço |
 |---|---|---|
 | Aparar bordas (`--trim`) | Remove margens de capas escaneadas | Baixo |
-| Nomes completos no título da lombada | `kof98.png` vira "The King of Fighters 98", lendo `gamelist.xml` ou um DAT do MAME | Médio |
 | Lombada com a cor dominante da capa | Alternativa ao fundo borrado | Baixo |
 | Vários tamanhos por render | Miniatura e imagem grande de uma vez | Baixo |
 | AVIF e perfis de cor (ICC) | Arquivos menores e cores certas em capas CMYK | Médio |

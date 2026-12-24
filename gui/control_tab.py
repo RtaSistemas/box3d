@@ -160,10 +160,13 @@ class ControlTab:
         self._covers_var   = ctk.StringVar(value=str(_DATA / "inputs" / "covers"))
         self._output_var   = ctk.StringVar(value=str(_DATA / "output" / "converted"))
         self._marquees_var = ctk.StringVar(value="")
+        self._names_var    = ctk.StringVar(value="")
 
         r = self._path_field(self._cfg, "Covers directory *",          self._covers_var,   r)
         r = self._path_field(self._cfg, "Output directory *",          self._output_var,   r)
         r = self._path_field(self._cfg, "Marquees directory (optional)", self._marquees_var, r)
+        r = self._path_field(self._cfg, "Names list for the spine title (gamelist.xml / DAT)",
+                             self._names_var, r, browse=self._browse_names)
 
         # ── Options ───────────────────────────────────────────────────────────
         r = self._heading(self._cfg, "▸ OPTIONS", r)
@@ -462,7 +465,8 @@ class ControlTab:
         return row + 1
 
     def _path_field(
-        self, parent: ctk.CTkBaseClass, label: str, var: ctk.StringVar, row: int
+        self, parent: ctk.CTkBaseClass, label: str, var: ctk.StringVar, row: int,
+        browse: Callable[[ctk.StringVar], None] | None = None,
     ) -> int:
         ctk.CTkLabel(
             parent, text=label, font=F(10), text_color=_DIM,
@@ -485,7 +489,7 @@ class ControlTab:
             fg_color=_PANEL2, hover_color=_PANEL,
             border_color=_BORDER, border_width=1,
             text_color=_TEXT, font=F(13),
-            command=lambda v=var: self._browse_dir(v),
+            command=lambda: (browse or self._browse_dir)(var),
         ).grid(row=0, column=1)
 
         return row
@@ -603,6 +607,12 @@ class ControlTab:
         current = var.get()
         initial = current if Path(current).is_dir() else str(Path.home())
         chosen  = filedialog.askdirectory(initialdir=initial)
+        if chosen:
+            var.set(chosen)
+
+    def _browse_names(self, var: ctk.StringVar) -> None:
+        chosen = filedialog.askopenfilename(
+            filetypes=[("Names list", "*.xml *.dat"), ("All files", "*")])
         if chosen:
             var.set(chosen)
 
@@ -736,6 +746,7 @@ class ControlTab:
             shadow           = self._shadow_var.get(),
             reflection       = self._reflection_var.get(),
             spine_title      = self._spine_title_var.get(),
+            title_names      = Path(names) if (names := self._names_var.get().strip()) else None,
             output_format    = self._format_var.get(),                    # type: ignore[assignment]
             skip_existing    = self._skip_var.get(),
             workers          = workers,
@@ -925,7 +936,7 @@ class ControlTab:
 
         elif etype == "done":
             self._set_idle()
-            ok = event["failed"] == 0 and not event["breaker_tripped"]
+            ok = not event["errors"] and not event["breaker_tripped"]
             self._on_status(
                 "● DONE" if ok else "● DONE (ERRORS)",
                 _OK if ok else _ERROR,
@@ -1073,6 +1084,7 @@ class ControlTab:
             ("covers_dir",        self._covers_var),
             ("output_dir",        self._output_var),
             ("marquees_dir",      self._marquees_var),
+            ("title_names",       self._names_var),
             ("workers",           self._workers_var),
             ("blur",              self._blur_var),
             ("darken",            self._darken_var),
@@ -1121,6 +1133,7 @@ class ControlTab:
             "covers_dir":    self._covers_var.get(),
             "output_dir":    self._output_var.get(),
             "marquees_dir":  self._marquees_var.get(),
+            "title_names":   self._names_var.get(),
             "workers":       self._workers_var.get(),
             "blur":              self._blur_var.get(),
             "darken":            self._darken_var.get(),
@@ -1158,7 +1171,7 @@ class ControlTab:
         dlg.focus_set()
         dlg.lift()
 
-        ok = data["failed"] == 0 and not data["breaker_tripped"]
+        ok = not data["errors"] and not data["breaker_tripped"]
 
         ctk.CTkLabel(
             dlg,

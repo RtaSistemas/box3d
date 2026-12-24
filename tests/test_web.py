@@ -111,6 +111,15 @@ class TestValidatePath:
         assert resp.status_code == 422
 
 
+class TestTitleNames:
+    def test_missing_names_list_is_rejected(self, tmp_path):
+        resp = client.post("/api/render", json={
+            "profile": "mvs", "covers_dir": str(tmp_path), "output_dir": str(tmp_path / "out"),
+            "spine_title": True, "title_names": str(tmp_path / "missing.xml")})
+        assert resp.status_code == 400
+        assert "Names list not found" in resp.json()["detail"]
+
+
 # ===========================================================================
 # POST /api/check
 # ===========================================================================

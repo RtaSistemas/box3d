@@ -32,6 +32,7 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 |---|---|
 | `core/models.py` | Domain dataclasses (`Profile`, `ProfileGeometry`, `SpineLayout` frozen; `RenderOptions` mutable with `__post_init__` validation) |
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
+| `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
@@ -309,6 +310,7 @@ box3d render --profile <name>
   --shadow                Soft shadow under the box (enlarges the canvas)
   --reflection            Fading reflection below the box (enlarges the canvas)
   --spine-title           Write the title (from the file name) on spines without a game logo
+  --title-names <file>    gamelist.xml or MAME DAT (XML) with full names (implies --spine-title)
   --title-font <file>     TTF/OTF font for the title (implies --spine-title; default: Barlow Condensed Bold)
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)

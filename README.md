@@ -233,6 +233,7 @@ box3d render --profile <name> [options]
 | `--reflection` | | — | Fading reflection below the box (canvas grows at the bottom) |
 | `--no-logos` | `-l` | — | Skip all spine logo overlays |
 | `--spine-title` | | — | Write the game title, taken from the file name, on spines without a game logo |
+| `--title-names` | | — | `gamelist.xml` or MAME / FinalBurn Neo DAT (XML) with full game names, for files such as `kof98.png` (implies `--spine-title`) |
 | `--title-font` | | Barlow Condensed Bold | TTF/OTF font for the title (implies `--spine-title`) |
 | `--top-logo` | | — | Override path to top spine logo |
 | `--bottom-logo` | | — | Override path to bottom spine logo |
@@ -252,6 +253,9 @@ box3d render -p mvs --blur-radius 30 --darken 200 --rgb 0.85,0.85,1.0
 
 # Incremental — only process new covers
 box3d render -p dvd --skip-existing
+
+# Full names on the spine for covers with MAME short names
+box3d render -p mvs --title-names ~/roms/neogeo/gamelist.xml
 
 # Use all available CPU cores
 box3d render -p mvs --workers auto
@@ -516,6 +520,7 @@ box3d/
 ├── core/                ← Domain types and orchestration — no rendering logic
 │   ├── models.py        ← Frozen dataclasses: Profile, RenderOptions, RenderSummary, …
 │   ├── registry.py      ← Plugin discovery, JSON validation, path-traversal protection
+│   ├── titles.py        ← Spine titles from file names, gamelist.xml or MAME DATs
 │   ├── triage.py        ← Pre-batch cover check: turns measurements into findings
 │   └── pipeline.py      ← Batch render orchestrator (ThreadPoolExecutor + circuit breaker)
 │

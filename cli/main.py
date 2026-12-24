@@ -114,6 +114,9 @@ Examples:
                           help="Disable fixed top/bottom system logos only (keeps game marquee)")
     render_p.add_argument("--spine-title", action="store_true",
                           help="Write the game title (from the file name) on spines without a game logo")
+    render_p.add_argument("--title-names", type=str,
+                          help="gamelist.xml or MAME DAT (XML) with the full game names "
+                               "(implies --spine-title)")
     render_p.add_argument("--title-font", type=str,
                           help="TTF/OTF font for the spine title (implies --spine-title)")
     render_p.add_argument("--top-logo",    type=str,
@@ -273,8 +276,9 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         no_spine         = args.no_spine,
         shadow           = args.shadow,
         reflection       = args.reflection,
-        spine_title      = args.spine_title or args.title_font is not None,
-        title_font       = Path(args.title_font) if args.title_font is not None else None,
+        spine_title      = args.spine_title or bool(args.title_font or args.title_names),
+        title_font       = Path(args.title_font) if args.title_font else None,
+        title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
         skip_existing    = args.skip_existing,
         workers          = max(1, args.workers),
@@ -308,7 +312,10 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         print()  # close the \r line
 
     print_summary(report, output_dir)
-    return 0 if report.failed == 0 else 1
+    for error in report.errors:
+        if not report.failed:   # the batch never started
+            log.error("%s", error)
+    return 1 if report.errors or report.failed else 0
 
 
 def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:

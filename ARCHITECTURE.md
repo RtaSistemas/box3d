@@ -28,6 +28,7 @@ graph TD
         BOOT["cli/bootstrap.py<br/>path resolution"]
         REG["core/registry.py<br/>ProfileRegistry"]
         PIPE["core/pipeline.py<br/>RenderPipeline"]
+        TIT["core/titles.py<br/>title_from_stem() · read_names()"]
         TRI["core/triage.py<br/>build_report()"]
         MOD["core/models.py<br/>Profile · RenderOptions<br/>RenderSummary · CoverResult"]
     end
@@ -65,6 +66,7 @@ graph TD
     PIPE --> MOD
     REG --> MOD
     PIPE --> TRI
+    PIPE --> TIT
     PIPE --> MEAS
     COMP --> SPIN
     COMP --> PERSP
