@@ -642,7 +642,7 @@ transparent canvas  (template_size)
 | `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px | stretch | right |
 | `cd` | CD jewel case with a black tray strip | 1 463 × 1 600 px | stretch | right |
 | `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px | stretch | left |
-| `ds` | Black DS-size case | 1 458 × 1 600 px | stretch | right |
+| `ds` | Black DS-size case | 1 562 × 1 600 px | stretch | right |
 | `3ds` | White 3DS-size case | 1 577 × 1 600 px | stretch | left |
 
 The last twelve are original drawings, without brands or third-party artwork.

@@ -1,78 +1,78 @@
 {
   "name": "ds",
-  "description": "Black DS-size case (original drawing)",
+  "description": "Black DS case (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1458,
+    "width": 1562,
     "height": 1600
   },
   "spine": {
-    "width": 199,
-    "height": 1486
+    "width": 427,
+    "height": 1516
   },
   "cover": {
-    "width": 1314,
-    "height": 1481
+    "width": 1360,
+    "height": 1516
   },
   "spine_quad": {
     "tl": [
       8,
-      76
+      87
     ],
     "tr": [
-      96,
-      57
+      172,
+      41
     ],
     "br": [
-      96,
-      1543
+      172,
+      1559
     ],
     "bl": [
       8,
-      1524
+      1513
     ]
   },
   "cover_quad": {
     "tl": [
-      96,
-      62
+      172,
+      41
     ],
     "tr": [
-      1410,
-      156
+      1533,
+      142
     ],
     "br": [
-      1410,
-      1448
+      1533,
+      1458
     ],
     "bl": [
-      96,
-      1543
+      172,
+      1559
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "right",
-  "cover_aspect": 1.134,
+  "cover_aspect": 1.126,
   "cover_fit": "stretch",
   "spine_layout": {
     "top": {
-      "max_w": 143,
-      "max_h": 193,
-      "center_y": 134,
+      "max_w": 265,
+      "max_h": 303,
+      "center_y": 190,
       "rotate": -90
     },
     "game": {
-      "max_w": 119,
-      "max_h": 921,
-      "center_y": 743,
+      "max_w": 282,
+      "max_h": 940,
+      "center_y": 857,
       "rotate": -90
     },
     "bottom": {
-      "max_w": 123,
-      "max_h": 149,
-      "center_y": 1337,
-      "rotate": -90
+      "max_w": 265,
+      "max_h": 114,
+      "center_y": 1433,
+      "rotate": 0
     },
     "logo_alpha": 1.0
   },

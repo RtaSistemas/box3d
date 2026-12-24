@@ -83,7 +83,7 @@ Built-in profiles:
 | `gba` | Square cardboard box, GBA-like | 2 038 × 2 000 px |
 | `cd` | CD jewel case with a black tray strip | 1 463 × 1 600 px |
 | `saturn` | Tall jewel case, Saturn-like | 1 281 × 2 000 px |
-| `ds` | Black DS-size case | 1 458 × 1 600 px |
+| `ds` | Black DS-size case | 1 562 × 1 600 px |
 | `3ds` | White 3DS-size case | 1 577 × 1 600 px |
 
 To add a custom profile, drop a directory into `profiles/` with a `profile.json` and `template.png`. It appears in the dropdown on the next page load.
