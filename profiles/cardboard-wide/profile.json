@@ -1,78 +1,79 @@
 {
   "name": "cardboard-wide",
-  "description": "Landscape cardboard box (original drawing)",
+  "description": "Landscape cardboard box with a black spine, SNES-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1585,
-    "height": 1500
+    "width": 1945,
+    "height": 1600
   },
   "spine": {
-    "width": 304,
-    "height": 1287
+    "width": 350,
+    "height": 1588
   },
   "cover": {
-    "width": 1396,
-    "height": 1287
+    "width": 1758,
+    "height": 1588
   },
   "spine_quad": {
     "tl": [
       6,
-      168
+      93
     ],
     "tr": [
-      182,
-      207
+      181,
+      6
     ],
     "br": [
-      198,
-      1494
+      181,
+      1594
     ],
     "bl": [
-      26,
-      1428
+      6,
+      1519
     ]
   },
   "cover_quad": {
     "tl": [
-      182,
-      207
+      181,
+      6
     ],
     "tr": [
-      1578,
-      38
+      1939,
+      87
     ],
     "br": [
-      1561,
-      1210
+      1939,
+      1513
     ],
     "bl": [
-      198,
-      1494
+      181,
+      1594
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 1.402,
+  "spine_color": "#0b0b0d",
+  "cover_aspect": 1.4,
   "cover_fit": "stretch",
   "spine_layout": {
-    "game": {
-      "max_w": 152,
-      "max_h": 901,
-      "center_y": 708,
+    "top": {
+      "max_w": 231,
+      "max_h": 635,
+      "center_y": 381,
       "rotate": -90
     },
-    "top": {
-      "max_w": 219,
-      "max_h": 129,
-      "center_y": 97,
-      "rotate": 0
+    "game": {
+      "max_w": 210,
+      "max_h": 476,
+      "center_y": 969,
+      "rotate": -90
     },
     "bottom": {
-      "max_w": 182,
-      "max_h": 90,
-      "center_y": 1223,
-      "rotate": 0
+      "max_w": 126,
+      "max_h": 222,
+      "center_y": 1382,
+      "rotate": -90
     },
     "logo_alpha": 1.0
   }
