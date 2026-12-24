@@ -159,3 +159,24 @@ class TestControl:
         config.save_config({"cover_fit": "stretch"})
         tab._restore_config()
         assert tab._cover_fit_var.get() == "auto"
+
+    def test_render_from_the_window(self, app, tab, tmp_path):
+        tab._start_render()
+        wait(app, lambda: not tab._rendering)
+        assert sorted(f.name for f in (tmp_path / "out").iterdir()) == ["a.webp", "b.webp"]
+        assert "2 ok" in tab._log_box.get("1.0", "end")
+
+    def test_cancel(self, app, tab):
+        tab._workers_var.set("1")
+        tab._start_render()
+        tab._cancel_render()
+        wait(app, lambda: not tab._rendering)
+        assert "cancelled" in tab._log_box.get("1.0", "end")
+
+    def test_reason_reaches_the_user_when_the_batch_cannot_start(self, app, tab, monkeypatch):
+        shown = []
+        monkeypatch.setattr(tab, "_show_summary", shown.append)
+        tab._output_var.set(tab._covers_var.get())
+        tab._start_render()
+        wait(app, lambda: not tab._rendering)
+        assert "outside the covers directory" in shown[0]["errors"][0]

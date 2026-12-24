@@ -36,6 +36,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Typing a path in the GUI no longer freezes the window while the folder is read.
 - The GUI follows the cover fit of the profile (`auto`) instead of always using `stretch`.
 - All the texts of the GUI are in English.
+- The GUI looks for marquees in `data/inputs/marquees` by default, as the CLI does.
 
 ### Changed
 

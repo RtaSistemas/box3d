@@ -191,7 +191,7 @@ class ControlTab:
 
         self._covers_var   = ctk.StringVar(value=str(_DATA / "inputs" / "covers"))
         self._output_var   = ctk.StringVar(value=str(_DATA / "output" / "converted"))
-        self._marquees_var = ctk.StringVar(value="")
+        self._marquees_var = ctk.StringVar(value=str(_DATA / "inputs" / "marquees"))
         self._names_var    = ctk.StringVar(value="")
 
         r = self._path_field(self._cfg, "Covers directory *",          self._covers_var,   r)
