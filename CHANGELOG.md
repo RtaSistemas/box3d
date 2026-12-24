@@ -23,6 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - The output directory can no longer be the covers directory or inside it: a box with the same name and
   format replaced the original cover, and the next batch made boxes of boxes.
+- Covers photographed with a phone are no longer rendered lying down (JPEG rotation tag).
 
 ## [3.0.8RC] — 2026-12
 

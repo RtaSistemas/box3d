@@ -99,6 +99,7 @@ def _safe_open(path: Path) -> Image:
     if oversized:
         img.transform(resize=f"{_MAX_DIM}x{_MAX_DIM}>")
 
+    img.auto_orient()   # photos: apply the rotation that the camera only wrote down
     img.reset_coords()
     img.transform_colorspace("srgb")
     img.alpha_channel = "set"

@@ -2474,3 +2474,15 @@ class TestReviewFixes:
             pipe.render_test()
         assert [f.name for f in covers.rglob("*")] == ["game.webp"]
         assert (covers / "game.webp").read_bytes() == before
+
+    def test_photo_rotation_is_applied(self, tmp_path):
+        """Photos taken with the phone upright were rendered lying down."""
+        import struct
+        from core.pipeline import _safe_open
+        with solid_rgb((60, 40), (255, 0, 0)) as img:
+            data = img.make_blob("jpeg")
+        exif = b"Exif\0\0MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x0112, 3, 1, 6, 0, 0)
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(data[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + data[2:])
+        with _safe_open(path) as img:
+            assert img.size == (40, 60)
