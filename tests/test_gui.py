@@ -112,3 +112,38 @@ class TestDesigner:
         spine = tab._engine.objects[0]
         data  = tab._engine.build_profile("new", tab._gather_extras())
         assert data["spine"] == {"width": spine["w"], "height": spine["h"]}
+
+class TestControl:
+
+    @pytest.fixture
+    def tab(self, app, tmp_path):
+        tab = app._control_tab
+        for name in ("covers", "marquees"):
+            (tmp_path / name).mkdir()
+        for name in ("a", "b"):
+            shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{name}.webp")
+        tab._profile_var.set("mvs")
+        tab._covers_var.set(str(tmp_path / "covers"))
+        tab._output_var.set(str(tmp_path / "out"))
+        tab._marquees_var.set(str(tmp_path / "marquees"))
+        return tab
+
+    def test_typing_a_path_does_not_wait_for_the_folder(self, app, tab, tmp_path, monkeypatch):
+        """Every key pressed listed the covers and froze the window."""
+        import gui.control_tab as ct
+        shutil.copy(ASSETS / "marquee.webp", tmp_path / "marquees" / "A.WEBP")
+        calls, real = [], ct.missing_marquees
+
+        def slow(*args):
+            calls.append(args)
+            time.sleep(0.3)
+            return real(*args)
+
+        monkeypatch.setattr(ct, "missing_marquees", slow)
+        start = time.monotonic()
+        for end in ("", "x", ""):
+            tab._covers_var.set(str(tmp_path / "covers") + end)
+        assert time.monotonic() - start < 0.2
+        wait(app, lambda: "1/2" in tab._marq_summary_lbl.cget("text"))
+        assert len(calls) == 1
+        assert tab._marq_detail_box.get("1.0", "end").strip() == "✘ b"

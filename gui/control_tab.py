@@ -32,7 +32,7 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import WARP_KERNELS, RenderOptions  # noqa: E402
-from core.pipeline import RenderPipeline, check_covers  # noqa: E402
+from core.pipeline import RenderPipeline, check_covers, missing_marquees  # noqa: E402
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
@@ -61,6 +61,8 @@ class ControlTab:
         self._rendering        = False
         self._cancel_event     = threading.Event()
         self._queue: queue.Queue[dict] = queue.Queue()
+        self._scan_timer:  str | None         = None
+        self._scan_result: queue.Queue | None = None
         self._profiles_map:   dict    = {}
         self._current_format  = "webp"
         self._last_output_dir: Path | None = None
@@ -1079,69 +1081,60 @@ class ControlTab:
     # =========================================================================
 
     def _scan_marquee_coverage(self, *_) -> None:
-        """Check which covers have a matching marquee; update the coverage panel."""
-        covers_raw   = self._covers_var.get().strip()
-        marquees_raw = self._marquees_var.get().strip()
+        """Schedule the check of which covers have a marquee, for when the typing stops."""
+        if self._scan_timer:
+            self._parent.after_cancel(self._scan_timer)
+        self._scan_timer = self._parent.after(400, self._start_scan)
 
-        covers_dir   = Path(covers_raw)   if covers_raw   else None
-        marquees_dir = Path(marquees_raw) if marquees_raw else None
-
-        profile_name = self._profile_var.get()
-        profile      = self._profiles_map.get(profile_name)
-        fallback_dir = (profile.root / "assets") if profile else None
-
-        if not covers_dir or not covers_dir.is_dir():
-            self._marq_summary_lbl.configure(text="—  (set covers dir first)")
-            self._marq_detail_box.configure(state="normal")
-            self._marq_detail_box.delete("1.0", "end")
-            self._marq_detail_box.configure(state="disabled")
+    def _start_scan(self) -> None:
+        """Read the folders in a thread: large or network ones would freeze the window."""
+        self._scan_timer  = None
+        self._scan_result = result = queue.Queue()   # an older scan answers to its own queue
+        covers   = self._covers_var.get().strip()
+        marquees = self._marquees_var.get().strip()
+        profile  = self._profiles_map.get(self._profile_var.get())
+        if profile is None or not covers or not Path(covers).is_dir():
+            self._show_coverage("—  (set covers dir first)")
             return
 
-        IMG_EXTS = {".webp", ".png", ".jpg", ".jpeg", ".bmp", ".tiff"}
-        covers = [p for p in covers_dir.rglob("*") if p.suffix.lower() in IMG_EXTS]
+        def scan() -> None:
+            try:
+                result.put(missing_marquees(
+                    Path(covers), Path(marquees) if marquees else None, profile))
+            except Exception as exc:
+                result.put(exc)
 
-        if not covers:
-            self._marq_summary_lbl.configure(text="0 covers found")
-            self._marq_detail_box.configure(state="normal")
-            self._marq_detail_box.delete("1.0", "end")
-            self._marq_detail_box.configure(state="disabled")
+        self._show_coverage("Checking…")
+        threading.Thread(target=scan, daemon=True).start()
+        self._poll_scan(result)
+
+    def _poll_scan(self, result: queue.Queue) -> None:
+        if result is not self._scan_result:
             return
+        try:
+            answer = result.get_nowait()
+        except queue.Empty:
+            self._parent.after(100, self._poll_scan, result)
+            return
+        if isinstance(answer, Exception):
+            self._show_coverage(f"Cannot read the folder: {answer}", _ERROR)
+            return
+        total, missing = answer
+        if not total:
+            self._show_coverage("0 covers found")
+            return
+        pct    = int((total - len(missing)) / total * 100)
+        color  = _OK if pct == 100 else (_WARN if pct >= 50 else _ERROR)
+        detail = "\n".join(f"✘ {s}" for s in missing[:20]) or "✔ All covers have marquees"
+        if len(missing) > 20:
+            detail += f"\n… +{len(missing) - 20} more"
+        self._show_coverage(f"{total - len(missing)}/{total} covered ({pct}%)", color, detail)
 
-        missing: list[str] = []
-        found = 0
-        for cover in covers:
-            stem = cover.stem
-            has_marquee = False
-            if marquees_dir and marquees_dir.is_dir():
-                for ext in (".png", ".webp", ".jpg", ".jpeg"):
-                    if (marquees_dir / f"{stem}{ext}").is_file():
-                        has_marquee = True
-                        break
-            if not has_marquee and fallback_dir and fallback_dir.is_dir():
-                for pat in ("logo_game.png", "logo_game.webp"):
-                    if (fallback_dir / pat).is_file():
-                        has_marquee = True
-                        break
-            if has_marquee:
-                found += 1
-            else:
-                missing.append(stem)
-
-        total = len(covers)
-        pct   = int(found / total * 100) if total else 0
-        color = _OK if pct == 100 else (_WARN if pct >= 50 else _ERROR)
-        self._marq_summary_lbl.configure(
-            text=f"{found}/{total} covered ({pct}%)", text_color=color,
-        )
-
+    def _show_coverage(self, summary: str, color: str = _DIM, detail: str = "") -> None:
+        self._marq_summary_lbl.configure(text=summary, text_color=color)
         self._marq_detail_box.configure(state="normal")
         self._marq_detail_box.delete("1.0", "end")
-        if missing:
-            self._marq_detail_box.insert("end", "\n".join(f"✘ {s}" for s in missing[:20]))
-            if len(missing) > 20:
-                self._marq_detail_box.insert("end", f"\n… +{len(missing) - 20} more")
-        else:
-            self._marq_detail_box.insert("end", "✔ All covers have marquees")
+        self._marq_detail_box.insert("end", detail)
         self._marq_detail_box.configure(state="disabled")
 
     # =========================================================================
