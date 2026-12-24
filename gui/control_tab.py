@@ -538,6 +538,8 @@ class ControlTab:
             names    = registry.names()
             self._profiles_map = {n: registry.get(n) for n in names}
             self._profile_combo.configure(values=names)
+            for name, reason in registry.skipped.items():
+                self._log(f"⚠  Profile {name} cannot be used: {reason}")
             if names:
                 target = prev if prev in names else names[0]
                 self._profile_var.set(target)

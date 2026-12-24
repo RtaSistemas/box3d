@@ -24,6 +24,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The output directory can no longer be the covers directory or inside it: a box with the same name and
   format replaced the original cover, and the next batch made boxes of boxes.
 - Covers photographed with a phone are no longer rendered lying down (JPEG rotation tag).
+- One invalid `profile.json` no longer stops the program, and `profiles validate` reports every profile that
+  cannot be used and why: wrong values, logo slots outside the spine, a template of another size.
+- A profile without `spine_layout` and with a spine shorter than 780 px failed on every cover.
 
 ## [3.0.8RC] — 2026-12
 

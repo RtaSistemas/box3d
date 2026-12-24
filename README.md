@@ -278,7 +278,7 @@ box3d render -p dvd -i ~/covers -o ~/boxes --skip-existing
 
 ```bash
 box3d profiles list       # List all discovered profiles with dimensions
-box3d profiles validate   # Verify each profile's template.png exists and geometry is within OOM bounds
+box3d profiles validate   # Report profiles that cannot be used and why
 ```
 
 ---

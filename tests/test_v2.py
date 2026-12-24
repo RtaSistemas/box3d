@@ -2486,3 +2486,33 @@ class TestReviewFixes:
         path.write_bytes(data[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + data[2:])
         with _safe_open(path) as img:
             assert img.size == (40, 60)
+
+    @pytest.mark.parametrize("change, reason", [
+        (None,                                                    "JSON object"),
+        ({"cover_fit": "wide"},                                   "cover_fit"),
+        ({"spine_source": "top"},                                 "spine_source"),
+        ({"cover": {"width": 0, "height": 880}},                  "must be positive"),
+        ({"spine_layout": {"top": {"max_w": 80, "max_h": 90, "center_y": 9999}}}, "center_y=9999"),
+        ({"spine_layout": {"logo_alpha": 2}},                     "logo_alpha"),
+        ({"template_size": {"width": 300, "height": 300}},        "template.png is 703x1000"),
+    ])
+    def test_bad_profile_is_reported_and_the_others_still_load(
+        self, tmp_path, caplog, change, reason,
+    ):
+        """A list in profile.json stopped the program; the others failed on every cover."""
+        import shutil
+        from cli.main import cmd_profiles_validate
+        for name in ("mvs", "bad"):
+            shutil.copytree(PROFILES / "mvs", tmp_path / name)
+        path = tmp_path / "bad" / "profile.json"
+        data = json.loads(path.read_text(encoding="utf-8")) | {"name": "bad"}
+        path.write_text(json.dumps([] if change is None else data | change), encoding="utf-8")
+
+        registry = ProfileRegistry(tmp_path).load()
+        assert "mvs" in registry
+        assert cmd_profiles_validate(registry) == 1
+        assert reason in caplog.text
+
+    def test_builtin_profiles_pass_validation(self):
+        from cli.main import cmd_profiles_validate
+        assert cmd_profiles_validate(ProfileRegistry(PROFILES).load()) == 0

@@ -107,6 +107,20 @@ def _safe_open(path: Path) -> Image:
     return img
 
 
+def template_problem(profile: Profile) -> str | None:
+    """Why ``template.png`` does not fit the profile, or ``None`` when it does."""
+    geom = profile.geometry
+    try:
+        with _safe_open(profile.template_path) as img:
+            size = img.size
+    except Exception as exc:
+        return f"template.png cannot be read: {exc}"
+    if size != (geom.template_w, geom.template_h):
+        return (f"template.png is {size[0]}x{size[1]}, but template_size says "
+                f"{geom.template_w}x{geom.template_h}")
+    return None
+
+
 def _encode(img: Image, output_format: str) -> bytes:
     """Encode the finished render as WebP or 8-bit PNG."""
     img.depth = 8

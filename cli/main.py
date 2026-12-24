@@ -364,35 +364,20 @@ def cmd_profiles_list(registry: ProfileRegistry) -> int:
 
 
 def cmd_profiles_validate(registry: ProfileRegistry) -> int:
-    """Validate every loaded profile: template exists + geometry within OOM bounds."""
-    errors = 0
-    for name in registry.names():
-        prof = registry.get(name)
-        g    = prof.geometry
-
-        if not prof.template_path.exists():
-            log.error("  [%s] template NOT FOUND: %s", name, prof.template_path)
-            errors += 1
+    """Report every profile that cannot be used or whose template does not fit."""
+    from core.pipeline import template_problem
+    problems = dict(registry.skipped)
+    for prof in registry.all():
+        if problem := template_problem(prof):
+            problems[prof.name] = problem
         else:
-            log.info("  [%s] template OK  (%s)", name, prof.template_path.name)
+            log.info("  [%s] OK", prof.name)
 
-        for label, w, h in (
-            ("template", g.template_w, g.template_h),
-            ("spine",    g.spine_w,    g.spine_h),
-            ("cover",    g.cover_w,    g.cover_h),
-        ):
-            if w > 8192 or h > 8192:
-                log.error("  [%s] %s dimension %dx%d exceeds 8192px OOM limit",
-                          name, label, w, h)
-                errors += 1
-            else:
-                log.info("  [%s] %s OK  (%dx%d)", name, label, w, h)
-
-    if errors:
-        log.error("Validation FAILED: %d error(s) across %d profile(s).",
-                  errors, len(registry))
+    for name, problem in problems.items():
+        log.error("  [%s] %s", name, problem)
+    if problems:
+        log.error("Validation FAILED: %d profile(s) with problems.", len(problems))
         return 1
-
     log.info("All %d profile(s) passed validation.", len(registry))
     return 0
 
@@ -423,7 +408,8 @@ def main() -> None:
         sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "check"))
+    _check_imagemagick(required=args.command in ("render", "check")
+                       or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
     if args.command in ("render", "check", "profiles"):

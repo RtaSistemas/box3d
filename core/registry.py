@@ -41,6 +41,7 @@ class ProfileRegistry:
     def __init__(self, profiles_dir: str | Path) -> None:
         self._dir     = Path(profiles_dir)
         self._profiles: dict[str, Profile] = {}
+        self.skipped:   dict[str, str]     = {}   # directory name → why it cannot be used
 
     def load(self) -> "ProfileRegistry":
         if not self._dir.is_dir():
@@ -57,7 +58,7 @@ class ProfileRegistry:
                 log.debug("Skipping %s — no profile.json", entry.name)
                 continue
             if not template_path.exists():
-                log.warning("Skipping %s — no template.png", entry.name)
+                self._skip(entry.name, "no template.png")
                 continue
                 
             try:
@@ -68,14 +69,15 @@ class ProfileRegistry:
                          profile.geometry.template_w,
                          profile.geometry.template_h)
                 loaded += 1
-            except ProfileError as exc:
-                log.warning("Skipping %s — %s", entry.name, exc)
-            except ValueError as exc:
-                # Captura a rejeição de OOM Hardening do models.py
-                log.warning("Skipping %s — Exceeds limits: %s", entry.name, exc)
+            except (ProfileError, OSError, ValueError) as exc:
+                self._skip(entry.name, str(exc))
 
         log.info("Registry: %d profile(s) loaded from %s", loaded, self._dir)
         return self
+
+    def _skip(self, name: str, reason: str) -> None:
+        self.skipped[name] = reason
+        log.warning("Skipping %s — %s", name, reason)
 
     def get(self, name: str) -> Profile:
         if name not in self._profiles:
@@ -109,6 +111,9 @@ def _load_profile(directory: Path, json_path: Path) -> Profile:
     except json.JSONDecodeError as exc:
         raise ProfileError(f"Invalid JSON in {json_path}: {exc}") from exc
 
+    if not isinstance(data, dict):
+        raise ProfileError(f"{json_path} must contain a JSON object")
+
     raw_name = data.get("name", directory.name)
     
     # Path Traversal Mitigation: Sanitização rigorosa via Regex
@@ -118,7 +123,8 @@ def _load_profile(directory: Path, json_path: Path) -> Profile:
 
     try:
         geometry = _parse_geometry(data)
-        layout   = _parse_layout(data)
+        layout   = _parse_layout(data, geometry.spine_h)
+        _check_layout(layout, geometry.spine_h)
     except (KeyError, TypeError, ValueError) as exc:
         raise ProfileError(f"Schema error in {json_path}: {exc}") from exc
 
@@ -158,7 +164,20 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
     )
 
 
-def _parse_layout(data: dict) -> SpineLayout:
+def _check_layout(layout: SpineLayout, spine_h: int) -> None:
+    """Reject what ``build_spine`` would refuse on every cover."""
+    if not 0.0 <= layout.logo_alpha <= 1.0:
+        raise ValueError(f"logo_alpha={layout.logo_alpha} is out of bounds [0, 1]")
+    for name in ("game", "top", "bottom"):
+        slot = getattr(layout, name)
+        if slot.max_w < 1 or slot.max_h < 1:
+            raise ValueError(f"spine_layout.{name}: max_w and max_h must be positive")
+        if not 0 <= slot.center_y <= spine_h:
+            raise ValueError(f"spine_layout.{name}: center_y={slot.center_y} is outside "
+                             f"the spine (0 to {spine_h})")
+
+
+def _parse_layout(data: dict, spine_h: int) -> SpineLayout:
     def _slot(d: dict) -> LogoSlot:
         return LogoSlot(
             max_w    = int(d["max_w"]),
@@ -175,9 +194,12 @@ def _parse_layout(data: dict) -> SpineLayout:
     elif not isinstance(sl, dict):
         raise TypeError(f"A chave 'spine_layout' deve ser um objecto/dicionário, recebido: {type(sl).__name__}")
 
+    def _y(fraction: float) -> int:
+        return round(spine_h * fraction)
+
     return SpineLayout(
-        game   = _slot(sl.get("game",   {"max_w": 80, "max_h": 320, "center_y": 453})),
-        top    = _slot(sl.get("top",    {"max_w": 80, "max_h": 120, "center_y": 150})),
-        bottom = _slot(sl.get("bottom", {"max_w": 80, "max_h": 80,  "center_y": 780})),
+        game   = _slot(sl.get("game",   {"max_w": 80, "max_h": 320, "center_y": _y(0.52)})),
+        top    = _slot(sl.get("top",    {"max_w": 80, "max_h": 120, "center_y": _y(0.17)})),
+        bottom = _slot(sl.get("bottom", {"max_w": 80, "max_h": 80,  "center_y": _y(0.89)})),
         logo_alpha = float(sl.get("logo_alpha", 0.85)),
     )
