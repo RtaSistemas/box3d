@@ -1,6 +1,6 @@
 {
   "name": "case-clear",
-  "description": "Clear case with Switch-like proportions and red spine (original drawing)",
+  "description": "Clear case with Switch-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
@@ -53,7 +53,6 @@
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "spine_color": "#d5111b",
   "cover_aspect": 0.624,
   "cover_fit": "stretch",
   "spine_layout": {

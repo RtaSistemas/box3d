@@ -63,7 +63,7 @@ Profiles are self-contained directories in `profiles/<name>/`:
 - `template.png` — RGBA box template (user-editable copy is created on first run)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and eight original drawings: `dvd-hd`, `bluray`, `case-white`, `case-clear`, `case-red`, `case-red-band`, `cardboard`, `cardboard-wide`
+Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and seven original drawings: `dvd-hd`, `bluray`, `case-white`, `case-clear`, `case-red`, `cardboard`, `cardboard-wide`
 
 New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
 

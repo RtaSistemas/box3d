@@ -77,9 +77,8 @@ Built-in profiles:
 | `dvd-hd` | DVD case, high resolution | 1 172 × 2 000 px |
 | `bluray` | Blu-ray-style case, blue | 1 283 × 2 000 px |
 | `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px |
-| `case-clear` | Clear case with a red spine, Switch-like | 977 × 2 000 px |
+| `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px |
 | `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px |
-| `case-red-band` | Same, with a red band above the cover | 977 × 2 000 px |
 | `cardboard` | Upright cardboard box | 1 260 × 2 000 px |
 | `cardboard-wide` | Landscape cardboard box | 1 608 × 1 500 px |
 

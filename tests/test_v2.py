@@ -95,8 +95,7 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
-DRAWN_PROFILES = ["dvd-hd", "bluray", "case-white", "case-clear", "case-red",
-                  "case-red-band", "cardboard", "cardboard-wide"]
+DRAWN_PROFILES = ["dvd-hd", "bluray", "case-white", "case-clear", "case-red", "cardboard", "cardboard-wide"]
 
 
 class TestRegistry:

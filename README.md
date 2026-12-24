@@ -557,7 +557,7 @@ box3d/
 │   │       └── logo_game.png
 │   ├── arcade/          ← Arcade cabinet  665 × 907 px
 │   ├── dvd/             ← DVD case  633 × 907 px
-│   └── …                ← eight more, see Built-in profiles
+│   └── …                ← seven more, see Built-in profiles
 │
 ├── tools/
 │   └── box3d_designer_pro/
@@ -632,13 +632,12 @@ transparent canvas  (template_size)
 | `dvd-hd` | DVD case, high resolution | 1 172 × 2 000 px | stretch | left |
 | `bluray` | Blu-ray-style case, blue | 1 283 × 2 000 px | stretch | left |
 | `case-white` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
-| `case-clear` | Clear case with a red spine, Switch-like | 977 × 2 000 px | stretch | left |
+| `case-clear` | Clear case, Switch-like proportions | 977 × 2 000 px | stretch | left |
 | `case-red` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
-| `case-red-band` | Same, with a red band above the cover | 977 × 2 000 px | stretch | left |
 | `cardboard` | Upright cardboard box | 1 260 × 2 000 px | stretch | left |
 | `cardboard-wide` | Landscape cardboard box | 1 608 × 1 500 px | stretch | left |
 
-The last eight are original drawings, without brands or third-party artwork.
+The last seven are original drawings, without brands or third-party artwork.
 
 ### Folder structure
 

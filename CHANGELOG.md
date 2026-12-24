@@ -28,8 +28,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. White
   titles have no outline on a dark plain spine.
-- **Eight new profiles** — `dvd-hd`, `bluray`, `case-white` (clear, DS-like), `case-clear`
-  (Switch-like), `case-red` and `case-red-band` (Switch-2-like), `cardboard` and `cardboard-wide`: original drawings, 1500 to 2000 px high.
+- **Seven new profiles** — `dvd-hd`, `bluray`, `case-white` (clear, DS-like), `case-clear`
+  (Switch-like), `case-red` (Switch-2-like), `cardboard` and `cardboard-wide`: original drawings, 1500 to 2000 px high.
 - **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
 - **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
