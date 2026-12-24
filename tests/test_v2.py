@@ -1777,6 +1777,20 @@ class TestCoverCheck:
         big = replace(q, **{k: tuple(3 * v for v in getattr(q, k)) for k in ("tl", "tr", "br", "bl")})
         assert not build_report(stats, {}, replace(geom, cover_quad=big)).clean
 
+    @pytest.mark.parametrize("size, found", [
+        ((1410, 2000), None), ((1300, 2000), None), ((1550, 2000), None),
+        ((2000, 2000), "too wide"), ((1000, 2000), "too tall"),
+    ])
+    def test_cover_of_another_format_is_reported(self, size, found):
+        """A square cover in a tall box is stretched; small differences between scans are not."""
+        from dataclasses import replace
+        from core.triage import CoverStats, build_report
+        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        stats = {Path("a.png"): CoverStats(*size, 0.2, 0.4, 1)}
+        problems = build_report(stats, {}, geom).problems.get("a.png", [])
+        assert [p for p in problems if "wrong shape" in p and found in p] if found else not problems
+        assert build_report(stats, {}, replace(geom, cover_aspect=None)).clean
+
     def test_stop_event_ends_the_check_early(self, covers):
         from threading import Event
         from core.pipeline import check_covers

@@ -136,7 +136,7 @@ Examples:
 
     # --- Check ---
     check_p = subparsers.add_parser(
-        "check", help="Report small, blurry, blank, unreadable or duplicate covers")
+        "check", help="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers")
     check_p.add_argument("--profile", "-p", required=True,
                          help="Profile the covers are meant for (sets the size they need)")
     check_p.add_argument("--input", "-i", type=str,

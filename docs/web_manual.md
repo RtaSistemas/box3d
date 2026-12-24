@@ -208,8 +208,8 @@ image becomes larger to make room for them.
 
 ## Checking the Covers
 
-Click **🔍 Check covers** before a long render. The log lists covers that are small for the profile,
-blurry, blank, unreadable, look alike or would write the same output file. Nothing is changed.
+Click **🔍 Check covers** before a long render. The log lists covers that are small or have the
+wrong shape for the profile, blurry, blank, unreadable, look alike or would write the same output file. Nothing is changed.
 
 ---
 

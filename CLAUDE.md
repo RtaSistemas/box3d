@@ -322,7 +322,7 @@ box3d render --profile <name>
   --verbose               DEBUG-level logging
   --log-file <path>       Write log to file
 
-box3d check --profile <name>  Report small, blurry, blank, unreadable or duplicate covers
+box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
 box3d profiles list       List all discovered profiles
 box3d profiles validate   Check template.png exists for each profile

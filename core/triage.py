@@ -17,6 +17,7 @@ from core.models import ProfileGeometry
 _MIN_CONTRAST    = 0.02   # below: practically a single colour
 _MIN_SHARPNESS   = 0.12   # below: visibly out of focus (sharp artwork measures 0.16 or more)
 _MAX_ENLARGEMENT = 1.25   # above: the box face shows the missing pixels
+_MAX_DISTORTION  = 1.15   # above: stretched artwork looks wrong (scans of one format vary less)
 _MAX_DISTANCE    = 6      # of 64 fingerprint bits; at most this many differ = look-alike
 
 
@@ -94,6 +95,12 @@ def _problems(s: CoverStats, geom: ProfileGeometry) -> list[str]:
     )
     if enlargement > _MAX_ENLARGEMENT:
         found.append(f"small ({s.width}x{s.height}, enlarged {enlargement:.1f}x)")
+    # Without the real proportions there is nothing to compare: perspective narrows the quad.
+    if geom.cover_aspect is not None:
+        ratio = s.width / s.height / geom.cover_aspect
+        if max(ratio, 1 / ratio) > _MAX_DISTORTION:
+            found.append(f"wrong shape for this box ({s.width}x{s.height}, "
+                         f"{'too wide' if ratio > 1 else 'too tall'})")
     if s.sharpness < _MIN_SHARPNESS:
         found.append("blurry")
     return found

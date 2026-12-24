@@ -52,7 +52,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
 | **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
 | **Spine title** | `--spine-title` writes the game name on spines without a logo, as large as fits, on one or two lines |
-| **Cover check** | `box3d check` reports small, blurry, blank, unreadable and duplicate covers before a batch |
+| **Cover check** | `box3d check` reports small, wrong-shape, blurry, blank, unreadable and duplicate covers before a batch |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
@@ -276,6 +276,7 @@ a file. Exit code `1` means that something was found.
 | Finding | Meaning |
 |---|---|
 | `small` | The cover must be enlarged more than 1.25x to fill the box face of that profile |
+| `wrong shape` | Proportions more than 15 % away from the box, for example a square cover with `dvd` (needs `cover_aspect` in the profile) |
 | `blurry` | Visibly out of focus |
 | `blank` | Practically a single colour |
 | `unreadable` | Corrupt, truncated or not a supported image |

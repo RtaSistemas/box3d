@@ -27,6 +27,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Wrong-shape warning** — `box3d check` (CLI, web, GUI) reports covers whose proportions do not
+  match the box of the profile and would be stretched.
 - **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
   every current option, with full-screen zoom that also works on phones. `--covers` uses your covers.
 - **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
