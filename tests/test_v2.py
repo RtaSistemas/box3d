@@ -95,7 +95,7 @@ class TestModels:
 # core/registry
 # ===========================================================================
 
-DRAWN_PROFILES = ["dvd-hd", "bluray", "ds", "switch", "switch2", "superfamicom", "snes"]
+DRAWN_PROFILES = ["dvd-hd", "bluray", "ds", "switch", "switch2", "wii", "wii-red", "superfamicom", "snes"]
 
 
 class TestRegistry:
@@ -209,8 +209,9 @@ class TestRegistry:
         assert tuple(out[2, 2]) == (0xd5, 0x11, 0x1b, 255)
         assert out[p.layout.game.center_y, geom.spine_w // 2, 1] > 150
 
-    @pytest.mark.parametrize("color, outlined", [(None, True), ("#d5111b", False), ("#ffe000", True)])
-    def test_title_outline_depends_on_the_spine(self, monkeypatch, color, outlined):
+    @pytest.mark.parametrize("color, dark, outlined", [
+        (None, False, True), ("#d5111b", False, False), ("#f4f4f5", True, False)])
+    def test_title_style_depends_on_the_spine(self, monkeypatch, color, dark, outlined):
         from dataclasses import replace
         from core.pipeline import _safe_open
         from engine import compositor
@@ -221,6 +222,7 @@ class TestRegistry:
         compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(),
                                  template_img=_safe_open(p.template_path), title="Go")
         assert seen["outline"] is outlined
+        assert (seen["color"] != "white") is dark
 
     def test_get_unknown_raises(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -1811,7 +1813,7 @@ class TestSpineTitle:
     def test_dash_is_dropped_at_the_line_break(self, monkeypatch):
         import engine.title as title
         drawn = []
-        monkeypatch.setattr(title, "_draw", lambda text, font, size, _outlined: drawn.append(text))
+        monkeypatch.setattr(title, "_draw", lambda text, font, size, *_: drawn.append(text))
         title.render_title("Metal Slug X - Super Vehicle-001", 281, 79)
         assert drawn == ["Metal Slug X\nSuper Vehicle-001"]
 

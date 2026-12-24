@@ -25,9 +25,9 @@ _OVERSIZE    = 2      # drawn larger than the slot; pasting the logo shrinks it 
 
 
 def render_title(text: str, width: int, height: int, font: Path | None = None,
-                 outline: bool = True) -> Image | None:
+                 color: str = "white", outline: bool = True) -> Image | None:
     """
-    Return *text* as a white, optionally outlined, transparent image for a *width* × *height* slot.
+    Return *text* as a *color*, optionally outlined, transparent image for a *width* × *height* slot.
 
     The text is broken into two lines when that allows larger letters.  The
     image is larger than the slot, never smaller, so shrinking it to fit fills
@@ -49,7 +49,7 @@ def render_title(text: str, width: int, height: int, font: Path | None = None,
         for i in range(1, len(words)) if words[i] != "-"]
     # Largest letters first; among equals, the split with the shortest longest line.
     size, _, lines = max(_fitting_size(s, path, width, height) + (s,) for s in splits)
-    return _draw(lines, path, size * _OVERSIZE, outline)
+    return _draw(lines, path, size * _OVERSIZE, color, outline)
 
 
 def _drawing(font: str, size: float) -> Drawing:
@@ -73,7 +73,7 @@ def _fitting_size(text: str, font: str, width: int, height: int) -> tuple[float,
     return min(100 * width / needed, height / (lines * _LINE_HEIGHT)), -needed
 
 
-def _draw(text: str, font: str, size: float, outlined: bool) -> Image:
+def _draw(text: str, font: str, size: float, color: str, outlined: bool) -> Image:
     margin = round(size)
     lines  = text.split("\n")
     img = Image(width=round(_text_width(text, font, size)) + 2 * margin,
@@ -81,6 +81,7 @@ def _draw(text: str, font: str, size: float, outlined: bool) -> Image:
                 background=Color("transparent"))
     for outline in (True, False) if outlined else (False,):   # the outline goes below every letter
         with _drawing(font, size) as draw:
+            draw.fill_color = Color(color)
             if outline:
                 draw.stroke_color = draw.fill_color = Color("black")
                 draw.stroke_width = 2 * _OUTLINE * size

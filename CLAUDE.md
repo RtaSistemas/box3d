@@ -39,7 +39,7 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
-| `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, outlined; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
+| `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`, `designer`, `serve`), logging config |
@@ -63,7 +63,7 @@ Profiles are self-contained directories in `profiles/<name>/`:
 - `template.png` — RGBA box template (user-editable copy is created on first run)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and seven original drawings: `dvd-hd`, `bluray`, `ds`, `switch`, `switch2`, `superfamicom`, `snes`
+Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, `dvd`, and nine original drawings: `dvd-hd`, `bluray`, `ds`, `switch`, `switch2`, `wii`, `wii-red`, `superfamicom`, `snes`
 
 New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
 

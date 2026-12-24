@@ -632,8 +632,10 @@ transparent canvas  (template_size)
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px | stretch | left |
 | `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px | stretch | left |
 | `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px | stretch | left |
-| `switch` | Clear case, Switch-like proportions | 977 × 2 000 px | stretch | left |
+| `switch` | Clear case, red spine, Switch-like | 1 048 × 2 000 px | stretch | left |
 | `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px | stretch | left |
+| `wii` | White DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
+| `wii-red` | Red DVD-size case, Wii-like | 1 206 × 2 000 px | stretch | left |
 | `superfamicom` | Upright cardboard box, Super Famicom-like | 1 086 × 2 000 px | stretch | left |
 | `snes` | Landscape cardboard box, SNES-like, black spine | 1 945 × 1 600 px | stretch | left |
 
@@ -729,7 +731,7 @@ box3d render --profile ps2 --input tests/assets/ --output /tmp/ps2-test/
 | `spine` | `{width, height}` | yes | Logical spine strip dimensions |
 | `cover` | `{width, height}` | yes | On-screen size of the cover face |
 | `cover_aspect` | float | no | Real width ÷ height of the printed cover (DVD: `0.705`). Used by `fit` and `crop`; the quad is no substitute, because perspective narrows it |
-| `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title loses its outline on a dark colour |
+| `spine_color` | `#rrggbb` | no | Plain spine in this colour instead of the blurred cover; `--blur-radius` and `--darken` then have no effect. The title then has no outline: white on a dark colour, grey on a light one |
 | `spine_quad` | `{tl, tr, br, bl}` | yes | Spine warp target quad in template space |
 | `cover_quad` | `{tl, tr, br, bl}` | yes | Cover warp target quad in template space |
 | `spine_source_frac` | float | no | Fraction of cover width to sample (default `0.20`) |
