@@ -29,6 +29,11 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
+      - name: Install ImageMagick
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev
+
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
@@ -36,18 +41,15 @@ jobs:
         run: python -m pip install -e ".[dev,web]"
 
       - name: Run test suite
-        run: pytest tests/test_v2.py tests/test_web.py -v --tb=short
+        run: pytest tests/ -v --tb=short
 
   # ------------------------------------------------------------------
   # Build: compile standalone executables and publish the GitHub Release.
   # Runs only after the test gate passes.
   #
-  # pyvips loads libvips at runtime via cffi.dlopen() — a dynamic load
-  # that PyInstaller cannot trace statically.  hooks/hook-pyvips.py
-  # handles this: it runs during the PyInstaller build, finds the native
-  # library on the build machine (where libvips is in PATH/ldconfig),
-  # and places it at the bundle root so cffi.dlopen() and the OS dynamic
-  # linker can find it at runtime.  No file-copying steps are needed.
+  # Wand loads ImageMagick at runtime via ctypes, which PyInstaller cannot
+  # trace.  hooks/hook-wand.py bundles the library installed on the build
+  # machine and hooks/rthook_imagemagick.py makes the executable use it.
   # ------------------------------------------------------------------
   build:
     name: Build for ${{ matrix.os }}
@@ -91,46 +93,28 @@ jobs:
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
-      - name: Install libvips native library (Linux)
-        # libvips must be present on the build machine so that:
-        #   (a) pyvips can import successfully during the build, and
-        #   (b) hook-pyvips.py can resolve libvips.so.42 via ldconfig.
+      - name: Install ImageMagick (Linux)
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libvips libvips-dev
+          sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev
 
-      - name: Install libvips native library (Windows)
-        # libvips must be present on the build machine so that:
-        #   (a) pyvips can import successfully during the build, and
-        #   (b) hook-pyvips.py can find libvips-42.dll via VIPS_BIN or PATH.
-        # VIPS_BIN is written to GITHUB_ENV so hook Strategy 1 activates
-        # reliably even if PATH inheritance is inconsistent in the hook env.
+      - name: Install ImageMagick (Windows)
+        # MAGICK_HOME tells both Wand and hook-wand.py where the DLLs are.
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $version = "8.15.5"
-          $archive = "vips-dev-w64-web-${version}.zip"
-          $url = "https://github.com/libvips/build-win64-mxe/releases/download/v${version}/${archive}"
-          Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
-          Expand-Archive -Path $archive -DestinationPath C:\vips
-          $libvipsDll = Get-ChildItem -Path C:\vips -Recurse -Filter "libvips-42.dll" |
-                          Select-Object -First 1
-          if (-not $libvipsDll) { Write-Error "libvips-42.dll not found after extraction"; exit 1 }
-          $binPath = $libvipsDll.Directory.FullName
-          Write-Host "libvips bin dir: $binPath"
-          echo $binPath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "VIPS_BIN=$binPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          choco install imagemagick -y --no-progress
+          $dll = Get-ChildItem "C:\Program Files\ImageMagick-*" -Filter "*MagickWand*.dll" -Recurse |
+                   Select-Object -First 1
+          if (-not $dll) { Write-Error "MagickWand DLL not found"; exit 1 }
+          "MAGICK_HOME=$($dll.DirectoryName)" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install runtime dependencies, web + gui extras, and PyInstaller
-        # pyvips (Python CFFI bindings) is installed here; the native libvips
-        # library was installed in the platform-specific step above.
-        run: python -m pip install pyinstaller ".[web,gui,quality]"
+        run: python -m pip install pyinstaller ".[web,gui]"
 
-      - name: Verify pyvips loads on build machine
-        # Confirms libvips is in PATH/ldconfig before PyInstaller runs.
-        # If this fails the hook cannot collect the native library.
-        run: python -c "import pyvips; print('pyvips', pyvips.__version__, '— libvips OK')"
+      - name: Verify ImageMagick on the build machine
+        run: python -c "from cli.diagnostics import imagemagick_error as e; import sys; sys.exit(e())"
 
       - name: Build standalone executable (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -144,6 +128,7 @@ jobs:
             --add-data "web/ui:web/ui" \
             --add-data "tools:tools" \
             --additional-hooks-dir hooks \
+            --runtime-hook hooks/rthook_imagemagick.py \
             --hidden-import uvicorn.logging \
             --hidden-import uvicorn.loops \
             --hidden-import uvicorn.loops.auto \
@@ -155,7 +140,6 @@ jobs:
             --hidden-import uvicorn.lifespan \
             --hidden-import uvicorn.lifespan.on \
             --hidden-import fastapi \
-            --hidden-import pyvips \
             cli/main.py
 
       - name: Build standalone executable (Windows)
@@ -169,6 +153,7 @@ jobs:
             --add-data "web/ui;web/ui" `
             --add-data "tools;tools" `
             --additional-hooks-dir hooks `
+            --runtime-hook hooks/rthook_imagemagick.py `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops `
             --hidden-import uvicorn.loops.auto `
@@ -180,7 +165,6 @@ jobs:
             --hidden-import uvicorn.lifespan `
             --hidden-import uvicorn.lifespan.on `
             --hidden-import fastapi `
-            --hidden-import pyvips `
             cli/main.py
 
       - name: Build GUI executable (Linux)
@@ -194,9 +178,9 @@ jobs:
             --add-data "profiles:profiles" \
             --add-data "cli/instructions_template.txt:cli" \
             --additional-hooks-dir hooks \
+            --runtime-hook hooks/rthook_imagemagick.py \
             --collect-all customtkinter \
             --collect-all PIL \
-            --collect-all numpy \
             --hidden-import tkinter \
             --hidden-import _tkinter \
             --hidden-import tkinter.filedialog \
@@ -204,8 +188,6 @@ jobs:
             --hidden-import tkinter.colorchooser \
             --hidden-import PIL._tkinter_finder \
             --hidden-import PIL.ImageTk \
-            --hidden-import PIL.ImageFilter \
-            --hidden-import pyvips \
             --hidden-import core.pipeline \
             --hidden-import core.models \
             --hidden-import core.registry \
@@ -229,9 +211,9 @@ jobs:
             --add-data "profiles;profiles" `
             --add-data "cli/instructions_template.txt;cli" `
             --additional-hooks-dir hooks `
+            --runtime-hook hooks/rthook_imagemagick.py `
             --collect-all customtkinter `
             --collect-all PIL `
-            --collect-all numpy `
             --hidden-import tkinter `
             --hidden-import _tkinter `
             --hidden-import tkinter.filedialog `
@@ -239,8 +221,6 @@ jobs:
             --hidden-import tkinter.colorchooser `
             --hidden-import PIL._tkinter_finder `
             --hidden-import PIL.ImageTk `
-            --hidden-import PIL.ImageFilter `
-            --hidden-import pyvips `
             --hidden-import core.pipeline `
             --hidden-import core.models `
             --hidden-import core.registry `
@@ -249,6 +229,19 @@ jobs:
             --hidden-import engine.blending `
             --hidden-import engine.spine_builder `
             gui/app.py
+
+      - name: Smoke test the CLI executable
+        # Renders a real cover with the build machine's ImageMagick settings
+        # removed; an incomplete bundle must never be published.
+        shell: bash
+        run: |
+          unset MAGICK_HOME
+          mkdir -p smoke/in && cp tests/assets/cover.webp smoke/in/
+          cp dist/${{ matrix.build_name }}* smoke/
+          cd smoke
+          ./${{ matrix.build_name }} render --profile mvs --input in --output out
+          test -s out/cover.webp
+          grep -h "Library" data/output/logs/imagemagick_diagnostic_*.log | grep -i "_MEI"
 
       - name: Zip Windows GUI folder
         if: matrix.os == 'windows-latest'

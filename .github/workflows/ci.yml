@@ -42,11 +42,16 @@ jobs:
           # Cuts install time from ~30 s to ~5 s on cache hits.
           cache: "pip"
 
+      - name: Install ImageMagick
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libmagickwand-6.q16-dev
+
       - name: Upgrade pip
         run: python -m pip install --upgrade pip
 
       - name: Install package with dev dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,web]"
 
       - name: Run test suite
-        run: pytest tests/test_v2.py -v --tb=short
+        run: pytest tests/ -v --tb=short
