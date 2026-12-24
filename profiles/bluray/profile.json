@@ -1,77 +1,77 @@
 {
   "name": "bluray",
-  "description": "Blue Blu-ray-style case (original drawing)",
+  "description": "Blue Blu-ray case with PS4-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
   "template_size": {
-    "width": 1210,
+    "width": 1243,
     "height": 2000
   },
   "spine": {
     "width": 139,
-    "height": 1692
+    "height": 1762
   },
   "cover": {
-    "width": 1085,
-    "height": 1692
+    "width": 1104,
+    "height": 1762
   },
   "spine_quad": {
     "tl": [
-      10,
-      264
+      9,
+      171
     ],
     "tr": [
-      98,
-      276
+      93,
+      183
     ],
     "br": [
-      112,
-      1968
+      108,
+      1945
     ],
     "bl": [
       26,
-      1941
+      1917
     ]
   },
   "cover_quad": {
     "tl": [
-      98,
-      276
+      93,
+      183
     ],
     "tr": [
-      1183,
-      173
+      1197,
+      92
     ],
     "br": [
-      1169,
-      1738
+      1183,
+      1728
     ],
     "bl": [
-      112,
-      1968
+      108,
+      1945
     ]
   },
   "spine_source_frac": 0.2,
   "spine_source": "left",
-  "cover_aspect": 0.859,
+  "cover_aspect": 0.813,
   "cover_fit": "stretch",
   "spine_layout": {
     "game": {
       "max_w": 103,
-      "max_h": 1117,
-      "center_y": 931,
+      "max_h": 1163,
+      "center_y": 969,
       "rotate": -90
     },
     "top": {
       "max_w": 100,
-      "max_h": 169,
-      "center_y": 127,
+      "max_h": 176,
+      "center_y": 132,
       "rotate": 0
     },
     "bottom": {
       "max_w": 83,
-      "max_h": 118,
-      "center_y": 1607,
+      "max_h": 123,
+      "center_y": 1674,
       "rotate": 0
     },
     "logo_alpha": 1.0

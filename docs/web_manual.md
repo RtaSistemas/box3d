@@ -75,7 +75,7 @@ Built-in profiles:
 | `arcade` | Arcade cabinet | 665 × 907 px |
 | `dvd` | Standard DVD case | 633 × 907 px |
 | `dvd-hd` | DVD case, high resolution | 1 109 × 2 000 px |
-| `bluray` | Blu-ray-style case, blue | 1 210 × 2 000 px |
+| `bluray` | Blue Blu-ray case, PS4-like proportions | 1 243 × 2 000 px |
 | `ds` | Clear case, DS-like proportions | 1 314 × 1 600 px |
 | `switch` | Clear case, Switch-like proportions | 977 × 2 000 px |
 | `switch2` | Red case and spine, Switch-2-like | 977 × 2 000 px |
