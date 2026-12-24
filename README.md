@@ -44,13 +44,12 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Plugin profiles** | Add new box styles by dropping a directory into `profiles/` — zero code changes |
 | **Web Control Center** | Browser UI: profile selector, path validation, live progress, preview, file-manager integration |
 | **Parallel rendering** | `ThreadPoolExecutor` with configurable workers; `--workers auto` uses all CPU cores |
-| **Cached homography** | Perspective coefficients are cached with `lru_cache`; identical quads are computed once |
+| **ImageMagick engine** | Every image operation runs in ImageMagick, in-process through Wand; the cover is resampled only once, straight from the original pixels |
 | **Batch circuit breaker** | Aborts after 10 consecutive errors or when errors exceed 20 % of processed files |
 | **OOM hardening** | Hard 8 192 px ceiling at two independent layers; immune to pixel-bomb inputs |
-| **Zero-disk-churn** | All intermediate images live in RAM as `PIL.Image` objects — no temp files |
-| **Linear-light blending** | Screen blend and alpha compositing operate in linear-light sRGB (IEC 61966-2-1) for physically correct colours |
-| **Accelerated warp** | Optional `pyvips` backend (`[quality]` extra) with `lbb` interpolator — smooth anti-aliased edges; falls back to PIL automatically |
-| **Pure Python core** | Pillow ≥ 10 and NumPy ≥ 1.24 only — no external binaries required |
+| **Zero-disk-churn** | All intermediate images live in RAM — no temp files |
+| **Faithful colours** | The template is blended in sRGB, the space it was authored in, so the artwork is not washed out |
+| **Selectable warp filter** | `--warp-kernel robidoux` (default, most faithful), `robidoux-sharp`, `mitchell` or `catrom` (sharpest) |
 | **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
 | **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
@@ -67,14 +66,26 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | Component | Version |
 |---|---|
 | Python | 3.11 or later |
-| Pillow | ≥ 10.0 |
-| NumPy | ≥ 1.24 |
+| ImageMagick library | 6.9 or 7 |
+| Wand | ≥ 0.6.13 (installed by pip) |
 | OS | Linux · macOS · Windows |
 | **Web extra** (optional) | FastAPI ≥ 0.111, Uvicorn ≥ 0.29, httpx ≥ 0.27 |
 
 ---
 
 ## Installation
+
+### ImageMagick
+
+The ImageMagick library (6.9 or 7) must be installed on the system:
+
+```bash
+sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu
+brew install imagemagick                    # macOS
+choco install imagemagick                   # Windows (or the "dll" installer from imagemagick.org)
+```
+
+The standalone executables already include it.
 
 ### Development install
 
@@ -85,7 +96,7 @@ cd box3d
 python3.11 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
-pip install -e .            # Pillow + NumPy only — full CLI
+pip install -e .            # full CLI
 ```
 
 ### With web Control Center
@@ -342,8 +353,8 @@ graph TD
     end
 
     subgraph Engine["engine/ — Pure rendering primitives"]
-        G[perspective.py\n8-coeff warp · lbb/PIL backends\nlru_cache homography]
-        H[blending.py\nlinear Screen blend\nPorter-Duff over · dst_in]
+        G[perspective.py\nImageMagick distort Perspective\nstretch · fit · crop]
+        H[blending.py\nalpha-weighted sRGB Screen\ncolour matrix · opacity]
         I[spine_builder.py\nsample → blur → darken → logos]
         J[compositor.py\norchestrates G H I for one cover]
     end
@@ -380,18 +391,14 @@ flowchart TD
     end
 
     subgraph WARP["Perspective warp  (engine/perspective.py)"]
-        W1[Solve 8-coeff homography\n_solve_cached  lru_cache]
-        W2[Build inverse coord map\nnumpy mgrid  _COORD_CACHE]
-        W3{pyvips\navailable?}
-        W4[mapim lbb / nohalo\nsmooth alpha gradient]
-        W5[PIL BICUBIC\n+ GaussianBlur feather]
+        W1[Select source region\nstretch · fit · crop]
+        W2[distort Perspective\nEWA filter, one pass\nanti-aliased edges]
     end
 
     subgraph COMPOSITE["Compositing  (engine/compositor.py)"]
         C1[Step 1 — Spine warp\nonto transparent canvas]
-        C2[Step 2 — Cover warp\nlinear_alpha_composite]
-        C3[Step 3 — Screen blend\ntemplate overlay  linear light]
-        C4[Step 4 — DstIn clip\nsilhouette mask + GaussianBlur 1 px]
+        C2[Step 2 — Cover warp\nPorter-Duff over]
+        C3[Step 3 — Screen blend\ntemplate overlay  sRGB]
     end
 
     OUTPUT([Output: rendered_box.webp])
@@ -402,13 +409,8 @@ flowchart TD
 
     SAFE --> W1
     S4  --> W1
-    W1  --> W2 --> W3
-    W3 -- yes --> W4
-    W3 -- no  --> W5
-
-    W4 --> C1
-    W5 --> C1
-    C1 --> C2 --> C3 --> C4 --> OUTPUT
+    W1  --> W2 --> C1
+    C1 --> C2 --> C3 --> OUTPUT
 
     style SPINE   fill:#1e2a3a,color:#adf
     style WARP    fill:#2a1e3a,color:#daf
@@ -484,8 +486,8 @@ box3d/
 │   └── pipeline.py      ← Batch render orchestrator (ThreadPoolExecutor + circuit breaker)
 │
 ├── engine/              ← Pure rendering primitives — no I/O, no profiles, no global state
-│   ├── perspective.py   ← 8-coefficient perspective warp (numpy.linalg.solve + lru_cache)
-│   ├── blending.py      ← alpha_weighted_screen, dst_in, build_silhouette_mask
+│   ├── perspective.py   ← ImageMagick perspective distort (EWA) + stretch/fit/crop
+│   ├── blending.py      ← screen_over, scale_alpha, apply_color_matrix, smooth_alpha
 │   ├── spine_builder.py ← 2-D spine strip: sample → blur → darken → logo composite
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │
@@ -519,8 +521,9 @@ box3d/
 │       └── index.html   ← Self-contained visual profile editor (v1.3.0)
 │
 └── tests/
-    ├── test_v2.py       ← 123 unit + integration tests
-    ├── test_web.py      ← 30 FastAPI / SSE tests (skipped if [web] not installed)
+    ├── test_v2.py       ← unit + integration tests
+    ├── test_web.py      ← FastAPI / SSE tests (skipped if [web] not installed)
+    ├── visual/          ← snapshot tests against committed PNG baselines
     ├── run_visual_tests.py
     └── assets/          ← Fixtures: cover, marquee, logos, templates
 ```
@@ -534,13 +537,13 @@ box3d/
 Drop a directory containing `profile.json` + `template.png` into `profiles/` and it is immediately discovered. The registry applies strict validation (`^[a-zA-Z0-9_-]+$` name regex, type checking on every field) before any profile reaches the engine.
 
 **3. Pure-function rendering.**  
-Every `engine/` function accepts `PIL.Image` objects and returns `PIL.Image` objects. No disk I/O, no global state, no side effects. Thread-safe by construction.
+Every `engine/` function accepts and returns in-memory ImageMagick images and never modifies its arguments. No disk I/O, no global state, no side effects. Thread-safe by construction.
 
 **4. Defense-in-depth memory safety.**  
-OOM protection exists at two independent layers: profile load time (geometry validation, hard 8 192 px ceiling) and image open time (`_safe_open()` applies `.thumbnail()`). A pathological input cannot exhaust RAM even if one layer is bypassed.
+OOM protection exists at two independent layers: profile load time (geometry validation, hard 8 192 px ceiling) and image open time (`_safe_open()` downscales to 8 192 px). A pathological input cannot exhaust RAM even if one layer is bypassed.
 
 **5. Zero-disk-churn.**  
-All intermediate images (spine strip, warped cover, blended result) are `PIL.Image` objects in RAM. The only writes are the final output files. No temp directories.
+All intermediate images (spine strip, warped cover, blended result) stay in RAM. The only writes are the final output files. No temp directories.
 
 **6. Observable pipeline.**  
 `RenderPipeline.run()` accepts an `on_progress` callback invoked after each cover completes. The web server uses this to push SSE events without polling.
@@ -549,7 +552,7 @@ All intermediate images (spine strip, warped cover, blended result) are `PIL.Ima
 
 ## Compositing Pipeline
 
-Each cover goes through five steps inside `engine/compositor.py`:
+Each cover goes through four steps inside `engine/compositor.py`:
 
 ```
 transparent canvas  (template_size)
@@ -558,20 +561,17 @@ transparent canvas  (template_size)
         │       build_spine() → warp(spine_quad)
         │
         ├─ 2. Perspective warp — front cover
-        │       resize_for_fit(mode) → warp(cover_quad)
+        │       fit_box(mode) → warp(cover_quad)   (straight from the original)
         │
         ├─ 3. Alpha-weighted Screen blend — template overlay
-        │       alpha_weighted_screen(canvas, template)
+        │       screen_over(canvas, template)
         │
-        ├─ 4. DstIn — clip to union silhouette
-        │       build_silhouette_mask() → dst_in(canvas, mask)
-        │
-        └─ 5. Save  (WebP q 95  or  PNG lossless)
+        └─ 4. Save  (WebP q 95  or  PNG lossless)
 ```
 
 **Alpha-weighted Screen blend (step 3):** Standard Screen blend washes out dark covers because near-transparent template pixels still contribute luminance. Weighting by `template_alpha / 255` means zero contribution where the template is fully transparent — the correct physical model.
 
-**Union silhouette for DstIn (step 4):** The MVS profile uses a mostly-transparent template. Keying DstIn only on template alpha would erase the cover face. The union (`max`) of template alpha and canvas alpha is used as the clip mask, preserving the cover regardless of template transparency.
+**Silhouette:** the output alpha is the union of the spine, cover and template layers. The Porter-Duff `over` operator produces it directly, so no separate clipping mask is needed.
 
 <img width="1914" height="971" alt="clip4" src="https://github.com/user-attachments/assets/e70a2344-274c-4abb-bdad-47725e501e44" />
 
@@ -758,7 +758,6 @@ box3d-gui               # opens desktop app (select Designer tab)
 pytest tests/test_v2.py -v
 ```
 
-Expected: **115 tests passed**.
 
 ### Web API tests
 
@@ -766,31 +765,12 @@ Expected: **115 tests passed**.
 pytest tests/test_web.py -v    # skipped automatically if [web] extra not installed
 ```
 
-Expected: **30 tests passed**.
 
 ### Full suite
 
 ```bash
-pytest tests/ -v               # 153+ tests total
+pytest tests/ -v               # adds web API and visual snapshots
 ```
-
-### Test coverage breakdown
-
-| Class | Tests | Scope |
-|---|---|---|
-| `TestModels` | 3 | Frozen dataclass invariants, OOM boundary |
-| `TestRegistry` | 13 | Profile discovery, JSON validation, custom dirs, path-traversal rejection |
-| `TestPerspective` | 9 | Warp correctness, stretch/fit/crop modes, all built-in profiles |
-| `TestBlending` | 9 | Screen blend, DstIn, color matrix, silhouette mask |
-| `TestSpineBuilder` | 7 | Spine generation for all built-in profiles |
-| `TestPipeline` | 8 | End-to-end batch render, dry-run, worker scaling |
-| `TestGameLogoFallback` | 3 | Marquee priority, profile fallback, absent logo |
-| `TestCaching` | ... | `lru_cache` hit/miss for perspective coefficients |
-| `TestGetProfiles` | 5 | `/api/profiles` — status, schema, built-ins, OOM limit |
-| `TestValidatePath` | 5 | `/api/validate-path` — valid dir, missing, file, empty, 422 |
-| `TestRenderEndpoint` | 4 | `/api/render` — unknown profile, bad dir, started, 422 |
-| `TestProgressSSE` | 8 | `/api/progress` — SSE stream delivery and event format |
-| `TestPreviewEndpoint` | 8 | `/api/preview/{filename}` — file serving, not-found, format |
 
 ### Visual regression tests
 

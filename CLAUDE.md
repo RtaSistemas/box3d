@@ -5,8 +5,8 @@
 **box3d** (v3.0.7RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
-- **Runtime dependencies:** `Pillow >= 10.0`, `NumPy >= 1.24`
-- **Optional extras:** `[dev]` pytest, `[web]` FastAPI + Uvicorn + httpx, `[gui]` CustomTkinter
+- **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
+- **Optional extras:** `[dev]` pytest + NumPy (pixel checks in tests), `[web]` FastAPI + Uvicorn + httpx, `[gui]` CustomTkinter + Pillow (Tk can only display Pillow images)
 - **Supported OS:** Linux, macOS, Windows (standalone .exe via PyInstaller)
 - **License:** MIT
 
@@ -33,13 +33,13 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `core/models.py` | Domain dataclasses (`Profile`, `ProfileGeometry`, `SpineLayout` frozen; `RenderOptions` mutable with `__post_init__` validation) |
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
-| `engine/perspective.py` | 8-coefficient perspective warp; pyvips `mapim` primary path (lbb/nohalo/bicubic/bilinear kernels), PIL BICUBIC fallback; `get_backend_label(kernel)` for per-render logging |
-| `engine/blending.py` | Alpha-weighted Screen blend in linear light, DstIn silhouette clipping, color matrix |
+| `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
+| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `profiles`, `designer`, `serve`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
-| `cli/diagnostics.py` | pyvips diagnostic report writer (startup) — captures platform, DLLs, import status |
+| `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
 | `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
 | `web/server.py` | Optional FastAPI HTTP API + SSE progress stream + static SPA mount |
 | `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
@@ -65,23 +65,23 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 
 ## Key Design Principles
 
-1. **Engine modules are pure functions** — Accept `PIL.Image` objects, return `PIL.Image` objects. No disk I/O, no `os.environ`, no global state mutations. Thread-safe by construction.
+1. **Engine modules are pure functions** — Accept and return `wand.image.Image` objects (sRGB + alpha) and never modify their arguments. No disk I/O, no `os.environ`, no global state mutations. Thread-safe by construction.
 
-2. **I/O boundary is `core/pipeline.py` only** — All intermediate images live in RAM as `PIL.Image` objects. Output is written via atomic temp+rename (`Path.replace()`); no partial files survive a crash.
+2. **I/O boundary is `core/pipeline.py` only** — All intermediate images live in RAM. Output is written via atomic temp+rename (`Path.replace()`); no partial files survive a crash.
 
 3. **OOM hardening at two independent layers:**
    - Profile load time: geometry validation (8192px hard ceiling)
-   - Image load time: `_safe_open()` applies `thumbnail()` on the *lazy* `Image.open()` object **before** `convert("RGBA")` — avoids full decode peak for oversized inputs. `Image.MAX_IMAGE_PIXELS = None` disables PIL's own 89 Mpx bomb guard; our Lei de Ferro is the sole gate.
+   - Image load time: `_safe_open()` reads the dimensions from the header first, decodes oversized JPEGs at reduced scale and downscales every other format to 8192px right after decode.
 
 4. **Circuit breaker in pipeline:** Aborts batch if consecutive errors exceed `_CB_MAX_CONSECUTIVE = 10` OR total errors exceed `_CB_PCT_THRESHOLD = 20%` of processed files. The percentage branch requires a minimum of 3 errors before it can activate (prevents single bad files in small batches from aborting the run).
 
-5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {lbb, nohalo, bicubic, bilinear}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
+5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, robidoux-sharp, mitchell, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
 
 6. **Path-traversal protection in registry:** Profile names must match `^[a-zA-Z0-9_-]+$` before any filesystem access.
 
-7. **Cached homography:** `_solve_cached()` uses `@lru_cache` on perspective coefficients — identical quad geometry is computed only once per process. The derived coordinate array cache (`_COORD_CACHE`) is guarded by `_COORD_CACHE_LOCK` (threading.Lock) for compound read-modify-write operations; the expensive numpy computation runs outside the lock.
+7. **One image engine: ImageMagick.** Every image operation goes through Wand. Do not add a second library, an optional backend or a fallback (ADR-010). ImageMagick 6 and 7 differ in places (`screen` over transparency, filter names in distort, `copy_opacity`), so use only operations that behave the same in both, and test on both.
 
-8. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()`, `alpha_weighted_screen()`, and `linear_alpha_composite()` validate RGBA mode, dimension bounds, and parameter ranges at call sites; fail fast on invalid state.
+8. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()` and `screen_over()` validate RGBA mode, dimension bounds and parameter ranges at call sites; fail fast on invalid state.
 
 9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py`, `gui/control_tab.py`, and `web/server.py` resolves logo files by checking `.png` then `.webp` extensions. GUI and web server must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
 
@@ -92,6 +92,14 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 ## Development Workflow
 
 ### Setup
+
+The ImageMagick library (6.9 or 7) must be installed on the system:
+
+```bash
+sudo apt install libmagickwand-6.q16-dev    # Debian / Ubuntu
+brew install imagemagick                    # macOS
+choco install imagemagick                   # Windows (or the "dll" installer from imagemagick.org)
+```
 
 ```bash
 # Core + tests only
@@ -126,13 +134,13 @@ python -m cli.main render --profile mvs
 ### Running Tests
 
 ```bash
-# Primary test suite (90 unit + integration tests) — always run this
+# Unit + integration tests — always run this
 pytest tests/test_v2.py -v
 
 # Web API tests (requires [web] extra)
 pytest tests/test_web.py -v
 
-# Full suite (120 tests total)
+# Full suite (adds web API and visual snapshots)
 pytest tests/ -v
 
 # Visual regression tests
@@ -209,13 +217,14 @@ The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, d
 ### GitHub Actions
 
 - **`ci.yml`** — Runs on push to `main` and all PRs. Tests Python 3.11, 3.12, 3.13 in matrix. Cancels in-flight runs on new commits.
-- **`release.yml`** — Triggered by `v*` tags. Runs test gate first (`test_v2.py` + `test_web.py`), then builds standalone executables for Windows x64 and Linux x64 via PyInstaller. Bundles: CLI + GUI executables, `profiles/`, `web/ui/`, `tools/`.
+- **`release.yml`** — Triggered by `v*` tags. Runs the full test suite first, then builds standalone executables for Windows x64 and Linux x64 via PyInstaller (`hooks/hook-wand.py` bundles ImageMagick; the built CLI must render a cover before anything is published). Bundles: CLI + GUI executables, `profiles/`, `web/ui/`, `tools/`.
 
 ### Install command used in CI
 
 ```bash
-pip install -e ".[dev]"
-pytest tests/test_v2.py -v --tb=short
+sudo apt-get install -y libmagickwand-6.q16-dev
+pip install -e ".[dev,web]"
+pytest tests/ -v --tb=short
 ```
 
 ---
@@ -281,7 +290,7 @@ box3d render --profile <name>
   --rgb <R,G,B>           RGB channel scaling (default: 1.0,1.0,1.0)
   --cover-fit <mode>      stretch | fit | crop (profile default)
   --spine-source <mode>   left | right | center (profile default)
-  --warp-kernel <kernel>  lbb | nohalo | bicubic | bilinear (default: lbb; nohalo = max quality, ~1.7x slower)
+  --warp-kernel <kernel>  robidoux | robidoux-sharp | mitchell | catrom (default: robidoux = most faithful; catrom = sharpest)
   --template-opacity <f>  Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)
   --top-logo <path>       Override path to top spine logo
   --bottom-logo <path>    Override path to bottom spine logo
@@ -321,6 +330,7 @@ The same Designer capability is available natively in the desktop GUI (`box3d-gu
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
+- **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, min 3 errors) are regression-tested — change only with justification
 - **Profile path traversal checks in `registry.py`** — do not weaken the `^[a-zA-Z0-9_-]+$` validation
 - **BUG-04 ordering:** `on_progress` is called *before* circuit breaker evaluation so the triggering item is always reported to the UI — preserve this ordering

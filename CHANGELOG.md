@@ -8,6 +8,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING — ImageMagick is now the only image engine** (ADR-010). It must be installed on the
+  system; the standalone executables bundle it. Pillow, NumPy and pyvips no longer render
+  anything and there is no fallback. The `[quality]` extra is gone.
+- **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
+  `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI, web API and GUI. The GUI
+  resets an old saved value to the default.
+- The cover is warped straight from the original pixels instead of being resized first.
+- The startup report is now `imagemagick_diagnostic_*.log`; `render` and `serve` stop with a clear
+  message when ImageMagick is missing.
+
+### Security
+
+- Input images are identified by content and limited to PNG, JPEG, WebP, BMP and TIFF.
+
 ### Added
 
 - **`--no-spine` flag** (`cli/main.py`, `web/server.py`, `gui/control_tab.py`,
@@ -29,6 +45,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).
+- **Halos around artwork edges** — removed the unsharp mask and the extra blur of the outline.
+- **GUI thumbnail error** — a template that failed to load raised `NameError` in the Control tab.
 - **`--no-logos` in CLI now also suppresses game marquees** — Previously the
   `no_logos=True` flag was not forwarded from `cmd_render()` to `RenderPipeline`,
   so `--no-logos` only prevented fixed logo path resolution but game marquees were

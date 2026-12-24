@@ -14,7 +14,7 @@ Box3D ships with three interfaces that use the same rendering engine:
 
 | Interface | Best for | Requirements |
 |---|---|---|
-| **CLI** (`box3d render`) | Automation, scripts, batch jobs | Pillow + NumPy only |
+| **CLI** (`box3d render`) | Automation, scripts, batch jobs | ImageMagick + Wand |
 | **Control Center** (this doc) | Browser-based interactive use | `pip install .[web]` |
 | **Desktop GUI** (`box3d-gui`) | Native desktop, includes Designer tab | `pip install .[gui]` |
 
