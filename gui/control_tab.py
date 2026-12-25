@@ -40,7 +40,8 @@ from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
     _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
-from .fonts import F, get_scale, on_scale                                 # noqa: E402
+from .fonts import F, get_scale, on_scale        # noqa: E402
+from .jobs import in_background                  # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
     CoverList, PreviewPane, ValueSlider, button, dropdown, fitted, row, section, switch, switches,
@@ -384,36 +385,17 @@ class ControlTab:
 
         self._timers[name] = self._parent.after(delay, run)
 
-    def _in_background(self, work: Callable[[], object], done: Callable[[object], None],
-                       daemon: bool = False) -> None:
-        """
-        Run *work* in a thread and hand its result, or its exception, to *done* in this one.
-
-        Only work without ImageMagick can be a *daemon*: when the program ends, the
-        library closes, and a thread still drawing would crash it.  Others are waited for.
-        """
-        answer: queue.Queue = queue.Queue()
-
-        def run() -> None:
-            try:
-                answer.put(work())
-            except Exception as exc:
-                answer.put(exc)
-
-        def poll() -> None:
-            try:
-                result = answer.get_nowait()
-            except queue.Empty:
-                self._parent.after(40, poll)
-            else:
-                done(result)
-
-        threading.Thread(target=run, daemon=daemon).start()
-        self._parent.after(20, poll)
-
     # =========================================================================
     # Profiles
     # =========================================================================
+
+    def profile_file(self, name: str) -> Path:
+        return self._profiles_map[name].root / "profile.json"
+
+    @property
+    def chosen_cover(self) -> Path | None:
+        cover = self._covers.selected
+        return Path(self._covers_var.get()) / cover if cover else None
 
     @property
     def _profile(self) -> Profile | None:
@@ -454,17 +436,22 @@ class ControlTab:
         return self._profile.geometry.spine_darken if self._profile else 180
 
     def _open_picker(self) -> None:
+        self.show_picker(self._parent, "Choose the profile", self._select_profile, self._edit_profile)
+
+    def show_picker(self, parent: ctk.CTkFrame, title: str, on_choose: Callable[[str], None],
+                    on_edit: Callable[[], None] | None = None) -> None:
+        """Cover *parent* with the pictures of all profiles.  The Designer uses it too."""
+        def reload() -> None:
+            self._picker.close()
+            self._load_profiles()
+            self.show_picker(parent, title, on_choose, on_edit)
+
         self._picker = ProfilePicker(
-            self._parent, self._profiles_map, self._skipped, self._profile_var.get(),
-            on_choose=self._select_profile, on_edit=self._edit_profile, on_reload=self._reload_picker)
+            parent, title, self._profiles_map, self._skipped, self._profile_var.get(),
+            on_choose=on_choose, on_edit=on_edit, on_reload=reload)
         for name, image in self._pictures.items():
             self._picker.set_picture(name, image)
         self._load_pictures([n for n in self._profiles_map if n not in self._pictures])
-
-    def _reload_picker(self) -> None:
-        self._picker.close()
-        self._load_profiles()
-        self._open_picker()
 
     def _edit_profile(self) -> None:
         self._picker.close()
@@ -496,8 +483,8 @@ class ControlTab:
         if name in self._pictures:
             done(self._pictures[name])
         else:
-            self._in_background(
-                lambda: Image.frombytes("RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320)), done)
+            in_background(
+                self._parent, lambda: Image.frombytes("RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320)), done)
 
     # =========================================================================
     # Logos of the spine
@@ -678,7 +665,7 @@ class ControlTab:
             self._refresh_logos()
             self._request_preview()
 
-        self._in_background(work, done, daemon=True)   # a network folder may not answer
+        in_background(self._parent, work, done, daemon=True)   # a network folder may not answer
 
     def _cover_chosen(self, _cover: Path) -> None:
         self._refresh_logos()
@@ -721,7 +708,7 @@ class ControlTab:
 
         self._preview_running = True
         self._preview.say("Drawing…", keep=True)
-        self._in_background(lambda: pipeline.render_preview(cover.as_posix()), done)
+        in_background(self._parent, lambda: pipeline.render_preview(cover.as_posix()), done)
 
     # =========================================================================
     # Render
