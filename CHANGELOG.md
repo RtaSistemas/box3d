@@ -6,6 +6,32 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **New Designer tab** in the desktop GUI:
+  - the finished box beside the drawing, drawn again after every change, with a cover of your choice;
+  - the top, game and bottom logo spaces drawn on the spine in perspective, to drag and resize;
+  - undo and redo (Ctrl+Z, Ctrl+Y);
+  - "Open…" with pictures of all profiles, "New", and "Save", which writes to `profiles/` and stays there;
+  - a question before changes that were not saved are lost;
+  - zoom buttons, and the JSON always up to date.
+
+### Changed
+
+- "Fix alpha" no longer writes to the template file: the change is kept when you save.
+- A profile saved under another name keeps its logos.
+
+### Removed
+
+- The `Logo` and `Marquee` objects of the Designer. They were drawn but never saved; the three logo spaces
+  take their place.
+
+### Fixed
+
+- A large profile opened in the Designer was drawn cut.
+
 ## [3.0.8RC] — 2026-12
 
 ### Removed

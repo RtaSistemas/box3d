@@ -139,7 +139,7 @@ DESKTOP INTERFACE
 
     - Control tab:  profile, folders, options, list and check of the covers,
                     live preview, progress
-    - Designer tab: visual editor for profiles
+    - Designer tab: visual editor for profiles, with the finished box
 
 ADDING A NEW PROFILE
 --------------------
@@ -156,7 +156,7 @@ ADDING A NEW PROFILE
        logo_bottom.png     system logo bottom of spine
        logo_game.png       fallback game logo
 
-  4. Use the Designer tab of box3d-gui to adjust the quad coordinates
+  4. Use the Designer tab of box3d-gui to put the cover, the spine and the logos in place
 
   5. Test the new profile:
        box3d render -p myprofile --dry-run --verbose

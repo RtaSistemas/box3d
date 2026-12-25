@@ -51,11 +51,12 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
-| `gui/control_tab.py` | Control Center tab: options, live preview, batch. Work runs in threads through `_in_background()`; one that uses ImageMagick must not be a daemon |
+| `gui/control_tab.py` | Control Center tab: options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
+| `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of all profiles, to choose one |
-| `gui/widgets.py` | Widgets of the Control tab: `CoverList`, `PreviewPane`, `ValueSlider` and small helpers |
-| `gui/designer_tab.py` | Designer Pro tab: visual profile editor with canvas, quad editing, JSON export |
-| `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing) |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion` and small helpers |
+| `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
+| `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces on the spine in perspective) |
 
 ### Profiles (Plugin System)
 
@@ -185,7 +186,7 @@ Two-tab interface. Entry point: `gui/app.py:main`.
 | Tab | Module | Description |
 |---|---|---|
 | **Control** | `gui/control_tab.py` | Profile pictures, paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
-| **Designer** | `gui/designer_tab.py` | Visual profile geometry editor: load template, drag spine/cover/logo/marquee objects, edit quad corners, configure spine layout slots, import/export `profile.json`, live JSON preview |
+| **Designer** | `gui/designer_tab.py` | Profile editor: open with pictures, drag spine, cover and the three logo spaces, live finished box, undo/redo, save to `profiles/` with a question before changes are lost, import/export and live view of `profile.json` |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
 
