@@ -147,6 +147,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   ~0.3 ms per logo (~0.9 s per 1000-cover batch with 3 logos each).
 - The log of the GUI says why a cover failed; before, only the final summary did.
 - Closing the GUI during a render asks first and then stops it. The batch went on to the end without a window.
+- The GUI shows the time elapsed and an estimate of the time left. The place for it was always empty.
 
 ---
 

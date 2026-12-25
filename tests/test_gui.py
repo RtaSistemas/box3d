@@ -200,3 +200,15 @@ class TestControl:
         app._on_close()
         assert closed and tab._cancel_event.is_set()
         wait(app, lambda: not tab._rendering)
+
+    def test_time_elapsed_and_left(self, app, tab, monkeypatch):
+        import gui.control_tab as ct
+        assert [ct._clock(s) for s in (0, 12.9, 75, 3725)] == ["0:00", "0:12", "1:15", "1:02:05"]
+        monkeypatch.setattr(ct.time, "monotonic", lambda: tab._started + 30)
+        monkeypatch.setattr(tab, "_rendering", True)
+        monkeypatch.setattr(tab, "_progress", (10, 40))
+        tab._show_time()
+        assert tab._elapsed_lbl.cget("text") == "0:30  ·  about 1:30 left"
+        monkeypatch.setattr(tab, "_rendering", False)
+        tab._show_time()
+        assert tab._elapsed_lbl.cget("text") == "0:30"

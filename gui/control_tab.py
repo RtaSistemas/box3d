@@ -15,6 +15,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -46,6 +47,13 @@ from .fonts import F                                 # noqa: E402
 log = logging.getLogger(__name__)
 
 
+def _clock(seconds: float) -> str:
+    """12.3 → ``0:12``; 3725 → ``1:02:05``."""
+    minutes, s = divmod(int(seconds), 60)
+    hours, m   = divmod(minutes, 60)
+    return f"{hours}:{m:02}:{s:02}" if hours else f"{m}:{s:02}"
+
+
 class ControlTab:
     """Control Center tab — builds its UI inside the given *parent* frame."""
 
@@ -61,6 +69,8 @@ class ControlTab:
         self._rendering        = False
         self._cancel_event     = threading.Event()
         self._queue: queue.Queue[dict] = queue.Queue()
+        self._started      = 0.0            # time.monotonic() when the work began
+        self._progress     = (0, 0)         # covers done, total
         self._scan_timer:  str | None         = None
         self._scan_result: queue.Queue | None = None
         self._profiles_map:   dict    = {}
@@ -901,7 +911,8 @@ class ControlTab:
         self._on_status(status, _WARN)
         self._progress_bar.set(0)
         self._prog_meta_lbl.configure(text="0 / —  ·  0%")
-        self._elapsed_lbl.configure(text="")
+        self._started  = time.monotonic()
+        self._progress = (0, 0)
         self._clear_log()
 
     def _set_idle(self) -> None:
@@ -969,10 +980,21 @@ class ControlTab:
                 self._handle_event(self._queue.get_nowait())
         except queue.Empty:
             pass
+        self._show_time()
         if self._rendering:
             self._parent.after(100, self._poll_queue)
 
+    def _show_time(self) -> None:
+        """Time since the start and, during the work, an estimate of what is left."""
+        elapsed     = time.monotonic() - self._started
+        done, total = self._progress
+        text        = _clock(elapsed)
+        if self._rendering and 0 < done < total:
+            text += f"  ·  about {_clock(elapsed / done * (total - done))} left"
+        self._elapsed_lbl.configure(text=text)
+
     def _set_progress(self, done: int, total: int) -> None:
+        self._progress = (done, total)
         self._prog_meta_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
         self._progress_bar.set(done / total)
 
