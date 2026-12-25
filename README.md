@@ -4,7 +4,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**3D box art renderer for retro game collections — plugin profiles, pure Python, optional web UI.**
+**3D box art renderer for retro game collections — plugin profiles, CLI and desktop GUI.**
 
 `box3d` takes flat front-cover images and renders them as photorealistic 3D boxes: warped spine, logo overlays, baked shading — ready for EmulationStation, Pegasus, or any launcher that supports boxart.
 
@@ -25,7 +25,7 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [CLI Reference](#cli-reference)
-- [Web Control Center](#web-control-center)
+- [Desktop GUI](#desktop-gui-1)
 - [Architecture](#architecture)
 - [Compositing Pipeline](#compositing-pipeline)
 - [Profiles](#profiles)
@@ -42,7 +42,6 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | Feature | Description |
 |---|---|
 | **Plugin profiles** | Add new box styles by dropping a directory into `profiles/` — zero code changes |
-| **Web Control Center** | Browser UI: profile selector, path validation, live progress, preview, file-manager integration |
 | **Parallel rendering** | `ThreadPoolExecutor` with configurable workers; `--workers auto` uses all CPU cores |
 | **ImageMagick engine** | Every image operation runs in ImageMagick, in-process through Wand; the cover is resampled only once, straight from the original pixels |
 | **Batch circuit breaker** | Aborts after 10 consecutive errors or when errors exceed 20 % of processed files |
@@ -53,15 +52,14 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | **Shadow and reflection** | `--shadow` and `--reflection` stand the box on a transparent ground; they work with any profile |
 | **Spine title** | `--spine-title` writes the game name on spines without a logo, as large as fits, on one or two lines |
 | **Cover check** | `box3d check` reports small, wrong-shape, blurry, blank, unreadable and duplicate covers before a batch |
-| **Visual profile editor** | Box3D Designer Pro: browser-based and native GUI authoring tool, Dark/Light/Retro themes |
-| **Desktop GUI** | CustomTkinter app with Control + Designer tabs — no browser required |
+| **Visual profile editor** | Box3D Designer Pro, a tab of the desktop GUI |
+| **Desktop GUI** | `box3d-gui`: every render option, cover check, test cover, live preview and cancel, with remembered settings |
 | **Standalone executables** | PyInstaller `--onefile` builds for Linux x86-64 and Windows x86-64 |
 | **Multiple output formats** | WebP (q 95, default) or lossless PNG |
 | **Incremental batches** | `--skip-existing` skips already-rendered outputs |
 | **Test cover** | `--test [GAME]` renders one cover with the chosen options, to approve the look before the batch |
 | **Dry-run validation** | `--dry-run` validates inputs and reports without writing any files |
 | **Cooperative cancellation** | `stop_event` parameter on `RenderPipeline.run()` — clean thread-safe cancellation without exception injection |
-| **Localhost-only CORS** | Web server restricts cross-origin requests to `127.0.0.1` / `localhost` only — filesystem endpoints not callable from external pages |
 
 ---
 
@@ -73,7 +71,6 @@ covers/sf2.webp  +  profiles/mvs/  →  output/sf2.webp
 | ImageMagick library | 6.9 or 7 (downloaded automatically on Linux x86-64) |
 | Wand | ≥ 0.6.13 (installed by pip) |
 | OS | Linux · macOS · Windows |
-| **Web extra** (optional) | FastAPI ≥ 0.111, Uvicorn ≥ 0.29, httpx ≥ 0.27 |
 
 ---
 
@@ -105,14 +102,6 @@ python3.11 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
 pip install -e .            # full CLI
-```
-
-### With web Control Center
-
-<img width="1918" height="912" alt="Control Center" src="https://github.com/user-attachments/assets/b166634a-9532-4d87-bf92-008f9a301eda" />
-
-```bash
-pip install -e ".[web]"     # adds FastAPI + Uvicorn + httpx
 ```
 
 ### With desktop GUI
@@ -157,19 +146,6 @@ box3d render --profile mvs
 # Output appears in data/output/converted/
 ```
 
-### Web Control Center
-
-```bash
-pip install -e ".[web]"
-
-# Launch the server (or just run `box3d` with no arguments)
-box3d serve
-
-# Open http://127.0.0.1:8000 in your browser
-```
-
-Running `box3d` with **no subcommand** automatically starts the web server if the `[web]` extra is installed. If it is not installed, the help text is shown instead.
-
 ### Desktop GUI
 
 ```bash
@@ -178,7 +154,7 @@ box3d-gui
 ```
 
 The GUI has two tabs:
-- **Control** — same functionality as the web Control Center (profile selector, paths, render options, live preview)
+- **Control** — profile selector, paths, render options, live preview
 - **Designer** — visual profile editor (drag quads, edit spine slots, import/export `profile.json`)
 
 
@@ -270,6 +246,7 @@ box3d render -p mvs --workers auto
 ```bash
 box3d check --profile mvs                 # check data/inputs/covers/
 box3d check -p mvs -i ~/covers -w auto
+box3d check -p dvd -i ~/covers --copy-small ~/small
 ```
 
 Reads every cover before a long batch and reports the ones to look at. It never changes or skips
@@ -285,93 +262,41 @@ a file. Exit code `1` means that something was found.
 | `look alike` | Nearly the same picture as another cover (a hint: series covers can look alike) |
 | `same output file` | For example `game.png` and `game.jpg`: only one render survives |
 
+**Small covers.** `--copy-small DIR` copies them to `DIR` with their subfolders, so that you can enlarge them
+with a program made for that. `DIR` must be outside the covers directory. A cover that is already in `DIR`,
+with any extension, is kept: running the check again never replaces an enlarged one. Then render `DIR` first
+and the rest after it, into the same output:
+
+```bash
+box3d render -p dvd -i ~/small  -o ~/boxes
+box3d render -p dvd -i ~/covers -o ~/boxes --skip-existing
+```
+
 ---
 
 ### `profiles`
 
 ```bash
 box3d profiles list       # List all discovered profiles with dimensions
-box3d profiles validate   # Verify each profile's template.png exists and geometry is within OOM bounds
+box3d profiles validate   # Report profiles that cannot be used and why
 ```
 
 ---
 
-### `serve`
+## Desktop GUI
 
-Starts the Box3D Web Control Center (requires the `[web]` extra).
+`pip install -e ".[gui]"`, then `box3d-gui`; or download the `box3d-gui-*` executable.
 
-```
-box3d serve [--host HOST] [--port PORT]
-```
-
-| Option | Default | Description |
-|---|---|---|
-| `--host` | `127.0.0.1` | Bind address |
-| `--port` | `8000` | TCP port |
-
-```bash
-box3d serve                           # http://127.0.0.1:8000
-box3d serve --host 0.0.0.0 --port 9000  # expose on LAN
-```
-
-> Running `box3d` with no subcommand is equivalent to `box3d serve` when the `[web]` extra is installed.
-
----
-
-### `designer`
-
-Opens Box3D Designer Pro in the default browser.
-
-```bash
-box3d designer
-```
-
-The Designer Pro is also reachable at `http://127.0.0.1:8000/designer/` when the web server is running.
-
----
-
-## Web Control Center
-
-A browser-based graphical interface for running render jobs without the CLI.
-
-### Start
-
-```bash
-pip install -e ".[web]"
-box3d serve
-# Open http://127.0.0.1:8000
-```
-
-### Features
-
-| Panel | What it does |
+| Control tab | What it does |
 |---|---|
-| **Profile** | Dropdown auto-populated from `profiles/`; shows template dimensions |
-| **Paths** | Three path inputs (covers / output / marquees) with real-time directory validation; `📂` button opens each folder in the native file manager |
-| **Options** | Workers, blur radius, darken alpha (`auto` = profile), cover fit, spine source, output format, RGB tint picker |
-| **RGB tint** | Colour picker maps to `[r, g, b]` channel multipliers; neutral (#808080) sends `null` (no tinting) |
-| **Start Render** | Locked while rendering; sends `POST /api/render` then opens an SSE stream |
-| **Live progress** | Progress bar + per-cover log driven by real-time Server-Sent Events |
-| **Summary modal** | Post-render stats, first-output preview image, and "Open Output Folder" button |
-| **Designer Pro nav** | Header link opens the visual profile editor in a new tab |
+| **Profile** | List of the profiles in `profiles/`; `↻` reads them again |
+| **Paths** | Covers, output, marquees and names list, each with a folder picker |
+| **Options** | Workers, blur, darken, opacity, cover fit, spine source, format, warp filter, RGB tint and the on/off options |
+| **Check covers** | The report of `box3d check`; can copy the small covers to a folder |
+| **Test one cover** | Shows one finished box without saving it; click the preview to enlarge it |
+| **Start render** | Progress, log and live preview; the same button cancels |
 
-### API endpoints
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/api/profiles` | `GET` | List profiles with name and dimensions |
-| `/api/validate-path` | `POST` | Check if a path resolves to an existing directory |
-| `/api/check` | `POST` | Report covers that would render badly |
-| `/api/test-cover` | `POST` | Render one cover and return the image, without saving it |
-| `/api/render` | `POST` | Start a render job (returns immediately) |
-| `/api/progress` | `GET` | SSE stream of per-cover progress events |
-| `/api/open-folder` | `POST` | Open a directory in the OS file manager |
-| `/api/preview/{filename}` | `GET` | Serve a rendered output image for in-browser preview |
-| `/designer/` | static | Box3D Designer Pro embedded in the server |
-
-Interactive Swagger docs: `http://127.0.0.1:8000/docs`
-
-> Full user manual: [`docs/web_manual.md`](docs/web_manual.md)
+The settings are remembered. The **Designer** tab is described in [Box3D Designer Pro](#box3d-designer-pro).
 
 ---
 
@@ -401,14 +326,12 @@ graph TD
     end
 
     subgraph Optional["Optional components"]
-        K[web/server.py\nFastAPI · SSE · static SPA]
         L[gui/app.py\nCustomTkinter · Control + Designer tabs]
     end
 
     A --> D & E & F
     F --> J
     J --> G & H & I
-    K --> F
     L --> F
 
     style CLI fill:#1e3a5f,color:#cce
@@ -537,15 +460,8 @@ box3d/
 │   ├── ground.py        ← Shadow and reflection under the finished box
 │   └── compositor.py    ← Per-cover entry point; coordinates all engine modules
 │
-├── web/                 ← Optional FastAPI backend (pip install .[web])
-│   ├── server.py        ← REST + SSE API; static mounts for UI and Designer Pro
-│   └── ui/
-│       ├── index.html   ← Control Center SPA (vanilla JS, no build step)
-│       ├── app.js       ← Fetch + EventSource client logic
-│       └── style.css    ← Dark neon palette matching Designer Pro
-│
 ├── gui/                 ← Optional desktop GUI (pip install .[gui], CustomTkinter)
-│   ├── app.py           ← Thin entry point: header + CTkTabview wiring
+│   ├── app.py           ← Thin entry point: window, header and tab navigation
 │   ├── constants.py     ← Shared colour palette and font constants
 │   ├── control_tab.py   ← Control Center tab (render pipeline, live preview)
 │   ├── designer_tab.py  ← Designer Pro tab (canvas UI, profile I/O)
@@ -564,12 +480,11 @@ box3d/
 │   └── …                ← eleven more, see Built-in profiles
 │
 ├── tools/
-│   └── box3d_designer_pro/
-│       └── index.html   ← Self-contained visual profile editor (v1.3.0)
+│   └── fix_template_alpha.py  ← smooths the edge of a template
 │
 └── tests/
     ├── test_v2.py       ← unit + integration tests
-    ├── test_web.py      ← FastAPI / SSE tests (skipped if [web] not installed)
+    ├── test_gui.py      ← the real window (skipped without a display)
     ├── visual/          ← snapshot tests against committed PNG baselines
     ├── run_visual_tests.py  ← visual report (page: visual_report.html)
     └── assets/          ← Fixtures: cover, marquee, logos, templates
@@ -593,7 +508,7 @@ OOM protection exists at two independent layers: profile load time (geometry val
 All intermediate images (spine strip, warped cover, blended result) stay in RAM. The only writes are the final output files. No temp directories.
 
 **6. Observable pipeline.**  
-`RenderPipeline.run()` accepts an `on_progress` callback invoked after each cover completes. The web server uses this to push SSE events without polling.
+`RenderPipeline.run()` accepts an `on_progress` callback invoked after each cover completes. The CLI prints it and the GUI shows it in the progress bar.
 
 ---
 
@@ -713,8 +628,7 @@ profiles/ps2/
 #### Step 3 — Visual alignment with Designer Pro
 
 ```bash
-box3d designer
-# or navigate to http://127.0.0.1:8000/designer/ when the server is running
+box3d-gui        # Designer tab
 ```
 
 Load your `template.png`, position the quads, export `profile.json`.
@@ -787,7 +701,7 @@ On first launch, the executable creates the entire working tree next to itself:
 └── instructions.txt         ← generated quick-start guide
 ```
 
-> Future updates add new built-in profiles to `profiles/` automatically without overwriting your edits.
+> Later versions add new built-in profiles to `profiles/` and update the ones you never edited. Edited profiles are never overwritten.
 
 ---
 
@@ -795,20 +709,11 @@ On first launch, the executable creates the entire working tree next to itself:
 
 <img width="1914" height="965" alt="clip2" src="https://github.com/user-attachments/assets/202f73a0-95c5-4768-a949-bf1c921b171a" />
 
-A visual editor for authoring and editing profiles. Available in two forms:
+A visual editor for authoring and editing profiles: the **Designer** tab of `box3d-gui`.
 
-**Browser version** (`tools/box3d_designer_pro/index.html`)
-- No server, no build step — open directly in any browser, or navigate to `/designer/` when the Control Center is running.
-- Dark / Light / Retro themes — toggle from the toolbar; preference is saved in `localStorage`.
-
-**Native GUI version** (built into `box3d-gui`, **Designer** tab)
-- No browser required — available directly in the desktop application alongside the Control Center.
-- Same capabilities: load any PNG/WebP template, drag spine/cover/logo/marquee objects, edit quad corners precisely, configure spine layout slots, real-time JSON preview, import/export `profile.json`.
-
-```bash
-box3d designer          # opens browser Designer Pro
-box3d-gui               # opens desktop app (select Designer tab)
-```
+Load a PNG or WebP template, drag the spine, cover, logo and marquee, edit the quad corners, set the
+spine layout slots, watch the JSON and import or export `profile.json`. **Use in Control** installs the
+profile and selects it for rendering.
 
 <img width="1920" height="1032" alt="Designer" src="https://github.com/user-attachments/assets/5915477c-8799-47eb-ae32-84875bd7961f" />
 
@@ -823,17 +728,16 @@ pytest tests/test_v2.py -v
 ```
 
 
-### Web API tests
+### GUI tests
 
 ```bash
-pytest tests/test_web.py -v    # skipped automatically if [web] extra not installed
+xvfb-run -a pytest tests/test_gui.py -v    # skipped without the [gui] extra or a display
 ```
-
 
 ### Full suite
 
 ```bash
-pytest tests/ -v               # adds web API and visual snapshots
+pytest tests/ -v               # adds the GUI and the visual snapshots
 ```
 
 ### Visual report
@@ -855,9 +759,9 @@ Output written to `tests/visual_output/` (gitignored); `report.html` is self-con
 ## Contributing
 
 1. Fork and create a feature branch.
-2. `pip install -e ".[dev,web,gui]"` to install all dev dependencies.
+2. `pip install -e ".[dev,gui]"` to install all dev dependencies.
 3. Add tests for any new behaviour.
-4. `pytest tests/ -v` — all 123+ tests must pass.
+4. `pytest tests/ -v` — all tests must pass.
 5. Open a pull request against `main`.
 
 **Adding a new built-in profile:** follow [Creating a profile](#creating-a-profile). Include `template.png` and at least one end-to-end test in `TestPipeline`.

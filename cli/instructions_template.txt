@@ -26,7 +26,6 @@ FOLDER STRUCTURE
       │   └── marquees/     ← per-game logos (matched by filename stem)
       └── output/
           ├── converted/    ← rendered 3-D box art appears here
-          ├── temp/         ← auto-managed scratch space
           └── logs/         ← log files (use --log-file "")
 
 FILE NAMING CONVENTIONS
@@ -128,34 +127,19 @@ OTHER COMMANDS
 --------------
 
   box3d check -p mvs        Report small, blurry, blank, unreadable or duplicate covers
+                            (--copy-small DIR copies the small ones, to enlarge them)
   box3d profiles list       List all available profiles with geometry info
-  box3d profiles validate   Check each profile for missing files / OOM bounds
-  box3d designer            Open the visual profile editor in the browser
+  box3d profiles validate   Report the profiles that cannot be used and why
 
-WEB CONTROL CENTER (OPTIONAL GRAPHICAL INTERFACE)
---------------------------------------------------
+DESKTOP INTERFACE
+-----------------
 
-  If you installed Box3D with the [web] extra, a browser-based Control Center
-  is available as an alternative to the CLI.
+  box3d-gui (a separate download: box3d-gui-windows-x64 / box3d-gui-linux-x64)
+  offers the same rendering in a window:
 
-  Start the server:
-
-    pip install "box3d[web]"            (first time only)
-    uvicorn web.server:app --reload
-
-  Then open http://localhost:8000 in your browser.
-
-  The Control Center lets you:
-    - Select a profile from a dropdown
-    - Set cover, output and marquees directories with real-time validation
-    - Configure all render options (workers, blur, darken, cover-fit, etc.)
-    - Watch a live progress bar and per-cover log while rendering
-    - Review a summary (succeeded / skipped / errors) when the job finishes
-
-  The underlying rendering engine is identical to the CLI — same quality,
-  same profiles, same output. The web UI is purely a control layer.
-
-  Full documentation: docs/web_manual.md
+    - Control tab:  profile, folders, options, cover check, test of one cover,
+                    live progress and preview
+    - Designer tab: visual editor for profiles
 
 ADDING A NEW PROFILE
 --------------------
@@ -172,8 +156,7 @@ ADDING A NEW PROFILE
        logo_bottom.png     system logo bottom of spine
        logo_game.png       fallback game logo
 
-  4. Use the Designer Pro to adjust quad coordinates:
-       box3d designer
+  4. Use the Designer tab of box3d-gui to adjust the quad coordinates
 
   5. Test the new profile:
        box3d render -p myprofile --dry-run --verbose

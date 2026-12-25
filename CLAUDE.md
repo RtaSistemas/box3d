@@ -6,7 +6,7 @@
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
-- **Optional extras:** `[dev]` pytest + NumPy (pixel checks in tests), `[web]` FastAPI + Uvicorn + httpx, `[gui]` CustomTkinter + Pillow (Tk can only display Pillow images)
+- **Optional extras:** `[dev]` pytest + NumPy (pixel checks in tests), `[gui]` CustomTkinter + Pillow (Tk can only display Pillow images)
 - **Supported OS:** Linux, macOS, Windows (standalone .exe via PyInstaller)
 - **License:** MIT
 
@@ -24,7 +24,7 @@ core/         ← Domain types + orchestration. No rendering logic. No I/O excep
 engine/       ← Pure rendering primitives. No I/O. No profile knowledge. No state.
 ```
 
-Optional components (`web/`, `gui/`) sit alongside this stack and call into `core/` directly.
+The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` directly.
 
 ### Module Map
 
@@ -42,12 +42,11 @@ Optional components (`web/`, `gui/`) sit alongside this stack and call into `cor
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
-| `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`, `designer`, `serve`), logging config |
-| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, profile copying |
+| `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`), logging config |
+| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
-| `web/server.py` | Optional FastAPI HTTP API + SSE progress stream + static SPA mount |
 | `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory |
@@ -89,7 +88,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 
 8. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()` and `screen_over()` validate RGBA mode, dimension bounds and parameter ranges at call sites; fail fast on invalid state.
 
-9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py`, `gui/control_tab.py`, and `web/server.py` resolves logo files by checking `.png` then `.webp` extensions. GUI and web server must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
+9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py` and `gui/control_tab.py` resolves logo files by checking `.png` then `.webp` extensions. The GUI must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
 
 10. **Simplicity is the preferred path.** Before implementing a solution, ask: does the platform, framework, or language already provide a canonical mechanism for this problem? If yes, use it. Custom workarounds layered on top of other workarounds are a signal that the wrong direction was chosen — stop, step back, and find the direct route. Complexity is permitted when simplicity genuinely cannot meet the requirement, not as a default.
 
@@ -111,14 +110,8 @@ choco install imagemagick                   # Windows (or the "dll" installer fr
 # Core + tests only
 pip install -e ".[dev]"
 
-# With web server support
-pip install -e ".[dev,web]"
-
 # With desktop GUI support
 pip install -e ".[dev,gui]"
-
-# Full stack (all extras)
-pip install -e ".[dev,web,gui]"
 ```
 
 ### Running the CLI
@@ -143,10 +136,10 @@ python -m cli.main render --profile mvs
 # Unit + integration tests — always run this
 pytest tests/test_v2.py -v
 
-# Web API tests (requires [web] extra)
-pytest tests/test_web.py -v
+# GUI tests: need the [gui] extra and a display (skipped without them)
+xvfb-run -a pytest tests/test_gui.py -v
 
-# Full suite (adds web API and visual snapshots)
+# Full suite (adds the GUI and the visual snapshots)
 pytest tests/ -v
 
 # Visual report: every profile and option, page template in tests/visual_report.html
@@ -170,37 +163,12 @@ data/
 │   └── marquees/   ← Optional per-game spine logos
 └── output/
     ├── converted/  ← Rendered 3D box output
-    ├── temp/       ← Pipeline scratch (currently unused)
     └── logs/       ← Log files (if --log-file used)
 ```
 
 ---
 
-## Optional Components
-
-### Web Control Center (`web/`)
-
-Requires `pip install -e ".[web]"` (FastAPI, Uvicorn, httpx).
-
-```bash
-box3d serve                  # Default: http://127.0.0.1:8000
-box3d serve --host 0.0.0.0 --port 9000
-```
-
-**API endpoints in `web/server.py`:**
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/api/profiles` | List discovered profiles with dimensions |
-| POST | `/api/validate-path` | Check directory existence |
-| POST | `/api/render` | Start async batch render |
-| POST | `/api/check` | Pre-batch cover check |
-| POST | `/api/test-cover` | One cover with the given options; returns the image, saves nothing |
-| GET | `/api/progress` | Server-Sent Events stream (real-time progress) |
-| POST | `/api/open-folder` | Open native file manager |
-| GET | `/api/preview/{filename}` | Serve rendered images |
-
-Static mounts: `/designer/` → Designer Pro, `/` → Control Center SPA (`web/ui/`).
+## Desktop Interface
 
 ### Desktop GUI (`gui/`)
 
@@ -214,7 +182,7 @@ Two-tab interface. Entry point: `gui/app.py:main`.
 
 | Tab | Module | Description |
 |---|---|---|
-| **Control** | `gui/control_tab.py` | Full feature parity with the web Control Center: profile selector, paths, render options, RGB tint, live preview, summary dialog |
+| **Control** | `gui/control_tab.py` | Profile selector, paths, render options, RGB tint, live preview, summary dialog |
 | **Designer** | `gui/designer_tab.py` | Visual profile geometry editor: load template, drag spine/cover/logo/marquee objects, edit quad corners, configure spine layout slots, import/export `profile.json`, live JSON preview |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
@@ -226,14 +194,14 @@ The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, d
 ### GitHub Actions
 
 - **`ci.yml`** — Runs on push to `main` and all PRs. Tests Python 3.11, 3.12, 3.13 in matrix. Cancels in-flight runs on new commits.
-- **`release.yml`** — Triggered by `v*` tags. Runs the full test suite first, then builds standalone executables for Windows x64 and Linux x64 via PyInstaller (`hooks/hook-wand.py` bundles ImageMagick; the built CLI must render a cover) and publishes only when both builds pass. Bundles: CLI + GUI executables, `profiles/`, `web/ui/`, `tools/`.
+- **`release.yml`** — Triggered by `v*` tags. Runs the full test suite first, then builds standalone executables for Windows x64 and Linux x64 via PyInstaller (`hooks/hook-wand.py` bundles ImageMagick; the built CLI must render a cover) and publishes only when both builds pass. Bundles: CLI + GUI executables, `profiles/`.
 
 ### Install command used in CI
 
 ```bash
-sudo apt-get install -y libmagickwand-6.q16-dev
-pip install -e ".[dev,web]"
-pytest tests/ -v --tb=short
+sudo apt-get install -y libmagickwand-6.q16-dev xvfb libtk8.6
+pip install -e ".[dev,gui]"
+xvfb-run -a pytest tests/ -v --tb=short
 ```
 
 ---
@@ -326,21 +294,10 @@ box3d render --profile <name>
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
+  --copy-small <dir>      Copy the small covers there, to enlarge them with another program
 box3d profiles list       List all discovered profiles
-box3d profiles validate   Check template.png exists for each profile
-box3d designer            Open Box3D Designer Pro in browser
-box3d serve               Start web Control Center (requires [web] extra)
-  --host <ip>             Bind address (default: 127.0.0.1)
-  --port <n>              Port (default: 8000)
+box3d profiles validate   Report the profiles that cannot be used and why
 ```
-
----
-
-## Visual Editor
-
-`tools/box3d_designer_pro/index.html` is a self-contained browser UI for visually designing profile geometry (quad placement, spine layout). Open it directly in a browser — no server needed. Also served at `/designer/` when the web server is running.
-
-The same Designer capability is available natively in the desktop GUI (`box3d-gui`) as the **Designer** tab, built on `gui/designer_tab.py` + `gui/designer_engine.py`.
 
 ---
 
@@ -350,8 +307,10 @@ The same Designer capability is available natively in the desktop GUI (`box3d-gu
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
+- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers
+- **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, min 3 errors) are regression-tested — change only with justification
 - **Profile path traversal checks in `registry.py`** — do not weaken the `^[a-zA-Z0-9_-]+$` validation
 - **BUG-04 ordering:** `on_progress` is called *before* circuit breaker evaluation so the triggering item is always reported to the UI — preserve this ordering
-- **Logo paths in GUI and web server** — always call `_auto_logo(profile.root / "assets", stem)` when building `logo_paths` for `RenderPipeline`; never hardcode `None`
+- **Logo paths in the GUI** — always call `_auto_logo(profile.root / "assets", stem)` when building `logo_paths` for `RenderPipeline`; never hardcode `None`

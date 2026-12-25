@@ -15,6 +15,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -32,7 +33,7 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import WARP_KERNELS, RenderOptions  # noqa: E402
-from core.pipeline import RenderPipeline, check_covers  # noqa: E402
+from core.pipeline import RenderPipeline, check_covers, missing_marquees  # noqa: E402
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
@@ -44,6 +45,13 @@ from .constants import (                             # noqa: E402
 from .fonts import F                                 # noqa: E402
 
 log = logging.getLogger(__name__)
+
+
+def _clock(seconds: float) -> str:
+    """12.3 → ``0:12``; 3725 → ``1:02:05``."""
+    minutes, s = divmod(int(seconds), 60)
+    hours, m   = divmod(minutes, 60)
+    return f"{hours}:{m:02}:{s:02}" if hours else f"{m}:{s:02}"
 
 
 class ControlTab:
@@ -61,6 +69,10 @@ class ControlTab:
         self._rendering        = False
         self._cancel_event     = threading.Event()
         self._queue: queue.Queue[dict] = queue.Queue()
+        self._started      = 0.0            # time.monotonic() when the work began
+        self._progress     = (0, 0)         # covers done, total
+        self._scan_timer:  str | None         = None
+        self._scan_result: queue.Queue | None = None
         self._profiles_map:   dict    = {}
         self._current_format  = "webp"
         self._last_output_dir: Path | None = None
@@ -109,16 +121,24 @@ class ControlTab:
         self._btn_render.grid(row=r, column=0, sticky="ew", padx=12, pady=(12, 8))
         r += 1
 
+        check_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
+        check_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
+        check_row.grid_columnconfigure(1, weight=1)
+        r += 1
         self._btn_check = ctk.CTkButton(
-            self._cfg, text="🔍  Check covers",
+            check_row, text="🔍  Check covers",
             height=30, corner_radius=6,
             fg_color="transparent", border_color=_BORDER, border_width=1,
             text_color=_TEXT, hover_color=_PANEL2,
             font=F(12),
             command=self._start_check,
         )
-        self._btn_check.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        r += 1
+        self._btn_check.grid(row=0, column=0, sticky="w")
+        self._small_entry = ctk.CTkEntry(
+            check_row, height=30, placeholder_text="copy small covers to…",
+            fg_color=_PANEL2, border_color=_BORDER, text_color=_TEXT, font=F(12),
+        )
+        self._small_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
 
         test_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
         test_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
@@ -181,7 +201,7 @@ class ControlTab:
 
         self._covers_var   = ctk.StringVar(value=str(_DATA / "inputs" / "covers"))
         self._output_var   = ctk.StringVar(value=str(_DATA / "output" / "converted"))
-        self._marquees_var = ctk.StringVar(value="")
+        self._marquees_var = ctk.StringVar(value=str(_DATA / "inputs" / "marquees"))
         self._names_var    = ctk.StringVar(value="")
 
         r = self._path_field(self._cfg, "Covers directory *",          self._covers_var,   r)
@@ -220,22 +240,22 @@ class ControlTab:
 
         sel_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
         sel_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        sel_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        sel_frame.grid_columnconfigure((0, 1), weight=1)
         r += 1
 
-        self._cover_fit_var    = ctk.StringVar(value="stretch")
+        self._cover_fit_var    = ctk.StringVar(value="auto")   # auto = profile default
         self._spine_source_var = ctk.StringVar(value="auto")
         self._format_var       = ctk.StringVar(value="webp")
         self._warp_kernel_var  = ctk.StringVar(value=WARP_KERNELS[0])
 
-        for col, (lbl, var, vals) in enumerate([
-            ("Cover fit",    self._cover_fit_var,    ["stretch", "fit", "crop"]),
+        for i, (lbl, var, vals) in enumerate([
+            ("Cover fit",    self._cover_fit_var,    ["auto", "stretch", "fit", "crop"]),
             ("Spine source", self._spine_source_var, ["auto", "left", "right", "center"]),
             ("Format",       self._format_var,       ["webp", "png"]),
             ("Warp kernel",  self._warp_kernel_var,  list(WARP_KERNELS)),
         ]):
             f = ctk.CTkFrame(sel_frame, fg_color="transparent")
-            f.grid(row=0, column=col, sticky="ew", padx=3)
+            f.grid(row=i // 2, column=i % 2, sticky="ew", padx=3)   # two by two: names fit
             ctk.CTkLabel(f, text=lbl, font=F(10), text_color=_DIM).pack(anchor="w")
             ctk.CTkComboBox(
                 f, variable=var, values=vals, width=88, state="readonly",
@@ -530,6 +550,8 @@ class ControlTab:
             names    = registry.names()
             self._profiles_map = {n: registry.get(n) for n in names}
             self._profile_combo.configure(values=names)
+            for name, reason in registry.skipped.items():
+                self._log(f"⚠  Profile {name} cannot be used: {reason}")
             if names:
                 target = prev if prev in names else names[0]
                 self._profile_var.set(target)
@@ -748,16 +770,16 @@ class ControlTab:
             messagebox.showerror("Error", "Opacity must be an integer between 0 and 100.")
             return None
 
-        spine_raw = self._spine_source_var.get()
-        spine_src = None if spine_raw in ("", "auto") else spine_raw   # type: ignore[assignment]
+        def _or_profile(var: ctk.StringVar) -> str | None:
+            return None if var.get() in ("", "auto") else var.get()
 
         options = RenderOptions(
             blur_radius      = blur,
             darken_alpha     = darken,
             rgb_matrix       = self._get_rgb_matrix(),
             template_opacity = template_opacity,
-            cover_fit        = self._cover_fit_var.get() or None,         # type: ignore[assignment]
-            spine_source     = spine_src,
+            cover_fit        = _or_profile(self._cover_fit_var),      # type: ignore[assignment]
+            spine_source     = _or_profile(self._spine_source_var),   # type: ignore[assignment]
             warp_kernel      = self._warp_kernel_var.get(),
             no_spine         = self._no_spine_var.get(),
             shadow           = self._shadow_var.get(),
@@ -800,7 +822,6 @@ class ControlTab:
         pipeline = self._build_pipeline()
         if pipeline is None:
             return
-        pipeline.output_dir.mkdir(parents=True, exist_ok=True)
 
         self._current_format  = pipeline.options.output_format
         self._last_output_dir = pipeline.output_dir
@@ -850,7 +871,7 @@ class ControlTab:
             self._queue.put({
                 "type": "progress", "done": done, "total": total,
                 "stem": result.stem, "status": result.status,
-                "elapsed": round(result.elapsed, 3),
+                "elapsed": round(result.elapsed, 3), "error": result.error,
             })
 
         try:
@@ -890,7 +911,8 @@ class ControlTab:
         self._on_status(status, _WARN)
         self._progress_bar.set(0)
         self._prog_meta_lbl.configure(text="0 / —  ·  0%")
-        self._elapsed_lbl.configure(text="")
+        self._started  = time.monotonic()
+        self._progress = (0, 0)
         self._clear_log()
 
     def _set_idle(self) -> None:
@@ -916,18 +938,20 @@ class ControlTab:
             messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_str}")
             return
 
+        small = self._small_entry.get().strip()
         self._set_busy("● CHECKING")
         self._log(f"🔍 Checking covers: {covers_str}")
         self._log("─" * 52)
         threading.Thread(
-            target=self._run_check, args=(profile, Path(covers_str)), daemon=True,
+            target=self._run_check,
+            args=(profile, Path(covers_str), Path(small) if small else None), daemon=True,
         ).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_check(self, profile, covers_dir: Path) -> None:
+    def _run_check(self, profile, covers_dir: Path, copy_small: Path | None) -> None:
         try:
             report = check_covers(
-                covers_dir, profile, stop_event=self._cancel_event,
+                covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small,
                 on_progress=lambda done, total: self._queue.put(
                     {"type": "check_progress", "done": done, "total": total}),
             )
@@ -936,8 +960,17 @@ class ControlTab:
             return
         self._queue.put({"type": "checked", "clean": report.clean, "lines": report.lines()})
 
-    def _cancel_render(self) -> None:
+    @property
+    def busy(self) -> bool:
+        """True during a render, a check or a test."""
+        return self._rendering
+
+    def stop(self) -> None:
+        """Start no more covers; the ones in progress still finish."""
         self._cancel_event.set()
+
+    def _cancel_render(self) -> None:
+        self.stop()
         self._btn_render.configure(state="disabled", text="⏹  CANCELLING…")
         self._on_status("● CANCELLING…", _WARN)
 
@@ -947,10 +980,21 @@ class ControlTab:
                 self._handle_event(self._queue.get_nowait())
         except queue.Empty:
             pass
+        self._show_time()
         if self._rendering:
             self._parent.after(100, self._poll_queue)
 
+    def _show_time(self) -> None:
+        """Time since the start and, during the work, an estimate of what is left."""
+        elapsed     = time.monotonic() - self._started
+        done, total = self._progress
+        text        = _clock(elapsed)
+        if self._rendering and 0 < done < total:
+            text += f"  ·  about {_clock(elapsed / done * (total - done))} left"
+        self._elapsed_lbl.configure(text=text)
+
     def _set_progress(self, done: int, total: int) -> None:
+        self._progress = (done, total)
         self._prog_meta_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
         self._progress_bar.set(done / total)
 
@@ -979,7 +1023,8 @@ class ControlTab:
         elif etype == "progress":
             icon  = {"ok": "✔", "skip": "⊘", "dry": "◌"}.get(event["status"], "✘")
             t     = f"  ({event['elapsed']}s)" if event["elapsed"] > 0 else ""
-            self._log(f"{icon}  {event['stem']}{t}")
+            why   = f": {event['error']}" if event["error"] else t
+            self._log(f"{icon}  {event['stem']}{why}")
             self._set_progress(event["done"], event["total"])
             if event["status"] == "ok":
                 self._update_live_preview(event["stem"])
@@ -1005,7 +1050,7 @@ class ControlTab:
             self._set_idle()
             self._on_status("● CANCELLED", _WARN)
             self._log("─" * 52)
-            self._log(f"⏹  Render cancelado após {event['done']}/{event['total']} covers.")
+            self._log(f"⏹  Render cancelled after {event['done']}/{event['total']} covers.")
 
         elif etype == "fatal":
             self._set_idle()
@@ -1068,69 +1113,60 @@ class ControlTab:
     # =========================================================================
 
     def _scan_marquee_coverage(self, *_) -> None:
-        """Check which covers have a matching marquee; update the coverage panel."""
-        covers_raw   = self._covers_var.get().strip()
-        marquees_raw = self._marquees_var.get().strip()
+        """Schedule the check of which covers have a marquee, for when the typing stops."""
+        if self._scan_timer:
+            self._parent.after_cancel(self._scan_timer)
+        self._scan_timer = self._parent.after(400, self._start_scan)
 
-        covers_dir   = Path(covers_raw)   if covers_raw   else None
-        marquees_dir = Path(marquees_raw) if marquees_raw else None
-
-        profile_name = self._profile_var.get()
-        profile      = self._profiles_map.get(profile_name)
-        fallback_dir = (profile.root / "assets") if profile else None
-
-        if not covers_dir or not covers_dir.is_dir():
-            self._marq_summary_lbl.configure(text="—  (set covers dir first)")
-            self._marq_detail_box.configure(state="normal")
-            self._marq_detail_box.delete("1.0", "end")
-            self._marq_detail_box.configure(state="disabled")
+    def _start_scan(self) -> None:
+        """Read the folders in a thread: large or network ones would freeze the window."""
+        self._scan_timer  = None
+        self._scan_result = result = queue.Queue()   # an older scan answers to its own queue
+        covers   = self._covers_var.get().strip()
+        marquees = self._marquees_var.get().strip()
+        profile  = self._profiles_map.get(self._profile_var.get())
+        if profile is None or not covers or not Path(covers).is_dir():
+            self._show_coverage("—  (set covers dir first)")
             return
 
-        IMG_EXTS = {".webp", ".png", ".jpg", ".jpeg", ".bmp", ".tiff"}
-        covers = [p for p in covers_dir.rglob("*") if p.suffix.lower() in IMG_EXTS]
+        def scan() -> None:
+            try:
+                result.put(missing_marquees(
+                    Path(covers), Path(marquees) if marquees else None, profile))
+            except Exception as exc:
+                result.put(exc)
 
-        if not covers:
-            self._marq_summary_lbl.configure(text="0 covers found")
-            self._marq_detail_box.configure(state="normal")
-            self._marq_detail_box.delete("1.0", "end")
-            self._marq_detail_box.configure(state="disabled")
+        self._show_coverage("Checking…")
+        threading.Thread(target=scan, daemon=True).start()
+        self._poll_scan(result)
+
+    def _poll_scan(self, result: queue.Queue) -> None:
+        if result is not self._scan_result:
             return
+        try:
+            answer = result.get_nowait()
+        except queue.Empty:
+            self._parent.after(100, self._poll_scan, result)
+            return
+        if isinstance(answer, Exception):
+            self._show_coverage(f"Cannot read the folder: {answer}", _ERROR)
+            return
+        total, missing = answer
+        if not total:
+            self._show_coverage("0 covers found")
+            return
+        pct    = int((total - len(missing)) / total * 100)
+        color  = _OK if pct == 100 else (_WARN if pct >= 50 else _ERROR)
+        detail = "\n".join(f"✘ {s}" for s in missing[:20]) or "✔ All covers have marquees"
+        if len(missing) > 20:
+            detail += f"\n… +{len(missing) - 20} more"
+        self._show_coverage(f"{total - len(missing)}/{total} covered ({pct}%)", color, detail)
 
-        missing: list[str] = []
-        found = 0
-        for cover in covers:
-            stem = cover.stem
-            has_marquee = False
-            if marquees_dir and marquees_dir.is_dir():
-                for ext in (".png", ".webp", ".jpg", ".jpeg"):
-                    if (marquees_dir / f"{stem}{ext}").is_file():
-                        has_marquee = True
-                        break
-            if not has_marquee and fallback_dir and fallback_dir.is_dir():
-                for pat in ("logo_game.png", "logo_game.webp"):
-                    if (fallback_dir / pat).is_file():
-                        has_marquee = True
-                        break
-            if has_marquee:
-                found += 1
-            else:
-                missing.append(stem)
-
-        total = len(covers)
-        pct   = int(found / total * 100) if total else 0
-        color = _OK if pct == 100 else (_WARN if pct >= 50 else _ERROR)
-        self._marq_summary_lbl.configure(
-            text=f"{found}/{total} covered ({pct}%)", text_color=color,
-        )
-
+    def _show_coverage(self, summary: str, color: str = _DIM, detail: str = "") -> None:
+        self._marq_summary_lbl.configure(text=summary, text_color=color)
         self._marq_detail_box.configure(state="normal")
         self._marq_detail_box.delete("1.0", "end")
-        if missing:
-            self._marq_detail_box.insert("end", "\n".join(f"✘ {s}" for s in missing[:20]))
-            if len(missing) > 20:
-                self._marq_detail_box.insert("end", f"\n… +{len(missing) - 20} more")
-        else:
-            self._marq_detail_box.insert("end", "✔ All covers have marquees")
+        self._marq_detail_box.insert("end", detail)
         self._marq_detail_box.configure(state="disabled")
 
     # =========================================================================
@@ -1157,7 +1193,7 @@ class ControlTab:
             ("blur",              self._blur_var),
             ("spine_darken",      self._darken_var),   # "darken" in old files is just the old default
             ("template_opacity",  self._template_opacity_var),
-            ("cover_fit",         self._cover_fit_var),
+            ("fit",               self._cover_fit_var),   # "cover_fit" in old files is just the old default
             ("spine_source",      self._spine_source_var),
             ("output_format",     self._format_var),
             ("warp_kernel",       self._warp_kernel_var),
@@ -1206,7 +1242,7 @@ class ControlTab:
             "blur":              self._blur_var.get(),
             "spine_darken":      self._darken_var.get(),
             "template_opacity":  self._template_opacity_var.get(),
-            "cover_fit":     self._cover_fit_var.get(),
+            "fit":           self._cover_fit_var.get(),
             "spine_source":  self._spine_source_var.get(),
             "output_format": self._format_var.get(),
             "warp_kernel":   self._warp_kernel_var.get(),

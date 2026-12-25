@@ -5,7 +5,7 @@
 box3d é estruturado em três camadas rígidas. Nenhuma camada pode importar de uma camada superior:
 
 ```
-cli/ | gui/ | web/   ←  entrypoints (múltiplos, independentes)
+cli/ | gui/          ←  entrypoints (independentes)
          ↓
       core/           ←  domínio: tipos imutáveis + orquestração
          ↓
@@ -21,7 +21,6 @@ graph TD
     subgraph Entrypoints
         CLI["cli/main.py<br/>argparse + handlers"]
         GUI["gui/app.py<br/>CTk window"]
-        WEB["web/server.py<br/>FastAPI + SSE"]
     end
 
     subgraph Core
@@ -56,8 +55,6 @@ graph TD
     GUI --> BOOT
     GUI --> CTRL
     GUI --> DSN
-    WEB --> REG
-    WEB --> PIPE
     CTRL --> PIPE
     CTRL --> REG
     CTRL --> FONTS
@@ -351,53 +348,7 @@ sequenceDiagram
 
 ---
 
-## 8. Fluxo Web Server — SSE Render
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Browser as Browser / Cliente
-    participant API as web/server.py (FastAPI)
-    participant Q as _progress_queue
-    participant Lock as _render_lock
-    participant Exec as ThreadPoolExecutor(1)
-    participant Pipe as RenderPipeline
-
-    Browser->>API: GET /api/profiles
-    API-->>Browser: [{name, template_w, template_h}, …]
-
-    Browser->>API: GET /api/progress (SSE)
-    API->>Browser: Connection: keep-alive<br/>text/event-stream
-
-    Browser->>API: POST /api/render {profile, covers_dir, rgb, …}
-    API->>Lock: acquire (409 se ocupado)
-    API->>Q: limpar fila (drain)
-    API->>Exec: run_in_executor(_run_pipeline)
-    API-->>Browser: {"status": "started"}
-
-    loop _run_pipeline em thread worker
-        Exec->>Pipe: RenderPipeline(…).run(on_progress)
-        loop Por cover processada
-            Pipe->>Exec: on_progress callback
-            Exec->>Q: queue.put({"done":N, "total":T, "stem":…, "status":…})
-        end
-        Pipe-->>Exec: RenderSummary
-        Exec->>Q: queue.put({"done":-1, sumário completo})
-        Exec->>Lock: release
-    end
-
-    loop SSE async generator (a cada 50ms)
-        API->>Q: get_nowait()
-        Q-->>API: event dict | Empty
-        API->>Browser: data: {"done":N, "total":T, …}\n\n
-    end
-
-    Note over API,Browser: Quando done==-1:<br/>stream fecha automaticamente
-```
-
----
-
-## 9. Modelo de Dados — Tipos e Transformações
+## 8. Modelo de Dados — Tipos e Transformações
 
 ```mermaid
 graph LR
@@ -451,7 +402,7 @@ graph LR
 
 ---
 
-## 10. Mapa de I/O e Threading
+## 9. Mapa de I/O e Threading
 
 ```mermaid
 graph TD
@@ -491,7 +442,7 @@ graph TD
 
 ---
 
-## 11. Bootstrap e Resolução de Paths
+## 10. Bootstrap e Resolução de Paths
 
 ```mermaid
 flowchart TD

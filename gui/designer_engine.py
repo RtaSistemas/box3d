@@ -338,6 +338,21 @@ class DesignerEngine:
         obj["w"] = max(xs) - obj["x"]
         obj["h"] = max(ys) - obj["y"]
 
+    def set_property(self, obj: dict, key: str, value: float) -> None:
+        """Set x, y, w or h.  With a quad, x and y move it; w and h are the flat size."""
+        if not obj.get("quad"):
+            obj[key] = value
+        elif key in ("x", "y"):
+            axis = "xy".index(key)
+            for corner in obj["quad"].values():
+                corner[axis] += value - obj[key]
+            self._update_bbox(obj)
+        else:
+            size = list(obj.get("size") or (obj["w"], obj["h"]))
+            size["wh".index(key)] = value
+            obj["size"] = size
+        self.redraw()
+
     def _ensure_quad(self, obj: dict) -> None:
         """Initialise a quad from bounding box if not already set (spine/cover only)."""
         if obj.get("quad") or obj["type"] not in ("cover", "spine"):
@@ -548,6 +563,9 @@ class DesignerEngine:
                     "w": max(xs) - min(xs), "h": max(ys) - min(ys),
                     "quad": {k: list(v) for k, v in q.items()},
                 })
+                # Flat size before the perspective, which the quad cannot tell.
+                if size := data.get(skey):
+                    objects[-1]["size"] = [size["width"], size["height"]]
             elif data.get(skey):
                 s = data[skey]
                 objects.append({
@@ -577,7 +595,8 @@ class DesignerEngine:
         th = extras.get("th", self.template_h)
 
         def sz(o: dict) -> dict:
-            return {"width": round(o["w"]), "height": round(o["h"])}
+            w, h = o.get("size") or (o["w"], o["h"])
+            return {"width": round(w), "height": round(h)}
 
         def mkq(o: dict) -> dict:
             x, y, w, h = round(o["x"]), round(o["y"]), round(o["w"]), round(o["h"])

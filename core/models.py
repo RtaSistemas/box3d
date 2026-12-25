@@ -119,7 +119,16 @@ class ProfileGeometry:
     spine_darken:      int = 180
 
     def __post_init__(self):
-        """OOM Hardening Policy Validation"""
+        """Reject values that would exhaust the memory or fail on every cover."""
+        for label, w, h in (("template", self.template_w, self.template_h),
+                            ("spine",    self.spine_w,    self.spine_h),
+                            ("cover",    self.cover_w,    self.cover_h)):
+            if w < 1 or h < 1:
+                raise ValueError(f"{label} size {w}x{h} must be positive")
+        for label, value, valid in (("spine_source", self.spine_source, get_args(SpineSource)),
+                                    ("cover_fit",    self.cover_fit,    get_args(CoverFit))):
+            if value not in valid:
+                raise ValueError(f"{label}={value!r} is not one of {', '.join(valid)}")
         max_dim = 8192
         if self.template_w > max_dim or self.template_h > max_dim:
             raise ValueError(
@@ -228,8 +237,8 @@ class RenderSummary:
     """
     Structured result returned by ``RenderPipeline.run()``.
 
-    Replaces the old ``dict[str, int]`` so that callers (CLI, web API,
-    desktop UI) can consume structured data instead of parsing log strings.
+    Replaces the old ``dict[str, int]`` so that callers (CLI,
+    desktop GUI) can consume structured data instead of parsing log strings.
     """
     total:           int
     succeeded:       int

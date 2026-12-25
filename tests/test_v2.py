@@ -197,10 +197,12 @@ class TestRegistry:
         from core.pipeline import RenderPipeline
         p = ProfileRegistry(PROFILES).load().get("dvd")
         p = replace(p, geometry=replace(p.geometry, cover_aspect=None))
-        shutil.copy(ASSETS / "cover.webp", tmp_path / "c.webp")
+        covers = tmp_path / "covers"
+        covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers / "c.webp")
         for mode, warned in ((None, False), ("crop", True)):
             caplog.clear()
-            RenderPipeline(p, tmp_path, tmp_path / "out",
+            RenderPipeline(p, covers, tmp_path / "out",
                            RenderOptions(dry_run=True, cover_fit=mode)).run()
             assert ("no cover_aspect" in caplog.text) is warned
 
@@ -1812,6 +1814,49 @@ class TestCoverCheck:
                               workers=1, stop_event=stop)
         assert report.total == 1
 
+    def test_small_covers_are_copied_once(self, covers, tmp_path):
+        """A second check must not put the small original beside its enlarged version."""
+        import shutil
+        from core.pipeline import check_covers
+        profile = ProfileRegistry(PROFILES).load().get("mvs")
+        src, dest = tmp_path / "in", tmp_path / "small"
+        shutil.copytree(covers, src)
+        (src / "sub" / "tiny.png").write_bytes((src / "tiny.png").read_bytes())
+        before = {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
+
+        def files():
+            return sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+
+        assert "2 small cover(s) copied" in check_covers(src, profile, copy_small=dest).copied
+        assert files() == ["sub/tiny.png", "tiny.png"]
+        assert (dest / "tiny.png").read_bytes() == before[src / "tiny.png"]
+        (dest / "tiny.png").unlink()
+        (dest / "tiny.webp").write_bytes(b"enlarged")
+        report = check_covers(src, profile, copy_small=dest)
+        assert "0 small cover(s) copied" in report.copied and "2 already there" in report.copied
+        assert files() == ["sub/tiny.png", "tiny.webp"]
+        assert report.copied in report.lines()
+        assert before == {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
+
+    def test_small_covers_cannot_go_into_the_covers_directory(self, covers):
+        from cli.main import build_parser, cmd_check
+        from core.pipeline import check_covers
+        registry = ProfileRegistry(PROFILES).load()
+        for dest in (covers, covers / "small"):
+            with pytest.raises(ValueError, match="outside"):
+                check_covers(covers, registry.get("mvs"), copy_small=dest)
+        assert cmd_check(build_parser().parse_args(
+            ["check", "-p", "mvs", "-i", str(covers), "--copy-small", str(covers / "small")]), registry) == 1
+        assert not (covers / "small").exists()
+
+    def test_cancelled_check_copies_nothing(self, covers, tmp_path):
+        from threading import Event
+        from core.pipeline import check_covers
+        stop = Event(); stop.set()
+        check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+                     stop_event=stop, copy_small=tmp_path / "small")
+        assert not (tmp_path / "small").exists()
+
     def test_cli_exit_codes(self, covers, tmp_path, capsys):
         import shutil
         from cli.main import build_parser, cmd_check
@@ -2149,11 +2194,11 @@ class TestNoSpineAndGranularLogos:
 
 
 # ===========================================================================
-# TestAuditFixes — regression tests for BOX3D-AUDIT findings
+# TestAuditFixes — regression tests for the June 2026 audit
 # ===========================================================================
 
 class TestAuditFixes:
-    """Regression tests for every critical finding in BOX3D-AUDIT.md."""
+    """Regression tests for every critical finding of the June 2026 audit."""
 
     # -----------------------------------------------------------------------
     # HV-04 — blending RGBA mode assertions
@@ -2312,7 +2357,7 @@ class TestAuditFixes:
 def _first_party_imports() -> list[tuple[str, str, str]]:
     import ast
     found = []
-    for package in ("cli", "core", "engine", "gui", "web"):
+    for package in ("cli", "core", "engine", "gui"):
         for path in sorted((ROOT / package).glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.ImportFrom) and node.level == 0 \
@@ -2403,3 +2448,143 @@ class TestTestCover:
         assert run("--test") == 0
         assert run("--test", "beta", "-f", "png") == 0
         assert sorted(f.name for f in out.iterdir()) == ["box3d-test.png", "box3d-test.webp"]
+
+
+class TestReviewFixes:
+    """Regression tests for the faults found by the review of December 2026."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        d.mkdir()
+        shutil.copy(ASSETS / "cover.webp", d / "game.webp")
+        return d
+
+    @pytest.mark.parametrize("sub", ["", "out", "a/b"])
+    def test_output_inside_the_covers_is_refused(self, covers, sub):
+        """game.webp was replaced by its own box."""
+        from core.pipeline import RenderPipeline
+        before = (covers / "game.webp").read_bytes()
+        pipe   = RenderPipeline(ProfileRegistry(PROFILES).load().get("mvs"), covers,
+                                covers / sub, RenderOptions())
+        report = pipe.run()
+        assert report.total == 0 and "outside the covers directory" in report.errors[0]
+        with pytest.raises(ValueError, match="outside the covers directory"):
+            pipe.render_test()
+        assert [f.name for f in covers.rglob("*")] == ["game.webp"]
+        assert (covers / "game.webp").read_bytes() == before
+
+    def test_photo_rotation_is_applied(self, tmp_path):
+        """Photos taken with the phone upright were rendered lying down."""
+        import struct
+        from core.pipeline import _safe_open
+        with solid_rgb((60, 40), (255, 0, 0)) as img:
+            data = img.make_blob("jpeg")
+        exif = b"Exif\0\0MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x0112, 3, 1, 6, 0, 0)
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(data[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + data[2:])
+        with _safe_open(path) as img:
+            assert img.size == (40, 60)
+
+    @pytest.mark.parametrize("change, reason", [
+        (None,                                                    "JSON object"),
+        ({"cover_fit": "wide"},                                   "cover_fit"),
+        ({"spine_source": "top"},                                 "spine_source"),
+        ({"cover": {"width": 0, "height": 880}},                  "must be positive"),
+        ({"spine_layout": {"top": {"max_w": 80, "max_h": 90, "center_y": 9999}}}, "center_y=9999"),
+        ({"spine_layout": {"logo_alpha": 2}},                     "logo_alpha"),
+        ({"template_size": {"width": 300, "height": 300}},        "template.png is 703x1000"),
+    ])
+    def test_bad_profile_is_reported_and_the_others_still_load(
+        self, tmp_path, caplog, change, reason,
+    ):
+        """A list in profile.json stopped the program; the others failed on every cover."""
+        import shutil
+        from cli.main import cmd_profiles_validate
+        for name in ("mvs", "bad"):
+            shutil.copytree(PROFILES / "mvs", tmp_path / name)
+        path = tmp_path / "bad" / "profile.json"
+        data = json.loads(path.read_text(encoding="utf-8")) | {"name": "bad"}
+        path.write_text(json.dumps([] if change is None else data | change), encoding="utf-8")
+
+        registry = ProfileRegistry(tmp_path).load()
+        assert "mvs" in registry
+        assert cmd_profiles_validate(registry) == 1
+        assert reason in caplog.text
+
+    def test_builtin_profiles_pass_validation(self):
+        from cli.main import cmd_profiles_validate
+        assert cmd_profiles_validate(ProfileRegistry(PROFILES).load()) == 0
+
+    def test_report_survives_an_output_without_unicode(self, tmp_path):
+        """`box3d check > report.txt` stopped with UnicodeEncodeError on Windows."""
+        import os, subprocess
+        with solid_rgb((60, 90), (255, 0, 0)) as img:
+            (tmp_path / "tiny.png").write_bytes(img.make_blob("png"))
+        done = subprocess.run(
+            [sys.executable, "-m", "cli.main", "check", "-p", "mvs", "-i", str(tmp_path)],
+            cwd=ROOT, env=os.environ | {"PYTHONIOENCODING": "cp1252"}, capture_output=True)
+        assert b"1 cover(s) checked" in done.stdout and b"Traceback" not in done.stderr
+
+    def test_update_replaces_only_builtin_profiles_never_edited(self, tmp_path, monkeypatch):
+        """After an update the folder kept the old built-in profiles for ever."""
+        import shutil
+        import cli.bootstrap as bs
+        src, dest = tmp_path / "src", tmp_path / "dest"
+        for name in ("mvs", "dvd", "arcade"):
+            shutil.copytree(PROFILES / name, src / name)
+        shutil.copytree(src, dest)
+        old = b"old template"
+        for name in ("mvs", "dvd"):
+            (dest / name / "template.png").write_bytes(old)
+        (dest / "dvd" / "profile.json").write_bytes(
+            (dest / "dvd" / "profile.json").read_bytes().replace(b"\n", b"\r\n"))
+        (dest / "dvd" / "assets" / "logo_top.png").write_bytes(b"mine")
+        # dvd is as an old release shipped it; mvs is not, so the user edited it.
+        monkeypatch.setattr(bs, "_OLD_BUILTINS", {"dvd": bs._profile_digest(dest / "dvd"), "mvs": "x"})
+        new = (src / "dvd" / "template.png").read_bytes()
+
+        bs._sync_profiles(src, dest)
+        assert (dest / "dvd" / "template.png").read_bytes() == new
+        assert (dest / "dvd" / "assets" / "logo_top.png").read_bytes() == b"mine"
+        assert (dest / "mvs" / "template.png").read_bytes() == old
+
+        # The next release changes arcade, and the record tells that it was not edited.
+        (src / "arcade" / "template.png").write_bytes(b"newer")
+        shutil.rmtree(dest / "dvd")
+        bs._sync_profiles(src, dest)
+        assert (dest / "arcade" / "template.png").read_bytes() == b"newer"
+        assert (dest / "mvs" / "template.png").read_bytes() == old
+        assert (dest / "dvd" / "template.png").read_bytes() == new
+
+    def test_fast_shadow_blur_looks_like_the_exact_one(self):
+        from engine.ground import _blur
+        with solid((400, 300), (0, 0, 0, 0)) as exact:
+            with solid((200, 40), (0, 0, 0, 255)) as band:
+                exact.composite(band, left=100, top=130)
+            with exact.clone() as fast:
+                _blur(fast, 20)
+                exact.blur(radius=0, sigma=20)
+                assert fast.size == exact.size
+                difference = pixels(fast).astype(int) - pixels(exact)
+        assert abs(difference[..., 3]).max() <= 4
+
+    def test_marquees_folder_is_listed_once(self, covers, tmp_path, monkeypatch):
+        """Listing it for every cover took minutes with thousands of marquees."""
+        import shutil
+        import core.pipeline as cp
+        marquees = tmp_path / "marquees"
+        marquees.mkdir()
+        shutil.copy(ASSETS / "marquee.webp", marquees / "GAME.webp")
+        for name in ("a", "b"):
+            shutil.copy(covers / "game.webp", covers / f"{name}.webp")
+        profile = ProfileRegistry(PROFILES).load().get("mvs")
+        assert cp.missing_marquees(covers, marquees, profile) == (3, ["a", "b"])
+        assert cp.missing_marquees(covers, None, profile) == (3, ["a", "b", "game"])
+
+        listed, index = [], cp._index_assets
+        monkeypatch.setattr(cp, "_index_assets", lambda d: listed.append(d) or index(d))
+        report = cp.RenderPipeline(profile, covers, tmp_path / "out", RenderOptions(workers=1),
+                                   marquees_dir=marquees).run()
+        assert report.succeeded == 3 and listed.count(marquees) == 1

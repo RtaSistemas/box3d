@@ -16,6 +16,8 @@ need to import from this module directly.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import shutil
 import sys
@@ -86,6 +88,53 @@ def _bootstrap_data_dir() -> None:
         (_DATA / sub).mkdir(parents=True, exist_ok=True)
 
 
+# Built-in profiles as shipped by every release up to v3.0.7RC, which kept no record.
+_OLD_BUILTINS = {
+    "arcade": "0b851936ec9c87ceb01238df3209102f7e276909af5827d2e98862aab6088bc8",
+    "dvd":    "1dac35fc1a2066c8a734fd395b5b186c46597f94a7a2571102d4f053cef5a968",
+    "mvs":    "4071984cd168624682f499e01f4d404092488a6f59558191c90451bb58a8d29d",
+}
+
+
+def _profile_digest(directory: Path) -> str:
+    """Hash of the profile without its assets, which are the user's to add."""
+    try:
+        # Windows builds may carry the JSON with CRLF line endings.
+        spec = (directory / "profile.json").read_bytes().replace(b"\r\n", b"\n")
+        return hashlib.sha256(spec + (directory / "template.png").read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _sync_profiles(src: Path, dest: Path) -> None:
+    """
+    Add the built-in profiles missing in *dest* and update the ones never edited.
+
+    ``.builtin.json`` records what was installed: a profile that no longer
+    matches it was edited by the user and is left alone.
+    """
+    log    = logging.getLogger("box3d.cli")
+    record = dest / ".builtin.json"
+    try:
+        installed = _OLD_BUILTINS | json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        installed = dict(_OLD_BUILTINS)
+    current = {p.name: _profile_digest(p) for p in sorted(src.iterdir()) if p.is_dir()}
+
+    for name, digest in current.items():
+        target = dest / name
+        if not target.exists():
+            log.info("Built-in profile added: %s", name)
+        elif (found := _profile_digest(target)) == digest or found != installed.get(name):
+            continue
+        else:
+            log.info("Built-in profile updated: %s", name)
+        shutil.copytree(src / name, target, dirs_exist_ok=True)
+
+    if installed != current:
+        record.write_text(json.dumps(current, indent=2), encoding="utf-8")
+
+
 def _bootstrap_profiles() -> Path:
     """Ensure an editable profiles/ directory exists next to the executable.
 
@@ -93,10 +142,9 @@ def _bootstrap_profiles() -> Path:
       - Destination: ``<exe-dir>/profiles/``  (persistent, user-editable)
       - Source:      ``sys._MEIPASS/profiles/``  (read-only, inside the bundle)
       - First run:   the entire profiles/ tree is copied from the bundle.
-      - Later runs:  only profile directories not yet present are added.
-                     Existing profiles are **never overwritten**, preserving
-                     any user edits to ``profile.json``, ``template.png``, or
-                     ``assets/``.
+      - Later runs:  new built-in profiles are added and the ones the user
+                     never edited are updated.  Edited profiles are **never
+                     overwritten**.
 
     In development (not frozen):
       - Returns ``<project_root>/profiles/`` directly — no copying needed.
@@ -107,24 +155,11 @@ def _bootstrap_profiles() -> Path:
         return _BUNDLE / "profiles"          # dev: already on disk, editable
 
     dest = Path(sys.executable).parent / "profiles"
-    src  = _BUNDLE / "profiles"              # sys._MEIPASS/profiles/
-
-    if not dest.exists():
-        # First run — copy the full bundled profiles/ tree
-        shutil.copytree(str(src), str(dest))
-        log_bootstrap = logging.getLogger("box3d.cli")
-        log_bootstrap.info("profiles/ initialised at %s", dest)
-    else:
-        # Subsequent runs — add any new built-in profiles, skip existing ones
-        log_bootstrap = logging.getLogger("box3d.cli")
-        for profile_src in src.iterdir():
-            if not profile_src.is_dir():
-                continue
-            profile_dest = dest / profile_src.name
-            if not profile_dest.exists():
-                shutil.copytree(str(profile_src), str(profile_dest))
-                log_bootstrap.info("New built-in profile added: %s", profile_src.name)
-
+    try:
+        dest.mkdir(exist_ok=True)
+        _sync_profiles(_BUNDLE / "profiles", dest)
+    except OSError as exc:   # e.g. a read-only folder: what is there still works
+        logging.getLogger("box3d.cli").warning("Could not update %s: %s", dest, exc)
     return dest
 
 

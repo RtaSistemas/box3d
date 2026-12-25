@@ -6,22 +6,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
-
 ## [3.0.8RC] — 2026-12
 
-### Changed
+### Removed
 
-- **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
-  bundle it and Linux x86-64 downloads it; elsewhere it must be installed. Pillow, NumPy and pyvips no longer render
-  anything and there is no fallback. The `[quality]` extra is gone.
-- **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
-  `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI, web API and GUI. The GUI
-  resets an old saved value to the default.
-- **`dvd` profile redrawn** in 1109 × 2000 px (was 633 × 907 px); files rendered with it are larger.
-- The cover is warped straight from the original pixels instead of being resized first.
-- The startup report is now `imagemagick_diagnostic_*.log`; `render` and `serve` stop with a clear
-  message when ImageMagick is missing.
+- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
+  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
+  shows the help.
 
 ### Security
 
@@ -29,36 +20,37 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Test one cover** — `render --test [GAME]`, a button in the web UI and in the GUI: the finished box
+- **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the GUI:
+  copies the covers that are small for the profile to a directory, to enlarge them with another program.
+- **Test one cover** — `render --test [GAME]`, a button in the GUI: the finished box
   of one cover before the batch. Click the preview to enlarge it.
-- **Wrong-shape warning** — `box3d check` (CLI, web, GUI) reports covers whose proportions do not
+- **Wrong-shape warning** — `box3d check` (CLI, GUI) reports covers whose proportions do not
   match the box of the profile and would be stretched.
 - **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
   every current option, with full-screen zoom that also works on phones. `--covers` uses your covers.
-- **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in both Designers.
+- **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in the Designer.
   `gba`, `superfamicom` and `ds` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
   the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the
   darken value saved by earlier versions.
-- **Plain coloured spine** — `spine_color` in `profile.json`, editable in both Designers. The
+- **Plain coloured spine** — `spine_color` in `profile.json`, editable in the Designer. The
   title then has no outline: white on a dark colour, grey on a light one.
 - **Eleven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
   `snes`, `gba`, `cd`, `saturn`, `ds` and `3ds`: original drawings, 1600 to 2000 px high. The three cardboard
   boxes show the curved top flap above the spine.
-- **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI, web API, web UI and
+- **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI and the
   GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
-- **Spine title** (`engine/title.py`) — `--spine-title` in the CLI, web API, web UI and GUI writes
+- **Spine title** (`engine/title.py`) — `--spine-title` in the CLI and the GUI writes
   the game title on spines without a game logo. The text comes from the file name, the size is
   automatic. Bundled font: Barlow Condensed Bold (OFL); `--title-font` selects another.
-- **Cover check** (`box3d check -p <profile>`, `POST /api/check`, "Check covers" button in the GUI
-  and web UI) — reports covers that are small for the profile, blurry, blank, unreadable, look
+- **Cover check** (`box3d check -p <profile>`, "Check covers" button in the GUI) — reports covers that are small for the profile, blurry, blank, unreadable, look
   alike or would write the same output file. It only reports; nothing is changed or skipped.
-- **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI, web
-  API, web UI and GUI. Both are off by default and follow the slanted base of any profile. The
+- **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI
+  and the GUI. Both are off by default and follow the slanted base of any profile. The
   canvas grows to make room for them.
 - **Automatic ImageMagick installation on Linux x86-64** (`cli/imagemagick.py`) — when the library
   is missing, the first render downloads the official AppImage, checks its SHA-256 and extracts it
   to `data/tools/`. The system package is preferred when present.
-- **`--no-spine` flag** (`cli/main.py`, `web/server.py`, `gui/control_tab.py`,
+- **`--no-spine` flag** (`cli/main.py`, `gui/control_tab.py`,
   `RenderOptions.no_spine`) — Skips spine strip generation and warp entirely.
   Renders only the perspective-warped cover face with template compositing.
   Cover-only renders differ visibly from the default; `no_spine` is guarded by
@@ -68,24 +60,54 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     only; fixed top/bottom logos are still loaded and composited.
   - `--no-fixed-logos` / `no_fixed_logos=True` — Suppresses fixed top/bottom
     system logos only; game marquee is still auto-discovered and composited.
-  Both flags exposed in CLI, web API (`RenderRequest`), and GUI (checkboxes).
+  Both flags exposed in CLI and GUI (checkboxes).
   `--no-logos` keeps its existing semantics (disables all three).
 - **12 new regression tests** (`TestAuditFixes`) — cover every critical finding
   from BOX3D-AUDIT.md: blending RGBA mode assertions, cache race with 17
   geometries, atomic delivery, OOM guard ordering, DecompressionBombError
   suppression, engine I/O purity, and spine logo alpha correctness.
 
+### Changed
+
+- The shadow of the large profiles renders about five times faster and looks the same.
+- Batches with thousands of marquees no longer list the marquees folder again for every cover.
+- **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
+  bundle it and Linux x86-64 downloads it; elsewhere it must be installed. Pillow, NumPy and pyvips no longer render
+  anything and there is no fallback. The `[quality]` extra is gone.
+- **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
+  `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI and GUI. The GUI
+  resets an old saved value to the default.
+- **`dvd` profile redrawn** in 1109 × 2000 px (was 633 × 907 px); files rendered with it are larger.
+- The cover is warped straight from the original pixels instead of being resized first.
+- The startup report is now `imagemagick_diagnostic_*.log`; `render` stops with a clear
+  message when ImageMagick is missing.
+
 ### Fixed
 
+- The output directory can no longer be the covers directory or inside it: a box with the same name and
+  format replaced the original cover, and the next batch made boxes of boxes.
+- Covers photographed with a phone are no longer rendered lying down (JPEG rotation tag).
+- One invalid `profile.json` no longer stops the program, and `profiles validate` reports every profile that
+  cannot be used and why: wrong values, logo slots outside the spine, a template of another size.
+- A profile without `spine_layout` and with a spine shorter than 780 px failed on every cover.
+- `box3d check > report.txt` no longer stops on Windows because of the symbols in the report.
+- The standalone executables update the built-in profiles that were never edited. Until now a folder used with
+  an older version kept the old `mvs`, `arcade` and `dvd`. Edited profiles are still never touched.
+- **Designer** — importing and exporting a profile changed the size of the spine and of the cover, and could
+  cut the title. The W and H fields are now the flat size, X and Y move the object, the template beside
+  `profile.json` is opened too, and the author is kept.
+- Typing a path in the GUI no longer freezes the window while the folder is read.
+- The GUI follows the cover fit of the profile (`auto`) instead of always using `stretch`.
+- All the texts of the GUI are in English.
+- The GUI looks for marquees in `data/inputs/marquees` by default, as the CLI does.
 - The background showed as a thin line between the art and the frame on most drawn profiles.
-- Web UI: a darken value of 0 was sent as 180 and a blur of 0 as 20.
 - **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
   a gap; the jagged edge of the tray is smooth too.
 - **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the
   face, which perspective narrows, so a correct DVD cover lost 21 % of its width. Profiles now have
   `cover_aspect`, which both Designers can edit; a profile without it logs a warning.
 - **Exit code** — `box3d render` returned 0 when the batch could not start because of an invalid
-  input; it now returns 1 and shows the reason. The GUI and web UI no longer report it as done.
+  input; it now returns 1 and shows the reason. The GUI no longer reports it as done.
 - **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).
 - **Halos around artwork edges** — removed the unsharp mask and the extra blur of the outline.
 - **GUI thumbnail error** — a template that failed to load raised `NameError` in the Control tab.
@@ -123,6 +145,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Spine logo alpha via PIL.point()** (`engine/spine_builder.py`) — Replaced a
   NumPy `array→clip→fromarray` round-trip with `split()/point()/merge()`, saving
   ~0.3 ms per logo (~0.9 s per 1000-cover batch with 3 logos each).
+- The log of the GUI says why a cover failed; before, only the final summary did.
+- Closing the GUI during a render asks first and then stops it. The batch went on to the end without a window.
+- The GUI shows the time elapsed and an estimate of the time left. The place for it was always empty.
+- The GUI remembers the size of its window, and the warp filter names are no longer cut.
 
 ---
 
@@ -173,6 +199,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+### Removed
+
+- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
+  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
+  shows the help.
 
 ### Added
 

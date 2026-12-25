@@ -82,6 +82,17 @@ def _shift_columns(img: Image, offsets: list[int]) -> None:
         img.composite(row, operator="displace", arguments=f"0x{reach}")
 
 
+def _blur(img: Image, sigma: float) -> None:
+    """Gaussian blur in place, at reduced size: the result looks the same and is much faster."""
+    size   = img.size
+    factor = max(1, int(sigma // 3))   # keeps 3 px or more of blur, which hides the resizing
+    if factor > 1:
+        img.resize(*(max(1, side // factor) for side in size), filter="triangle")
+    img.blur(radius=0, sigma=sigma / factor)
+    if factor > 1:
+        img.resize(*size, filter="triangle")
+
+
 def _draw_shadow(out: Image, line: list[int], *, sigma: float, opacity: float) -> None:
     """Put a blurred black band that follows the ground line behind the box."""
     thickness = max(2, round(2 * sigma))
@@ -96,7 +107,7 @@ def _draw_shadow(out: Image, line: list[int], *, sigma: float, opacity: float) -
         with Image(width=right - left, height=thickness, background=Color("black")) as band:
             strip.composite(band, left=left, top=0, operator="over")
         _shift_columns(strip, [y - top - thickness // 2 if y else 0 for y in line])
-        strip.blur(radius=0, sigma=sigma)
+        _blur(strip, sigma)
         strip.evaluate("multiply", opacity, channel="alpha")
         with _transparent(*out.size) as layer:
             layer.composite(strip, left=0, top=top, operator="over")

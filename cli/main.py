@@ -1,7 +1,7 @@
 """
 cli/main.py — Command-line interface
 ======================================
-Entry point for all box3d CLI commands (render, profiles, designer).
+Entry point for all box3d CLI commands (render, check, profiles).
 
 Path resolution and first-run bootstrap are handled by :mod:`cli.bootstrap`.
 Shared utilities live in :mod:`cli.utils`.
@@ -13,11 +13,10 @@ import argparse
 import logging
 import os
 import sys
-import webbrowser
 from pathlib import Path
 
 from cli.bootstrap import (
-    _BUNDLE, _DATA, _PROFILES,
+    _DATA, _PROFILES,
     _bootstrap_data_dir, _bootstrap_instructions,
 )
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
@@ -59,7 +58,8 @@ Examples:
   box3d --profiles-dir ~/my-profiles render -p ps2
   box3d check -p mvs
   box3d profiles list
-  box3d designer
+
+Desktop interface, with the visual profile editor: box3d-gui
 """
     )
 
@@ -147,22 +147,14 @@ Examples:
     check_p.add_argument("--workers", "-w", type=_workers_type, default=4,
                          help="Number of parallel workers, or 'auto' to use os.cpu_count()")
 
+    check_p.add_argument("--copy-small", type=Path, metavar="DIR",
+                         help="Copy the small covers to DIR, to enlarge them with another program; "
+                              "covers already in DIR are kept")
+
     # --- Profiles ---
     prof_p = subparsers.add_parser("profiles", help="Manage profiles")
     prof_p.add_argument("profiles_cmd", choices=["list", "validate"],
                         help="Profile action")
-
-    # --- Designer ---
-    subparsers.add_parser("designer",
-                          help="Open Box3D Designer Pro in the default browser")
-
-    # --- Serve ---
-    serve_p = subparsers.add_parser("serve",
-                                    help="Start the Box3D Web Control Center (requires [web] extra)")
-    serve_p.add_argument("--host", type=str, default="127.0.0.1",
-                         help="Bind address (default: 127.0.0.1)")
-    serve_p.add_argument("--port", type=int, default=8000,
-                         help="TCP port (default: 8000)")
 
     return parser
 
@@ -347,12 +339,16 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     from core.pipeline import check_covers
-    report = check_covers(
-        covers_dir, profile, workers=max(1, args.workers),
-        on_progress=lambda done, total: print(
-            f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
-            file=sys.stderr, flush=True),
-    )
+    try:
+        report = check_covers(
+            covers_dir, profile, workers=max(1, args.workers), copy_small=args.copy_small,
+            on_progress=lambda done, total: print(
+                f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
+                file=sys.stderr, flush=True),
+        )
+    except (ValueError, OSError) as exc:
+        log.error("%s", exc)
+        return 1
     print("\n".join(report.lines()))
     return 0 if report.clean else 1
 
@@ -368,63 +364,22 @@ def cmd_profiles_list(registry: ProfileRegistry) -> int:
 
 
 def cmd_profiles_validate(registry: ProfileRegistry) -> int:
-    """Validate every loaded profile: template exists + geometry within OOM bounds."""
-    errors = 0
-    for name in registry.names():
-        prof = registry.get(name)
-        g    = prof.geometry
-
-        if not prof.template_path.exists():
-            log.error("  [%s] template NOT FOUND: %s", name, prof.template_path)
-            errors += 1
+    """Report every profile that cannot be used or whose template does not fit."""
+    from core.pipeline import template_problem
+    problems = dict(registry.skipped)
+    for prof in registry.all():
+        if problem := template_problem(prof):
+            problems[prof.name] = problem
         else:
-            log.info("  [%s] template OK  (%s)", name, prof.template_path.name)
+            log.info("  [%s] OK", prof.name)
 
-        for label, w, h in (
-            ("template", g.template_w, g.template_h),
-            ("spine",    g.spine_w,    g.spine_h),
-            ("cover",    g.cover_w,    g.cover_h),
-        ):
-            if w > 8192 or h > 8192:
-                log.error("  [%s] %s dimension %dx%d exceeds 8192px OOM limit",
-                          name, label, w, h)
-                errors += 1
-            else:
-                log.info("  [%s] %s OK  (%dx%d)", name, label, w, h)
-
-    if errors:
-        log.error("Validation FAILED: %d error(s) across %d profile(s).",
-                  errors, len(registry))
+    for name, problem in problems.items():
+        log.error("  [%s] %s", name, problem)
+    if problems:
+        log.error("Validation FAILED: %d profile(s) with problems.", len(problems))
         return 1
-
     log.info("All %d profile(s) passed validation.", len(registry))
     return 0
-
-
-def cmd_serve(args: argparse.Namespace) -> None:
-    """Start the Box3D Web Control Center via Uvicorn.
-
-    Imports ``uvicorn`` and ``web.server`` at call time (defensive import) so
-    that the CLI works normally on installations without the ``[web]`` extra.
-    If the packages are missing the user receives a clear installation hint
-    rather than a raw ``ImportError``.
-    """
-    try:
-        import uvicorn                  # noqa: PLC0415
-        from web.server import app      # noqa: PLC0415
-    except ImportError:
-        log.error(
-            "Web modules not found. Install with: pip install .[web]"
-        )
-        sys.exit(1)
-
-    log.info("Starting Box3D Control Center on http://%s:%d", args.host, args.port)
-    log.info("Press Ctrl+C to stop.")
-
-    # Pass the app object directly — avoids module-string lookups that fail
-    # inside a PyInstaller --onefile frozen binary.  reload=False is required
-    # for frozen execution (file watching cannot work on extracted temp files).
-    uvicorn.run(app, host=args.host, port=args.port, reload=False)
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +397,11 @@ def _check_imagemagick(*, required: bool) -> None:
 
 
 def main() -> None:
+    # A redirected output on Windows may not have the symbols of the reports.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     _bootstrap_data_dir()
     _bootstrap_instructions()
 
@@ -449,24 +409,12 @@ def main() -> None:
     args   = parser.parse_args()
 
     if getattr(args, "command", None) is None:
-        # No sub-command: try to launch the web server.
-        # If the web extras are not installed, fall back to the help text.
-        try:
-            import uvicorn  # noqa: F401
-            from web.server import app  # noqa: F401
-        except ImportError:
-            parser.print_help()
-            sys.exit(0)
-        _setup_logging(getattr(args, "verbose", False), getattr(args, "log_file", None))
-        _check_imagemagick(required=True)
-        print(f"box3d v{__version__} — starting web server at http://127.0.0.1:8000"
-              " (press Ctrl+C to stop)", flush=True)
-        import uvicorn
-        uvicorn.run(app, host="127.0.0.1", port=8000, reload=False)
-        return
+        parser.print_help()
+        sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "check", "serve"))
+    _check_imagemagick(required=args.command in ("render", "check")
+                       or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
     if args.command in ("render", "check", "profiles"):
@@ -487,19 +435,6 @@ def main() -> None:
             sys.exit(cmd_profiles_list(registry))
         elif args.profiles_cmd == "validate":
             sys.exit(cmd_profiles_validate(registry))
-
-    elif args.command == "serve":
-        cmd_serve(args)
-
-    elif args.command == "designer":
-        designer_path = _BUNDLE / "tools" / "box3d_designer_pro" / "index.html"
-        if not designer_path.exists():
-            log.error("Designer not found: %s", designer_path)
-            log.error("Ensure tools/box3d_designer_pro/index.html exists "
-                      "and that the release was built with --add-data for tools/.")
-            sys.exit(1)
-        webbrowser.open(designer_path.as_uri())
-        log.info("Designer opened in browser.")
 
 
 if __name__ == "__main__":

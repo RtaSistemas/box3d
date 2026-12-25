@@ -42,17 +42,21 @@ class TriageReport:
     problems:  dict[str, list[str]] = field(default_factory=dict)
     similar:   list[list[str]]      = field(default_factory=list)
     conflicts: list[list[str]]      = field(default_factory=list)
+    small:     list[Path]           = field(default_factory=list)   # also listed in ``problems``
+    copied:    str                  = ""   # what happened to the small covers, when asked to copy
 
     @property
     def clean(self) -> bool:
         return not (self.problems or self.similar or self.conflicts)
 
     def lines(self) -> list[str]:
-        """The report as text; the CLI, the GUI and the web UI all show these lines."""
+        """The report as text; the CLI and the GUI both show these lines."""
         out = [f"⚠  {path}: {', '.join(found)}" for path, found in sorted(self.problems.items())]
         out += [f"≈  look alike: {', '.join(group)}" for group in self.similar]
         out += [f"⚠  same output file, only one survives: {', '.join(group)}"
                 for group in self.conflicts]
+        if self.copied:
+            out.append(self.copied)
         out.append(
             f"■  {self.total} cover(s) checked — {len(self.problems)} with problems, "
             f"{len(self.similar)} look-alike group(s), {len(self.conflicts)} name conflict(s)"
@@ -81,6 +85,17 @@ def build_report(
         # Blank covers all look alike; they are already reported as blank.
         similar   = _similar({p.as_posix(): s.fingerprint for p, s in stats.items() if not s.blank}),
         conflicts = [group for group in outputs.values() if len(group) > 1],
+        small     = sorted(p for p, s in stats.items()
+                           if not s.blank and _enlargement(s, geom) > _MAX_ENLARGEMENT),
+    )
+
+
+def _enlargement(s: CoverStats, geom: ProfileGeometry) -> float:
+    """How many times the cover must grow to fill the box face."""
+    q = geom.cover_quad
+    return max(
+        max(math.dist(q.tl, q.tr), math.dist(q.bl, q.br)) / s.width,
+        max(math.dist(q.tl, q.bl), math.dist(q.tr, q.br)) / s.height,
     )
 
 
@@ -88,11 +103,7 @@ def _problems(s: CoverStats, geom: ProfileGeometry) -> list[str]:
     if s.blank:
         return ["blank"]   # "small" or "blurry" would be noise
     found = []
-    q = geom.cover_quad
-    enlargement = max(
-        max(math.dist(q.tl, q.tr), math.dist(q.bl, q.br)) / s.width,
-        max(math.dist(q.tl, q.bl), math.dist(q.tr, q.br)) / s.height,
-    )
+    enlargement = _enlargement(s, geom)
     if enlargement > _MAX_ENLARGEMENT:
         found.append(f"small ({s.width}x{s.height}, enlarged {enlargement:.1f}x)")
     # Without the real proportions there is nothing to compare: perspective narrows the quad.

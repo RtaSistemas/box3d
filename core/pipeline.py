@@ -19,6 +19,7 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cached_property
 from pathlib import Path
 from threading import Event, Lock
 
@@ -99,11 +100,26 @@ def _safe_open(path: Path) -> Image:
     if oversized:
         img.transform(resize=f"{_MAX_DIM}x{_MAX_DIM}>")
 
+    img.auto_orient()   # photos: apply the rotation that the camera only wrote down
     img.reset_coords()
     img.transform_colorspace("srgb")
     img.alpha_channel = "set"
     img.strip()
     return img
+
+
+def template_problem(profile: Profile) -> str | None:
+    """Why ``template.png`` does not fit the profile, or ``None`` when it does."""
+    geom = profile.geometry
+    try:
+        with _safe_open(profile.template_path) as img:
+            size = img.size
+    except Exception as exc:
+        return f"template.png cannot be read: {exc}"
+    if size != (geom.template_w, geom.template_h):
+        return (f"template.png is {size[0]}x{size[1]}, but template_size says "
+                f"{geom.template_w}x{geom.template_h}")
+    return None
 
 
 def _encode(img: Image, output_format: str) -> bytes:
@@ -117,16 +133,25 @@ def _encode(img: Image, output_format: str) -> bytes:
     return img.make_blob("png32")
 
 
-def _find_asset(directory: Path, stem: str) -> Path | None:
-    """Find the first file with *stem* in any supported extension."""
-    if not directory.is_dir():
-        return None
-    stem_l = stem.lower()
-    exts   = {e.lower() for e in VALID_EXT}
-    for f in sorted(directory.iterdir()):
-        if f.is_file() and f.stem.lower() == stem_l and f.suffix.lower() in exts:
-            return f
-    return None
+def _index_assets(directory: Path) -> dict[str, Path]:
+    """Map the lower-case stem of every image in *directory* to its (first) file."""
+    index: dict[str, Path] = {}
+    if directory.is_dir():
+        for f in sorted(directory.iterdir()):
+            if f.suffix.lower() in VALID_EXT and f.is_file():
+                index.setdefault(f.stem.lower(), f)
+    return index
+
+
+def missing_marquees(
+    covers_dir: Path, marquees_dir: Path | None, profile: Profile,
+) -> tuple[int, list[str]]:
+    """Return the number of covers and the names of those that would get no game logo."""
+    covers = _find_covers(covers_dir)
+    if "logo_game" in _index_assets(profile.root / "assets"):
+        return len(covers), []
+    marquees = _index_assets(marquees_dir) if marquees_dir else {}
+    return len(covers), [c.stem for c in covers if c.stem.lower() not in marquees]
 
 
 def _is_font(path: Path) -> bool:
@@ -185,17 +210,23 @@ def check_covers(
     workers:     int = 4,
     on_progress: Callable[[int, int], None] | None = None,
     stop_event:  Event | None = None,
+    copy_small:  Path | None = None,
 ) -> TriageReport:
     """
     Read every cover and report the ones that would render badly (see ``core.triage``).
 
     When *stop_event* is set, the report covers only what was read so far.
+    *copy_small* is a directory that receives a copy of the small covers, to be
+    enlarged with another program.  Raises ``ValueError`` when it is inside *covers_dir*.
     """
     from engine.measure import measure
 
     def _measure(path: Path) -> CoverStats:
         with _safe_open(path) as img:
             return CoverStats(img.width, img.height, *measure(img))
+
+    if copy_small is not None and copy_small.resolve().is_relative_to(covers_dir.resolve()):
+        raise ValueError("The directory for the small covers must be outside the covers directory")
 
     covers = _find_covers(covers_dir)
     _share_cpu(workers)
@@ -217,7 +248,29 @@ def check_covers(
                 pool.shutdown(wait=False, cancel_futures=True)
                 break
 
-    return build_report(stats, unreadable, profile.geometry)
+    report = build_report(stats, unreadable, profile.geometry)
+    if copy_small is not None and not (stop_event is not None and stop_event.is_set()):
+        report.copied = _copy_small(report.small, covers_dir, copy_small)
+    return report
+
+
+def _copy_small(small: list[Path], covers_dir: Path, dest: Path) -> str:
+    """Copy the covers, keeping subfolders; one already there may be enlarged and stays."""
+    def key(rel: Path) -> str:
+        return rel.with_suffix("").as_posix().lower()   # enlarging can change the extension
+
+    present = {key(p.relative_to(dest)) for p in _find_covers(dest)}
+    copied  = 0
+    for rel in small:
+        if key(rel) in present:
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(target, (covers_dir / rel).read_bytes(), f".{rel.name}.tmp")
+        present.add(key(rel))
+        copied += 1
+    kept = len(small) - copied
+    return f"→  {copied} small cover(s) copied to {dest}" + (f", {kept} already there" if kept else "")
 
 
 class RenderPipeline:
@@ -275,17 +328,28 @@ class RenderPipeline:
         3. None  — spine rendered without a game logo.
         """
         # Stage 1: dynamic marquee matched by cover filename stem
-        path = _find_asset(self.marquees_dir, stem)
+        path = self._marquees.get(stem.lower())
 
         # Stage 2: profile-level fallback — logo_game.* inside assets/
         if path is None:
-            path = _find_asset(self.profile.root / "assets", "logo_game")
-
-        if path is None:
-            return None
+            return self._fallback_logo
 
         try:
             return _safe_open(path)
+        except Exception as exc:
+            log.warning("Cannot open game logo '%s': %s", path, exc)
+            return None
+
+    # Read once per pipeline: folders with thousands of marquees are slow to list.
+    @cached_property
+    def _marquees(self) -> dict[str, Path]:
+        return _index_assets(self.marquees_dir)
+
+    @cached_property
+    def _fallback_logo(self) -> Image | None:
+        path = _index_assets(self.profile.root / "assets").get("logo_game")
+        try:
+            return _safe_open(path) if path else None
         except Exception as exc:
             log.warning("Cannot open game logo '%s': %s", path, exc)
             return None
@@ -312,8 +376,8 @@ class RenderPipeline:
         cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
         """
         cover = _pick_cover(self.covers_dir, name)
-        if not self._validate():
-            raise ValueError("Validation failed — see log for details")
+        if problems := self._validate():
+            raise ValueError("; ".join(problems))
         if self.options.spine_title and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
         _share_cpu(1)
@@ -367,12 +431,11 @@ class RenderPipeline:
         log.info("  Warp     : %s", get_backend_label(self.options.warp_kernel))
         log.info("=" * 62)
 
-        if not self._validate():
-            log.error("Validation failed — aborting.")
+        if problems := self._validate():
             return RenderSummary(
                 total=0, succeeded=0, skipped=0, failed=0, dry=0,
                 elapsed_time=time.perf_counter() - t_start,
-                errors=["Validation failed — see log for details"],
+                errors=problems,
             )
 
         geom = self.profile.geometry
@@ -567,34 +630,29 @@ class RenderPipeline:
             log.error("✘  %s: %s", rel, msg, exc_info=True)
             return CoverResult(stem=stem, status="error", elapsed=elapsed, error=msg)
 
-    def _validate(self) -> bool:
-        ok = True
+    def _validate(self) -> list[str]:
+        """Return the reasons why the batch cannot start; empty when it can."""
+        problems = []
         if not self.profile.template_path.exists():
-            log.error("Template not found: %s", self.profile.template_path)
-            ok = False
+            problems.append(f"Template not found: {self.profile.template_path}")
         if not self.covers_dir.exists():
-            log.error("Covers directory not found: %s", self.covers_dir)
-            ok = False
-        else:
-            sample = next(
-                (f for f in self.covers_dir.rglob("*")
-                 if f.is_file() and f.suffix.lower() in VALID_EXT),
-                None,
-            )
-            if sample is None:
-                log.error("No valid images in covers directory: %s", self.covers_dir)
-                ok = False
+            problems.append(f"Covers directory not found: {self.covers_dir}")
+        elif self.output_dir.resolve().is_relative_to(self.covers_dir.resolve()):
+            # The boxes would replace the covers, or be taken for covers next time.
+            problems.append("The output directory must be outside the covers directory: "
+                            f"{self.output_dir}")
+        elif not any(f.is_file() and f.suffix.lower() in VALID_EXT
+                     for f in self.covers_dir.rglob("*")):
+            problems.append(f"No valid images in covers directory: {self.covers_dir}")
         for label, path in self.logo_paths.items():
             if path is not None and not path.exists():
-                log.error("--%s-logo: file not found: %s", label, path)
-                ok = False
+                problems.append(f"--{label}-logo: file not found: {path}")
         font = self.options.title_font
         if font is not None and not _is_font(font):
-            log.error("--title-font: not a TTF or OTF font file: %s", font)
-            ok = False
+            problems.append(f"--title-font: not a TTF or OTF font file: {font}")
         if self._marquees_explicit and self.marquees_dir and not self.marquees_dir.is_dir():
             log.warning("Marquees directory not found: %s — no game logos", self.marquees_dir)
-        return ok
+        return problems
 
     def _collect(self) -> list[Path]:
         files = _find_covers(self.covers_dir)
