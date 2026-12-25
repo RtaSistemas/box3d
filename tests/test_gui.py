@@ -222,9 +222,11 @@ class TestControl:
         assert config.load_config()["window_size"] == "1100x700"
         asked = []
         monkeypatch.setattr(app, "geometry", asked.append)
+        monkeypatch.setattr(app, "winfo_screenwidth",  lambda: 1920)
+        monkeypatch.setattr(app, "winfo_screenheight", lambda: 1080)
         app._restore_size()
         config.save_config({"window_size": "99999x99999"})
         app._restore_size()
         config.save_config({"window_size": "broken"})
         app._restore_size()
-        assert asked == ["1100x700", f"{app.winfo_screenwidth()}x{app.winfo_screenheight()}", "1360x820"]
+        assert asked == ["1100x700", "1920x1080", "1360x820"]
