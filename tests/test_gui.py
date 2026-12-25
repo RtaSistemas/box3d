@@ -548,14 +548,14 @@ class TestControl:
 
         def slow(*args):
             calls.append(args)
-            time.sleep(0.3)
+            time.sleep(1)
             return real(*args)
 
         monkeypatch.setattr(ct, "scan_covers", slow)
         start = time.monotonic()
         for end in ("", "x", ""):
             tab._covers_var.set(str(tmp_path / "covers") + end)
-        assert time.monotonic() - start < 0.2
+        assert time.monotonic() - start < 0.9
         wait(app, lambda: tab._logo_rows["game"]["note"].cget("text") == "marquee: 1 of 2")
         assert len(calls) == 1
 
@@ -803,7 +803,8 @@ class TestControl:
     def test_time_elapsed_and_left(self, app, tab, monkeypatch):
         import gui.control_tab as ct
         assert [ct._clock(s) for s in (0, 12.9, 75, 3725)] == ["0:00", "0:12", "1:15", "1:02:05"]
-        monkeypatch.setattr(ct.time, "monotonic", lambda: tab._started + 30)
+        monkeypatch.setattr(tab, "_started", 100.0)
+        monkeypatch.setattr(ct.time, "monotonic", lambda: 130.0)
         monkeypatch.setattr(tab, "_progress", (10, 40))
         tab._show_time()
         assert tab._elapsed_lbl.cget("text") == "0:30  ·  about 1:30 left"

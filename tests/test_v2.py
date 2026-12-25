@@ -1333,6 +1333,16 @@ class TestCircuitBreaker:
             no_logos     = no_logos,
         )
 
+    @pytest.mark.parametrize("level, shown", [("INFO", False), ("DEBUG", True)])
+    def test_a_bad_file_shows_its_cause_without_program_code(self, tmp_path, caplog, level, shown):
+        """The terminal showed a Python traceback for each bad file; only --verbose does now."""
+        covers = tmp_path / "covers"; covers.mkdir()
+        (covers / "bad.webp").write_bytes(b"not an image")
+        caplog.set_level(level, logger="box3d")
+        self._make_pipeline(tmp_path, covers).run()
+        assert "bad.webp: not a supported image" in caplog.text
+        assert ("Traceback" in caplog.text) == shown
+
     def test_single_bad_file_in_3_cover_batch_does_not_trip(self, tmp_path):
         """BUG-03: 1 corrupt file out of 3 must NOT trip the circuit breaker.
         Previously error_threshold=max(1, int(3*0.20))=1, so a single error

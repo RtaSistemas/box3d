@@ -209,7 +209,7 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
     log.info("  Output    : %s", output_dir)
     log.info("-" * 62)
     if report.failed:
-        log.warning("%d error(s) — check the log for details", report.failed)
+        log.warning("%d error(s) — the messages above show the causes", report.failed)
 
 
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
@@ -312,12 +312,13 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         nonlocal _progress_shown
         _progress_shown = True
         pct = int(done / total * 100)
-        print(f"\r  Progress: {done}/{total}  [{pct:3d}%]", end="", flush=True)
+        # The cursor goes back, so the next message replaces this line.
+        print(f"  Progress: {done}/{total}  [{pct:3d}%]\r", end="", flush=True)
 
     report = pipeline.run(on_progress=_on_progress)
 
     if _progress_shown:
-        print()  # close the \r line
+        print()  # keep the last progress line
 
     print_summary(report, output_dir)
     for error in report.errors:
