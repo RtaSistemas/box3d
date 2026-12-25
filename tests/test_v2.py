@@ -2618,3 +2618,41 @@ class TestCoreForTheGui:
         assert report.total == report.succeeded == 2
         assert sorted(seen) == ["b", str(Path("sub/a"))]
         assert sorted(f.relative_to(out).as_posix() for f in out.rglob("*.webp")) == ["b.webp", "sub/a.webp"]
+
+    @pytest.fixture
+    def profile(self, tmp_path):
+        import shutil
+        shutil.copytree(PROFILES / "mvs", tmp_path / "profiles" / "mvs")
+        return ProfileRegistry(tmp_path / "profiles").load().get("mvs")
+
+    @pytest.mark.parametrize("slot", ["top", "bottom", "game"])
+    def test_logo_is_saved_replaced_and_removed(self, profile, tmp_path, slot):
+        from cli.bootstrap import _profile_digest
+        from cli.utils import auto_logo
+        from core.pipeline import profile_logo, save_profile_logo
+        digest, assets = _profile_digest(profile.root), profile.root / "assets"
+        assert profile_logo(profile, slot) is None
+        (assets / f"logo_{slot}.WEBP").write_bytes((ASSETS / "marquee.webp").read_bytes())
+
+        jpg = tmp_path / "new.jpg"
+        with solid((60, 30), (255, 0, 0, 255)) as img:
+            img.format = "jpeg"
+            img.save(filename=str(jpg))
+        save_profile_logo(profile, slot, jpg)
+        saved = assets / f"logo_{slot}.png"
+        assert profile_logo(profile, slot) == auto_logo(assets, f"logo_{slot}") == saved
+        assert [f for f in assets.iterdir() if f.name != ".gitkeep"] == [saved]
+        with Image(filename=str(saved)) as img:
+            assert img.format == "PNG" and img.size == (60, 30)
+        save_profile_logo(profile, slot, saved)   # chosen again: still there
+        assert saved.is_file()
+
+        bad = tmp_path / "bad.png"
+        bad.write_bytes(b"not an image")
+        with pytest.raises(ValueError):
+            save_profile_logo(profile, slot, bad)
+        assert saved.is_file()
+        # The profile still counts as not edited, so new versions go on updating it.
+        assert _profile_digest(profile.root) == digest
+        save_profile_logo(profile, slot, None)
+        assert profile_logo(profile, slot) is None and jpg.is_file()

@@ -154,6 +154,30 @@ def missing_marquees(
     return len(covers), [c.stem for c in covers if c.stem.lower() not in marquees]
 
 
+def profile_logo(profile: Profile, slot: str) -> Path | None:
+    """The logo saved in the profile for *slot*: ``top``, ``bottom`` or ``game`` (fallback)."""
+    return _index_assets(profile.root / "assets").get(f"logo_{slot}")
+
+
+def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
+    """
+    Save the image *source* as the logo of *slot*, or remove the logo when it is ``None``.
+
+    Raises when *source* cannot be used; the logo in place then stays.
+    """
+    assets = profile.root / "assets"
+    target = assets / f"logo_{slot}.png"
+    if source is not None:
+        with _safe_open(source) as img:
+            data = _encode(img, "png")
+        assets.mkdir(exist_ok=True)
+        write_atomic(target, data, f".{target.name}.tmp")
+    for old in list(assets.glob("*")):
+        if old.stem.lower() == f"logo_{slot}" and old.suffix.lower() in VALID_EXT \
+                and (source is None or old != target):
+            old.unlink()
+
+
 def _is_font(path: Path) -> bool:
     if not path.is_file():
         return False
