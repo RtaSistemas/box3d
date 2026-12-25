@@ -1,32 +1,59 @@
 """
 gui/designer_tab.py — Box3D Designer Pro tab
 =============================================
-Visual profile geometry designer: template loading, quad-corner placement,
-spine-slot configuration, profile import/export, and live JSON preview.
+Visual editor for profiles.  Left: the profile, its template and its pieces.
+Centre: the drawing beside the finished box.  Right: the numbers and the JSON.
+
+Everything that can be edited is one *state* (``_state``).  Undo keeps a list of
+states, "not saved" compares two of them, and both need nothing from the widgets.
 """
 from __future__ import annotations
 
+import copy
+import io
 import json
-import re
-import shutil
+import logging
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import colorchooser, filedialog, messagebox
 
 import customtkinter as ctk
 from PIL import Image
 
-from core.pipeline import _encode, _safe_open
-from engine.blending import smooth_alpha
+from cli.bootstrap import _PROFILES
+from core.pipeline import profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template
+from core.registry import ProfileError, parse_profile
 
+from .config import load_config, save_config as _save_config_file
 from .constants import (
-    _BG, _PANEL, _PANEL2, _BORDER,
-    _ACCENT, _ACCENT2, _ERROR, _TEXT, _DIM,
-    _DSN_SWATCH, _FONT_MONO,
+    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_MONO, _OK, _PANEL, _PANEL2, _TEXT, _WARN,
 )
-from .designer_engine import DesignerEngine
-from .fonts import F
+from .designer_engine import SLOTS, DesignerEngine
+from .fonts import F, get_scale, on_scale
+from .jobs import in_background
+from .widgets import PreviewPane, SaveQuestion, button, row, section, switches
+
+log = logging.getLogger(__name__)
+
+_SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")
+_SAMPLE_LOGO  = Path(__file__).with_name("sample_logo.webp")    # fills the logo spaces of the box
+_IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
+_JSON_TYPES   = [("JSON files", "*.json"), ("All files", "*")]
+_VIEWS        = ("Drawing", "Side by side", "Finished box")
+_BOX_SIZE     = 1600   # pixels of the finished box; enough for "Enlarge"
+_MAX_UNDO     = 100
+
+# The fields of the form with the value for a new profile.
+_NEW = {
+    "name": "my_profile", "description": "", "spine_source": "left", "cover_fit": "stretch",
+    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "spine_darken": "180",
+    "logo_alpha": "1.0",
+}
+_NUMBERS = {
+    "spine_source_frac": ("Spine fraction", float, .2), "cover_aspect": ("Cover aspect", float, None),
+    "spine_darken": ("Spine darken", int, 180), "logo_alpha": ("Logo opacity", float, .85),
+}
 
 
 class DesignerTab:
@@ -35,924 +62,856 @@ class DesignerTab:
     def __init__(
         self,
         parent: ctk.CTkFrame,
-        on_install_cb: Callable[[str], None] | None = None,
+        on_save:   Callable[[str], None] | None = None,
+        on_use:    Callable[[str], None] | None = None,
+        on_open:   Callable[[], None] | None = None,
+        on_status: Callable[[str, str], None] | None = None,
+        control_cover: Callable[[], Path | None] | None = None,
     ) -> None:
-        self._parent       = parent
-        self._engine: DesignerEngine | None = None
-        self._cur_obj: dict | None          = None
-        self._updating_ui  = False
-        self._template_path: Path | None    = None
-        self._author       = ""   # not shown; kept from an imported profile
-        self._on_install   = on_install_cb or (lambda name: None)
-        self._canvas_bg_var: ctk.StringVar  = ctk.StringVar(value=_PANEL2)
+        """
+        *on_save* and *on_use* receive the name of a profile just saved, or to use in Control.
+        *on_open* shows the pictures of the profiles.  *control_cover* is the cover chosen there.
+        """
+        self._parent    = parent
+        self._on_save   = on_save or (lambda name: None)
+        self._on_use    = on_use or (lambda name: None)
+        self._on_open   = on_open or (lambda: None)
+        self._on_status = on_status or (lambda text, color: None)
+        self._control_cover = control_cover or (lambda: None)
 
-        # 3-column layout: left | canvas | right
-        parent.grid_columnconfigure(0, weight=0, minsize=235)
+        self._form = {key: ctk.StringVar(value=value) for key, value in _NEW.items()}
+        self._author = ""                     # not shown; kept from an opened profile
+        self._template: bytes | None = None   # contents of the image file
+        self._folder:   Path | None  = None   # of the opened profile; its logos are there
+        self._replaced  = ""                  # the profile that the user agreed to replace
+        self._cover: Path | None = None       # for the finished box; None = the sample
+
+        self._history: list[dict] = []
+        self._position = 0
+        self._saved: dict = {}
+
+        self._asking   = False
+        self._filling  = False                # fields being set by the program
+        self._shown_once      = False
+        self._commit_timer:  str | None = None
+        self._preview_running = False
+        self._preview_stale   = False
+
         parent.grid_columnconfigure(1, weight=1)
-        parent.grid_columnconfigure(2, weight=0, minsize=265)
         parent.grid_rowconfigure(0, weight=1)
+        self._build_left(parent)
+        self._build_centre(parent)
+        self._build_right(parent)
+        on_scale(self._fit_columns)
+        self._restore_config()
+        self._start_history()
 
-        self._build_left_panel(parent)
-        self._build_canvas(parent)
-        self._build_right_panel(parent)
-        parent.after(200, self._restore_config)
+        for var in self._form.values():
+            var.trace_add("write", self._touched)
+        top = parent.winfo_toplevel()
+        for keys, action in (("<Control-z>", self.undo), ("<Control-y>", self.redo),
+                             ("<Control-Z>", self.redo)):   # Z: with Shift
+            top.bind(keys, lambda _e, a=action: a() if parent.winfo_ismapped() else None, add="+")
 
     # =========================================================================
     # Left panel
     # =========================================================================
 
-    def _build_left_panel(self, parent: ctk.CTkFrame) -> None:
-        left = ctk.CTkScrollableFrame(
-            parent, fg_color=_PANEL, corner_radius=0, width=235,
-        )
-        left.grid(row=0, column=0, sticky="nsew")
-        left.grid_columnconfigure(0, weight=1)
-        r = 0
+    def _build_left(self, parent: ctk.CTkFrame) -> None:
+        left = self._left = self._panel(parent, 0)
 
-        # ── Template ─────────────────────────────────────────────────────────
-        r = self._heading(left, "▸ TEMPLATE", r)
-        ctk.CTkButton(
-            left, text="◈ Load Template Image",
-            height=30, corner_radius=6,
-            fg_color="transparent", border_color=_ACCENT, border_width=1,
-            text_color=_ACCENT, hover_color=_PANEL2,
-            font=F(11),
-            command=self._load_template,
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 4))
-        r += 1
+        card = section(left, "Profile")
+        self._pair(card, ("Open…", self._open), ("New", self._new))
+        for key, label in (("name", "Name"), ("description", "Description")):
+            line = row(card)
+            self._label(line, label, 72).pack(side="left")
+            self._entry(line, self._form[key], 80).pack(side="left", fill="x", expand=True)
+        save, _ = self._pair(card, ("Save", self._save), ("Use in Control", self._use_in_control))
+        save.configure(border_color=_ACCENT, text_color=_ACCENT)
+        self._pair(card, ("Import JSON…", self._import_profile), ("Export JSON…", self._export_profile))
 
-        self._tpl_info_lbl = ctk.CTkLabel(
-            left, text="No template loaded.",
-            font=F(9), text_color=_DIM,
-        )
-        self._tpl_info_lbl.grid(row=r, column=0, sticky="w", padx=14, pady=(0, 4))
-        r += 1
+        card = section(left, "Template")
+        self._template_lbl = ctk.CTkLabel(card, text="", font=F(12), text_color=_DIM, height=20)
+        self._template_lbl.pack(anchor="w", padx=12, pady=(6, 0))
+        self._pair(card, ("Load image…", self._load_template), ("Fix alpha", self._fix_alpha))
 
-        ctk.CTkButton(
-            left, text="✦ Fix Template Alpha",
-            height=26, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(10),
-            command=self._fix_template_alpha,
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        r += 1
+        card = section(left, "Objects")
+        self._btn_remove = button(card.header, "Remove selected", lambda: self._engine.remove_selected(),
+                                  height=24)
+        self._btn_remove.pack(side="right")
+        self._items: dict[str, ctk.CTkButton] = {}
+        for name in ("cover", "spine", *SLOTS):
+            is_slot = name in SLOTS
+            line = ctk.CTkFrame(card, fg_color="transparent")
+            line.pack(fill="x", padx=(28 if is_slot else 8, 8), pady=(6 if name == "cover" else 0, 0))
+            ctk.CTkFrame(line, width=11, height=11, corner_radius=3,
+                         fg_color=_DSN_COLORS["slot" if is_slot else name]).pack(side="left", padx=(6, 2))
+            self._items[name] = ctk.CTkButton(
+                line, text=f"{name.capitalize()} logo" if is_slot else name.capitalize(), anchor="w",
+                height=25, corner_radius=5, hover_color=_BORDER, text_color=_TEXT,
+                text_color_disabled="#4a5268", font=F(12), command=lambda n=name: self._engine.select(n))
+            self._items[name].pack(side="left", fill="x", expand=True)
+        self._btn_add = dict(zip(("cover", "spine"), self._pair(
+            card, ("+ Cover", lambda: self._engine.add_object("cover")),
+            ("+ Spine", lambda: self._engine.add_object("spine")))))
 
-        # ── Objects ───────────────────────────────────────────────────────────
-        r = self._heading(left, "▸ OBJECTS", r)
-
-        for obj_type in ("spine", "cover", "logo", "marquee"):
-            color = _DSN_SWATCH.get(obj_type, _TEXT)
-            ctk.CTkButton(
-                left, text=f"＋ {obj_type.capitalize()}",
-                height=28, corner_radius=4,
-                fg_color="transparent", border_color=color, border_width=1,
-                text_color=color, hover_color=_PANEL2,
-                font=F(11),
-                command=lambda t=obj_type: self._add_object(t),
-            ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 3))
-            r += 1
-
-        ctk.CTkButton(
-            left, text="✕ Remove Selected",
-            height=28, corner_radius=4,
-            fg_color="transparent", border_color=_ERROR, border_width=1,
-            text_color=_ERROR, hover_color=_PANEL2,
-            font=F(11),
-            command=lambda: self._engine and self._engine.remove_selected(),
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        r += 1
-
-        self._obj_list_lbl = ctk.CTkLabel(
-            left, text="—",
-            font=F(10), text_color=_DIM,
-            justify="left", anchor="w",
-        )
-        self._obj_list_lbl.grid(row=r, column=0, sticky="ew", padx=14, pady=(0, 10))
-        r += 1
-
-        # ── Profile I/O ───────────────────────────────────────────────────────
-        r = self._heading(left, "▸ PROFILE I/O", r)
-
-        for lbl_text, var_name in [("Name", "_name_var"), ("Description", "_desc_var")]:
-            ctk.CTkLabel(
-                left, text=lbl_text, font=F(10), text_color=_DIM,
-            ).grid(row=r, column=0, sticky="w", padx=14)
-            r += 1
-            var = ctk.StringVar(value=("my_profile" if var_name == "_name_var" else ""))
-            setattr(self, var_name, var)
-            ctk.CTkEntry(
-                left, textvariable=var,
-                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                font=F(11),
-            ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 6))
-            r += 1
-
-        io_btns = ctk.CTkFrame(left, fg_color="transparent")
-        io_btns.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 10))
-        io_btns.grid_columnconfigure((0, 1), weight=1)
-        r += 1
-
-        ctk.CTkButton(
-            io_btns, text="⬇ Import",
-            height=28, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(11),
-            command=self._import_profile,
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 3))
-
-        ctk.CTkButton(
-            io_btns, text="⬆ Export",
-            height=28, corner_radius=4,
-            fg_color="transparent", border_color=_ACCENT, border_width=1,
-            text_color=_ACCENT, hover_color=_PANEL2,
-            font=F(11),
-            command=self._export_profile,
-        ).grid(row=0, column=1, sticky="ew", padx=(3, 0))
-
-        ctk.CTkButton(
-            io_btns, text="▶ Use in Control",
-            height=30, corner_radius=4,
-            fg_color="transparent", border_color=_ACCENT2, border_width=1,
-            text_color=_ACCENT2, hover_color=_PANEL2,
-            font=F(11),
-            command=self._install_profile,
-        ).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-
-        # ── Render settings ───────────────────────────────────────────────────
-        r = self._heading(left, "▸ RENDER SETTINGS", r)
-
-        for lbl, attr, choices, dflt in [
-            ("Spine source", "_spine_src_var",  ["left", "right", "center"], "left"),
-            ("Cover fit",    "_cover_fit_var",  ["stretch", "fit", "crop"],  "stretch"),
-        ]:
-            ctk.CTkLabel(left, text=lbl, font=F(10), text_color=_DIM,
-                         ).grid(row=r, column=0, sticky="w", padx=14)
-            r += 1
-            var = ctk.StringVar(value=dflt)
-            setattr(self, attr, var)
-            ctk.CTkComboBox(
-                left, variable=var, values=choices, state="readonly",
-                fg_color=_BG, button_color=_BORDER, border_color=_BORDER,
-                text_color=_TEXT, dropdown_fg_color=_PANEL2,
-                font=F(11),
-            ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 6))
-            r += 1
-
-        self._spine_frac_var   = ctk.StringVar(value="0.20")
-        self._cover_aspect_var = ctk.StringVar(value="")
-        self._spine_color_var  = ctk.StringVar(value="")
-        self._spine_darken_var = ctk.StringVar(value="180")
-        for lbl, var in [
-            ("Spine frac (0.0–1.0)", self._spine_frac_var),
-            ("Cover aspect (real width ÷ height, e.g. 0.705)", self._cover_aspect_var),
-            ("Spine colour (#rrggbb, empty = from the cover)", self._spine_color_var),
-            ("Spine darken (0–255)", self._spine_darken_var),
-        ]:
-            ctk.CTkLabel(left, text=lbl, font=F(10), text_color=_DIM,
-                         ).grid(row=r, column=0, sticky="w", padx=14)
-            r += 1
-            ctk.CTkEntry(
-                left, textvariable=var,
-                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                font=F(11),
-            ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 10))
-            r += 1
-
-        # ── Grid & Snap ───────────────────────────────────────────────────────
-        r = self._heading(left, "▸ GRID & SNAP", r)
-
-        self._show_grid_var = ctk.BooleanVar(value=True)
-        self._snap_var      = ctk.BooleanVar(value=True)
-
-        for text, var, cmd in [
-            ("Show grid",    self._show_grid_var, self._toggle_grid),
-            ("Snap to grid", self._snap_var,      self._toggle_snap),
-        ]:
-            ctk.CTkCheckBox(
-                left, text=text, variable=var,
-                checkbox_width=16, checkbox_height=16,
-                checkmark_color=_BG, fg_color=_ACCENT,
-                hover_color=_ACCENT2, border_color=_BORDER,
-                text_color=_TEXT, font=F(11),
-                command=cmd,
-            ).grid(row=r, column=0, sticky="w", padx=14, pady=(0, 4))
-            r += 1
-
-        gs_row = ctk.CTkFrame(left, fg_color="transparent")
-        gs_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 10))
-        gs_row.grid_columnconfigure(1, weight=1)
-        r += 1
-        ctk.CTkLabel(gs_row, text="Grid size:",
-                     font=F(10), text_color=_DIM,
-                     ).grid(row=0, column=0, padx=(0, 6))
+        card = section(left, "Grid and background")
+        self._grid_var, self._snap_var = ctk.BooleanVar(value=True), ctk.BooleanVar(value=True)
         self._grid_size_var = ctk.StringVar(value="10")
-        ctk.CTkEntry(
-            gs_row, textvariable=self._grid_size_var, width=60,
-            fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-            font=F(11),
-        ).grid(row=0, column=1, sticky="w")
-        self._grid_size_var.trace_add("write", self._apply_grid_size)
-
-        # ── Canvas background color ───────────────────────────────────────────
-        r = self._heading(left, "▸ CANVAS BG", r)
-
-        bg_row = ctk.CTkFrame(left, fg_color="transparent")
-        bg_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
-        bg_row.grid_columnconfigure(1, weight=1)
-        r += 1
-
-        self._bg_swatch = ctk.CTkButton(
-            bg_row, text="", width=28, height=28, corner_radius=4,
-            fg_color=_PANEL2, hover_color=_PANEL2,
-            command=self._pick_canvas_bg,
-        )
-        self._bg_swatch.grid(row=0, column=0, padx=(0, 8))
-
-        ctk.CTkLabel(
-            bg_row, text="Background",
-            font=F(10), text_color=_DIM,
-        ).grid(row=0, column=1, sticky="w")
-
-        ctk.CTkButton(
-            bg_row, text="◉ Pick",
-            height=28, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(10),
-            command=self._pick_canvas_bg,
-        ).grid(row=0, column=2, padx=(8, 0))
-
-        # ── Zoom ──────────────────────────────────────────────────────────────
-        r = self._heading(left, "▸ ZOOM", r)
-
-        ctk.CTkButton(
-            left, text="⊡ Fit to Screen",
-            height=28, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(11),
-            command=lambda: self._engine and self._engine.fit_to_screen(),
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 4))
-        r += 1
-
-        zoom_row = ctk.CTkFrame(left, fg_color="transparent")
-        zoom_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
-        zoom_row.grid_columnconfigure((0, 1, 2), weight=1)
-
-        for col, (lbl, z) in enumerate([("50%", 0.5), ("100%", 1.0), ("200%", 2.0)]):
-            ctk.CTkButton(
-                zoom_row, text=lbl, height=26, corner_radius=4,
-                fg_color="transparent", border_color=_BORDER, border_width=1,
-                text_color=_DIM, hover_color=_PANEL2,
-                font=F(10),
-                command=lambda z=z: self._set_zoom(z),
-            ).grid(row=0, column=col, padx=2, sticky="ew")
+        switches(card, ("Show grid", self._grid_var), ("Snap", self._snap_var))
+        line = row(card)
+        self._label(line, "Grid size", 72).pack(side="left")
+        self._entry(line, self._grid_size_var, 48, center=True).pack(side="left")
+        for var in (self._grid_var, self._snap_var, self._grid_size_var):
+            var.trace_add("write", self._apply_grid)
+        line = row(card)
+        self._label(line, "Background", 72).pack(side="left")
+        button(line, "Pick…", self._pick_background, height=24).pack(side="right")
+        self._swatch = ctk.CTkFrame(line, width=26, height=22, corner_radius=5, border_width=1,
+                                    border_color=_DIM)
+        self._swatch.pack(side="right", padx=8)
 
     # =========================================================================
-    # Canvas
+    # Centre — tools, drawing and finished box
     # =========================================================================
 
-    def _build_canvas(self, parent: ctk.CTkFrame) -> None:
-        cframe = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=0)
-        cframe.grid(row=0, column=1, sticky="nsew")
-        cframe.grid_columnconfigure(0, weight=1)
-        cframe.grid_rowconfigure(0, weight=1)
+    def _build_centre(self, parent: ctk.CTkFrame) -> None:
+        mid = ctk.CTkFrame(parent, fg_color=_BG, corner_radius=0)
+        mid.grid(row=0, column=1, sticky="nsew", padx=12, pady=12)
+        mid.grid_columnconfigure(0, weight=1)
+        mid.grid_rowconfigure(1, weight=1)
 
-        self._canvas = tk.Canvas(
-            cframe, bg=self._canvas_bg_var.get(),
-            highlightthickness=0, bd=0, cursor="crosshair",
-        )
-        self._canvas.grid(row=0, column=0, sticky="nsew")
+        bar = self._bar = ctk.CTkFrame(mid, fg_color=_PANEL, corner_radius=10)
+        bar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        bar.grid_columnconfigure(1, weight=1)
+        steps = self._steps = ctk.CTkFrame(bar, fg_color="transparent")
+        self._btn_undo = button(steps, "↶ Undo", self.undo, text_color_disabled="#4a5268")
+        self._btn_undo.pack(side="left", padx=(0, 6))
+        self._btn_redo = button(steps, "↷ Redo", self.redo, text_color_disabled="#4a5268")
+        self._btn_redo.pack(side="left")
+        self._view_var = ctk.StringVar(value=_VIEWS[1])
+        self._views = ctk.CTkSegmentedButton(
+            bar, values=list(_VIEWS), variable=self._view_var, command=self._show_view, height=28,
+            font=F(12), fg_color=_BG, unselected_color=_BG, unselected_hover_color=_BORDER,
+            selected_color="#0d5563", selected_hover_color="#0d5563", text_color=_TEXT)
+        self._zooms = ctk.CTkFrame(bar, fg_color="transparent")
+        for text, zoom in (("Fit", None), ("50%", .5), ("100%", 1), ("200%", 2)):
+            button(self._zooms, text, lambda z=zoom: self._zoom(z)).pack(side="left", padx=(6, 0))
+        self._stacked = False   # the two panes, one above the other
 
-        self._engine = DesignerEngine(
-            self._canvas,
-            on_change_cb=self._on_change,
-            on_select_cb=self._on_select,
+        panes = self._panes = ctk.CTkFrame(mid, fg_color="transparent")
+        panes.grid(row=1, column=0, sticky="nsew")
+        self._drawing = ctk.CTkFrame(panes, corner_radius=10)
+        self._canvas  = tk.Canvas(self._drawing, highlightthickness=0, bd=0, cursor="crosshair",
+                                  width=200, height=200)
+        self._canvas.pack(fill="both", expand=True, padx=6, pady=6)
+        self._engine = DesignerEngine(self._canvas, on_change_cb=self._moved, on_select_cb=self._selected,
+                                       on_zoom_cb=lambda: self._zoom_lbl.configure(
+                                           text=f"Drawing · {self._engine.zoom:.0%}"))
+        self._zoom_lbl = ctk.CTkLabel(self._drawing, text="", font=F(12), fg_color=_PANEL, text_color=_TEXT,
+                                      corner_radius=6, height=26)
+        self._zoom_lbl.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
+
+        self._box = PreviewPane(panes, margin=44)   # the box is not behind the labels
+        self._btn_cover = button(self._box, "", self._cover_menu, fg_color=_PANEL, border_width=0)
+        self._btn_cover.place(x=12, rely=1, y=-12, anchor="sw")
+        self._name_cover()
+
+        self._help = ctk.CTkLabel(
+            mid, fg_color=_PANEL, corner_radius=10, text_color=_DIM, font=F(11), height=28,
+            text="Drag a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
+                 "Space + drag moves the view   ·   Ctrl+Z / Ctrl+Y",
         )
-        parent.after(150, self._engine.fit_to_screen)
+        self._help.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        bar.bind("<Configure>", self._fit_centre)
+
+    def _fit_centre(self, _event: object = None) -> None:
+        """Use more lines when the window is narrow or the text large."""
+        width = self._bar.winfo_width()
+        self._help.configure(wraplength=width - 30)
+        steps, views, zooms = (w.winfo_reqwidth() + 20 for w in (self._steps, self._views, self._zooms))
+        if width >= steps + views + zooms:
+            places = ((0, 0, 1), (0, 1, 1), (0, 2, 1))
+        elif width >= steps + zooms:
+            places = ((0, 0, 1), (1, 0, 3), (0, 2, 1))
+        else:
+            places = ((0, 0, 3), (1, 0, 3), (2, 0, 3))
+        for item, (line, column, span) in zip((self._steps, self._views, self._zooms), places):
+            item.grid(row=line, column=column, columnspan=span, padx=10, pady=5)
+        stacked = width < 440
+        if stacked != self._stacked:
+            self._stacked = stacked
+            (self._help.grid_remove if stacked else self._help.grid)()   # the panes need the space
+            self._show_view()
+
+    def _show_view(self, _name: str = "") -> None:
+        view = self._view_var.get()
+        both  = view == _VIEWS[1]
+        shown = [p for p, hidden_in in ((self._drawing, _VIEWS[2]), (self._box, _VIEWS[0])) if view != hidden_in]
+        for i, pane in enumerate((self._drawing, self._box)):
+            pane.grid_forget()
+            for configure, used in ((self._panes.grid_columnconfigure, both and not self._stacked),
+                                    (self._panes.grid_rowconfigure, both and self._stacked)):
+                configure(i, weight=int(used or i == 0), uniform="pane" if used else "")
+        for i, pane in enumerate(shown):
+            gap = 12 if i else 0
+            if self._stacked:
+                pane.grid(row=i, column=0, sticky="nsew", pady=(gap, 0))
+            else:
+                pane.grid(row=0, column=i, sticky="nsew", padx=(gap, 0))
+        self._start_preview()
+
+    def _zoom(self, zoom: float | None) -> None:
+        if zoom is None:
+            self._engine.fit_to_screen()
+        else:
+            self._engine.set_zoom(zoom, self._canvas.winfo_width() / 2, self._canvas.winfo_height() / 2)
 
     # =========================================================================
     # Right panel
     # =========================================================================
 
-    def _build_right_panel(self, parent: ctk.CTkFrame) -> None:
-        right = ctk.CTkScrollableFrame(
-            parent, fg_color=_PANEL, corner_radius=0, width=265,
-        )
-        right.grid(row=0, column=2, sticky="nsew")
-        right.grid_columnconfigure(0, weight=1)
-        r = 0
+    def _build_right(self, parent: ctk.CTkFrame) -> None:
+        right = self._right = self._panel(parent, 2)
+        self._parts = {name: ctk.CTkFrame(right, fg_color="transparent")
+                       for name in ("selected", "corners", "logos", "render", "json")}
 
-        # ── Selection label ───────────────────────────────────────────────────
-        r = self._heading(right, "▸ SELECTION", r)
-        self._sel_lbl = ctk.CTkLabel(
-            right, text="Click an object to select it.",
-            font=F(10), text_color=_DIM,
-            justify="left", anchor="w",
-        )
-        self._sel_lbl.grid(row=r, column=0, sticky="ew", padx=14, pady=(0, 8))
-        r += 1
-
-        # ── Properties (X / Y / W / H) ────────────────────────────────────────
-        self._props_frame = ctk.CTkFrame(right, fg_color="transparent")
-        self._props_frame.grid(row=r, column=0, sticky="ew")
-        self._props_frame.grid_remove()
-        self._props_frame.grid_columnconfigure((0, 1), weight=1)
-        r += 1
-
+        card = section(self._parts["selected"], "Selected")
+        self._selected_lbl = card.title
+        self._hint = ctk.CTkLabel(card, justify="left", wraplength=280, font=F(11), text_color=_DIM, height=18)
+        self._numbers = ctk.CTkFrame(card, fg_color="transparent")
+        self._numbers.grid_columnconfigure((1, 3), weight=1)
         self._prop_vars: dict[str, ctk.StringVar] = {}
-        for i, (label, key) in enumerate([("X", "x"), ("Y", "y"), ("W", "w"), ("H", "h")]):
-            ri, ci = divmod(i, 2)
-            px = (12, 4) if ci == 0 else (4, 12)
-            f = ctk.CTkFrame(self._props_frame, fg_color="transparent")
-            f.grid(row=ri, column=ci, sticky="ew", padx=px, pady=(0, 6))
-            ctk.CTkLabel(f, text=label, font=F(10), text_color=_DIM).pack(anchor="w")
-            var = ctk.StringVar(value="0")
-            self._prop_vars[key] = var
-            ctk.CTkEntry(
-                f, textvariable=var,
-                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                font=F(12),
-            ).pack(fill="x")
-            var.trace_add("write", lambda *_, k=key: self._on_prop_change(k))
+        for i, key in enumerate(("x", "y", "w", "h")):
+            var = self._prop_vars[key] = ctk.StringVar()
+            line, column = divmod(i, 2)
+            self._label(self._numbers, key.upper(), 16).grid(row=line, column=2 * column, padx=(10, 2))
+            self._entry(self._numbers, var).grid(row=line, column=2 * column + 1, sticky="ew", padx=(0, 10), pady=3)
+            var.trace_add("write", lambda *_, k=key: self._property_typed(k))
 
-        # ── Quad corners ──────────────────────────────────────────────────────
-        self._quad_section = ctk.CTkFrame(right, fg_color="transparent")
-        self._quad_section.grid(row=r, column=0, sticky="ew")
-        self._quad_section.grid_remove()
-        self._quad_section.grid_columnconfigure((0, 1), weight=1)
-        r += 1
+        card = section(self._parts["corners"], "Corners")
+        card.grid_columnconfigure((0, 1), weight=1)
+        self._quad_vars: dict[str, dict[str, ctk.StringVar]] = {}
+        for i, (corner, text) in enumerate((("tl", "Top left"), ("tr", "Top right"),
+                                            ("bl", "Bottom left"), ("br", "Bottom right"))):
+            cell = ctk.CTkFrame(card, fg_color="transparent")
+            cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=10, pady=(3, 5))
+            cell.grid_columnconfigure((0, 1), weight=1)
+            ctk.CTkLabel(cell, text=text, font=F(11), text_color=_DIM, height=16).grid(
+                row=0, column=0, columnspan=2, sticky="w")
+            self._quad_vars[corner] = {}
+            for axis in ("x", "y"):
+                var = self._quad_vars[corner][axis] = ctk.StringVar()
+                self._entry(cell, var).grid(row=1, column="xy".index(axis), sticky="ew",
+                                            padx=(0, 3) if axis == "x" else (3, 0))
+                var.trace_add("write", lambda *_, c=corner, a=axis: self._corner_typed(c, a))
 
-        ctk.CTkLabel(
-            self._quad_section, text="▸ QUAD CORNERS",
-            font=F(9), text_color=_DIM,
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(10, 4))
+        card = section(self._parts["logos"], "Logos on the spine")
+        table = ctk.CTkFrame(card, fg_color="transparent")
+        table.pack(fill="x", padx=10, pady=(4, 0))
+        table.grid_columnconfigure((1, 2, 3, 4), weight=1)
+        self._slot_vars: dict[str, dict[str, ctk.StringVar]] = {name: {} for name in SLOTS}
+        self._slot_names:   dict[str, ctk.CTkLabel] = {}
+        self._slot_entries: dict[str, list[ctk.CTkEntry]]    = {name: [] for name in SLOTS}
+        for column, (key, text) in enumerate((("max_w", "Max W"), ("max_h", "Max H"),
+                                              ("center_y", "Y centre"), ("rotate", "Rotate")), start=1):
+            ctk.CTkLabel(table, text=text, font=F(11), text_color=_DIM, height=16).grid(row=0, column=column)
+            for line, name in enumerate(SLOTS, start=1):
+                var   = self._slot_vars[name][key] = ctk.StringVar()
+                entry = self._entry(table, var, center=True)
+                entry.grid(row=line, column=column, sticky="ew", padx=2, pady=2)
+                self._slot_entries[name].append(entry)
+                var.trace_add("write", lambda *_, n=name, k=key: self._slot_typed(n, k))
+        for line, name in enumerate(SLOTS, start=1):
+            self._slot_names[name] = self._label(table, name.capitalize(), 48)
+            self._slot_names[name].grid(row=line, column=0)
+        line = row(card)
+        self._label(line, "Logo opacity (0–1)", 130).pack(side="left")
+        self._entry(line, self._form["logo_alpha"], 60, center=True).pack(side="left")
 
-        self._quad_vars: dict[str, dict[str, ctk.StringVar]] = {
-            c: {} for c in ("tl", "tr", "bl", "br")
+        card = section(self._parts["render"], "Render settings")
+        for key, text, choices in (
+            ("spine_source",      "Spine source",         ("left", "right", "center")),
+            ("cover_fit",         "Cover fit",            ("stretch", "fit", "crop")),
+            ("spine_source_frac", "Spine fraction (0–1)", None),
+            ("cover_aspect",      "Cover aspect (W ÷ H)", None),
+            ("spine_color",       "Spine colour (#rrggbb)", None),
+            ("spine_darken",      "Spine darken (0–255)", None),
+        ):
+            line = row(card)
+            self._label(line, text, 148).pack(side="left")
+            if choices:
+                ctk.CTkComboBox(
+                    line, variable=self._form[key], values=list(choices), state="readonly", height=26, width=90,
+                    fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1, text_color=_TEXT,
+                    dropdown_fg_color=_PANEL2, font=F(12)).pack(side="left", fill="x", expand=True)
+            else:
+                entry = self._entry(line, self._form[key], 90)
+                entry.pack(side="left", fill="x", expand=True)
+                if key == "spine_color":
+                    self._show_when_empty(entry, self._form[key], "from the cover")
+
+        card = section(self._parts["json"], "JSON preview (always up to date)")
+        self._json_box = ctk.CTkTextbox(card, height=230, fg_color=_BG, text_color=_DIM, wrap="none",
+                                        font=F(11, family=_FONT_MONO), corner_radius=6, state="disabled")
+        self._json_box.pack(fill="x", padx=6, pady=6)
+
+    # =========================================================================
+    # Building blocks
+    # =========================================================================
+
+    @staticmethod
+    def _panel(parent: ctk.CTkFrame, column: int) -> ctk.CTkScrollableFrame:
+        panel = ctk.CTkScrollableFrame(parent, fg_color=_PANEL, corner_radius=0,
+                                       scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
+        panel.grid(row=0, column=column, sticky="nsew")
+        return panel
+
+    def _fit_columns(self) -> None:
+        """Wider side columns for larger text."""
+        grow = 1 + max(0, get_scale() - 1) * .45
+        self._left.configure(width=round(270 * grow))
+        self._right.configure(width=round(310 * grow))
+
+    @staticmethod
+    def _label(parent: tk.Misc, text: str, width: int) -> ctk.CTkLabel:
+        return ctk.CTkLabel(parent, text=text, font=F(12), text_color=_DIM, width=width, anchor="w")
+
+    @staticmethod
+    def _entry(parent: tk.Misc, var: ctk.StringVar, width: int = 40, center: bool = False) -> ctk.CTkEntry:
+        return ctk.CTkEntry(parent, textvariable=var, width=width, height=26, fg_color=_BG,
+                            border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12),
+                            justify="center" if center else "left")
+
+    @staticmethod
+    def _show_when_empty(entry: ctk.CTkEntry, var: ctk.StringVar, text: str) -> None:
+        """CustomTkinter shows no placeholder in an entry with a variable."""
+        hint = ctk.CTkLabel(entry, text=text, font=F(12), text_color=_DIM, fg_color=_BG, height=18)
+        hint.bind("<Button-1>", lambda _e: entry.focus_set())
+
+        def update(*_) -> None:
+            if var.get():
+                hint.place_forget()
+            else:
+                hint.place(x=8, rely=.5, anchor="w")
+
+        var.trace_add("write", update)
+        update()
+
+    @staticmethod
+    def _pair(card: ctk.CTkFrame, *items: tuple[str, Callable[[], object]]) -> list[ctk.CTkButton]:
+        """Two buttons side by side, equally wide."""
+        line = row(card)
+        line.grid_columnconfigure((0, 1), weight=1, uniform="pair")
+        made = []
+        for column, (text, command) in enumerate(items):
+            made.append(button(line, text, command, height=26, text_color_disabled="#4a5268"))
+            made[-1].grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
+        return made
+
+    # =========================================================================
+    # State, undo and "not saved"
+    # =========================================================================
+
+    def _state(self) -> dict:
+        """Everything that can be edited."""
+        e = self._engine
+        return {
+            "objects": copy.deepcopy(e.objects), "slots": copy.deepcopy(e.slots),
+            "size": (e.template_w, e.template_h), "template": self._template,
+            "form": {key: var.get() for key, var in self._form.items()},
         }
-        for corner, row_i, col_i in [("tl", 0, 0), ("tr", 0, 1), ("bl", 1, 0), ("br", 1, 1)]:
-            px = (12, 4) if col_i == 0 else (4, 12)
-            f = ctk.CTkFrame(self._quad_section, fg_color=_PANEL2, corner_radius=4)
-            f.grid(row=1 + row_i, column=col_i, sticky="ew", padx=px, pady=(0, 4))
-            ctk.CTkLabel(
-                f, text=corner.upper(),
-                font=F(9, "bold"), text_color=_DIM,
-            ).pack(anchor="w", padx=6, pady=(4, 0))
-            xy = ctk.CTkFrame(f, fg_color="transparent")
-            xy.pack(fill="x", padx=4, pady=(0, 4))
-            xy.grid_columnconfigure((0, 1), weight=1)
-            for ci, axis in enumerate(("x", "y")):
-                ctk.CTkLabel(xy, text=axis, font=F(9), text_color=_DIM,
-                             ).grid(row=0, column=ci, padx=2)
-                var = ctk.StringVar(value="0")
-                self._quad_vars[corner][axis] = var
-                ctk.CTkEntry(
-                    xy, textvariable=var, width=46,
-                    fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                    font=F(11),
-                ).grid(row=1, column=ci, padx=2, sticky="ew")
-                var.trace_add("write", lambda *_, c=corner, a=axis: self._on_quad_change(c, a))
 
-        # ── Spine layout slots ────────────────────────────────────────────────
-        self._slots_section = ctk.CTkFrame(right, fg_color="transparent")
-        self._slots_section.grid(row=r, column=0, sticky="ew")
-        self._slots_section.grid_remove()
-        self._slots_section.grid_columnconfigure(0, weight=1)
-        r += 1
+    def _apply(self, state: dict) -> None:
+        e = self._engine
+        self._filling = True
+        try:
+            for key, text in state["form"].items():
+                self._form[key].set(text)
+        finally:
+            self._filling = False
+        e.objects, e.slots = copy.deepcopy(state["objects"]), copy.deepcopy(state["slots"])
+        resized = (e.template_w, e.template_h) != state["size"]
+        e.template_w, e.template_h = state["size"]
+        if state["template"] is not self._template:
+            self._template = state["template"]
+            e.set_template(_picture(self._template))
+        if resized:
+            e.fit_to_screen()
+        e.select(e.selected)
 
-        ctk.CTkLabel(
-            self._slots_section, text="▸ SPINE LAYOUT",
-            font=F(9), text_color=_DIM,
-        ).grid(row=0, column=0, sticky="w", padx=12, pady=(10, 4))
+    def _start_history(self) -> None:
+        """What is on screen now is an opened or new profile: nothing to undo or to save."""
+        self._saved    = self._state()
+        self._history  = [self._saved]
+        self._position = 0
+        self._engine.fit_to_screen()
+        self._show_state()
 
-        self._slot_vars: dict[str, dict[str, ctk.StringVar]] = {
-            s: {} for s in ("game", "top", "bottom")
-        }
-        self._logo_alpha_var = ctk.StringVar(value="0.85")
+    def _touched(self, *_) -> None:
+        """Something was edited: one step to undo, when the user pauses."""
+        if self._filling:
+            return
+        if self._commit_timer:
+            self._parent.after_cancel(self._commit_timer)
+        self._commit_timer = self._parent.after(300, self._commit)
 
-        defaults = {"game": ("80","320","500","0"), "top": ("80","120","160","0"), "bottom": ("80","80","840","0")}
-        for si, slot in enumerate(("game", "top", "bottom")):
-            ctk.CTkLabel(
-                self._slots_section, text=f"  {slot.upper()}",
-                font=F(10, "bold"), text_color=_DIM,
-            ).grid(row=1 + si * 2, column=0, sticky="w", padx=14)
-            inner = ctk.CTkFrame(self._slots_section, fg_color=_PANEL2, corner_radius=4)
-            inner.grid(row=2 + si * 2, column=0, sticky="ew", padx=12, pady=(0, 8))
-            inner.grid_columnconfigure((0, 1, 2, 3), weight=1)
-            dw, dh, dy, dr = defaults[slot]
-            for ci, (flbl, fkey, dflt) in enumerate([
-                ("max_w", "max_w", dw), ("max_h", "max_h", dh),
-                ("ctr_y", "center_y", dy), ("rot",  "rotate", dr),
-            ]):
-                cf = ctk.CTkFrame(inner, fg_color="transparent")
-                cf.grid(row=0, column=ci, padx=4, pady=6, sticky="ew")
-                ctk.CTkLabel(cf, text=flbl, font=F(8), text_color=_DIM).pack(anchor="w")
-                var = ctk.StringVar(value=dflt)
-                self._slot_vars[slot][fkey] = var
-                ctk.CTkEntry(
-                    cf, textvariable=var,
-                    fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                    font=F(10),
-                ).pack(fill="x")
+    def _commit(self) -> None:
+        if self._commit_timer:
+            self._parent.after_cancel(self._commit_timer)
+            self._commit_timer = None
+        if self._engine.dragging:
+            self._touched()
+            return
+        state = self._state()
+        if state != self._history[self._position]:
+            self._history  = [*self._history[:self._position + 1], state][-_MAX_UNDO:]
+            self._position = len(self._history) - 1
+            self._show_state()
 
-        alpha_row = ctk.CTkFrame(self._slots_section, fg_color="transparent")
-        alpha_row.grid(row=7, column=0, sticky="ew", padx=12, pady=(0, 10))
-        alpha_row.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(
-            alpha_row, text="Logo alpha:",
-            font=F(10), text_color=_DIM,
-        ).grid(row=0, column=0, padx=(0, 8))
-        ctk.CTkEntry(
-            alpha_row, textvariable=self._logo_alpha_var, width=60,
-            fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-            font=F(11),
-        ).grid(row=0, column=1, sticky="w")
+    def undo(self) -> None:
+        self._commit()   # what was typed a moment ago
+        self._go_to(self._position - 1)
 
-        # ── JSON preview ──────────────────────────────────────────────────────
-        r = self._heading(right, "▸ JSON PREVIEW", r)
+    def redo(self) -> None:
+        self._commit()
+        self._go_to(self._position + 1)
 
-        ctk.CTkButton(
-            right, text="↻ Refresh JSON",
-            height=26, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(10),
-            command=self._update_json_preview,
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 6))
-        r += 1
+    def _go_to(self, position: int) -> None:
+        if 0 <= position < len(self._history) and not self._engine.dragging:
+            self._position = position
+            self._apply(self._history[position])
+            self._show_state()
 
-        self._json_box = ctk.CTkTextbox(
-            right, height=220,
-            fg_color=_PANEL2, text_color=_DIM,
-            font=F(9, family=_FONT_MONO),
-            corner_radius=4, wrap="none", state="disabled",
-        )
-        self._json_box.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
+    @property
+    def dirty(self) -> bool:
+        """True when there is something to save."""
+        self._commit()
+        return self._history[self._position] != self._saved
 
-    # =========================================================================
-    # Layout helper
-    # =========================================================================
-
-    def _heading(self, parent: ctk.CTkBaseClass, text: str, row: int) -> int:
-        ctk.CTkLabel(
-            parent, text=text,
-            font=F(9), text_color=_DIM,
-        ).grid(row=row, column=0, sticky="w", padx=12, pady=(10, 4))
-        return row + 1
-
-    # =========================================================================
-    # Engine callbacks
-    # =========================================================================
-
-    def _on_select(self, obj: dict | None) -> None:
-        self._cur_obj = obj
-        if obj is None:
-            self._sel_lbl.configure(text="Click an object to select it.")
-            self._props_frame.grid_remove()
-            self._quad_section.grid_remove()
-            self._slots_section.grid_remove()
+    def _show_state(self) -> None:
+        """Bring everything that follows the state up to date."""
+        e = self._engine
+        self._btn_undo.configure(state="normal" if self._position else "disabled")
+        self._btn_redo.configure(state="normal" if self._position < len(self._history) - 1 else "disabled")
+        if self._history[self._position] != self._saved:
+            self._on_status("● NOT SAVED", _WARN)
         else:
-            flat = "\nW × H: flat size, without perspective" if obj.get("quad") else ""
-            self._sel_lbl.configure(text=f"Selected: {obj['type'].upper()}{flat}")
-            self._props_frame.grid()
-            self._refresh_props(obj)
-            if obj["type"] in ("spine", "cover"):
-                self._quad_section.grid()
-                self._refresh_quad(obj)
-            else:
-                self._quad_section.grid_remove()
-            if obj["type"] == "spine":
-                self._slots_section.grid()
-            else:
-                self._slots_section.grid_remove()
-        self._update_obj_list()
-
-    def _on_change(self, obj: dict) -> None:
-        if obj is self._cur_obj:
-            self._refresh_props(obj)
-            if obj.get("quad"):
-                self._refresh_quad(obj)
+            self._on_status("● SAVED" if self._folder else "● NEW PROFILE", _OK)
+        self._template_lbl.configure(
+            text=f"template.png  ·  {e.template_w} × {e.template_h} px" if self._template else "No image yet")
+        self._show_objects()
+        try:
+            text = json.dumps(self._data(), indent=2, ensure_ascii=False)
+        except ValueError as exc:
+            text = str(exc)
+        view = self._json_box.yview()[0]
+        self._json_box.configure(state="normal")
+        self._json_box.delete("1.0", "end")
+        self._json_box.insert("1.0", text)
+        self._json_box.configure(state="disabled")
+        self._json_box.yview_moveto(view)
+        self._start_preview()
 
     # =========================================================================
-    # UI ↔ engine sync
+    # Drawing ↔ fields
     # =========================================================================
 
-    def _refresh_props(self, obj: dict) -> None:
-        self._updating_ui = True
+    def _moved(self) -> None:
+        self._fill_fields()
+        self._touched()
+
+    def _selected(self) -> None:
+        self._fill_fields()
+        self._show_objects()
+        self._start_preview()   # it shows sample logos while the spine is selected
+
+    def _show_objects(self) -> None:
+        """The list of pieces, and the sections on the right that suit the selected one."""
+        e = self._engine
+        for name, item in self._items.items():
+            exists = name in e.slots or e.find(name) is not None
+            item.configure(state="normal" if exists else "disabled",
+                           fg_color="#0d3a44" if name == e.selected else "transparent")
+        for name, add in self._btn_add.items():
+            add.configure(state="disabled" if e.find(name) else "normal")
+        self._btn_remove.configure(state="normal" if e.selected in ("cover", "spine") else "disabled")
+
+        piece = e.current
+        self._numbers.pack_forget()
+        self._hint.pack_forget()
+        if piece:
+            title = piece["type"].capitalize()
+            slot  = e.selected in SLOTS
+            self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {e.selected.capitalize()} logo" if slot else ""))
+            self._hint.configure(text=("Values of the spine. " if slot else "") + "W × H: flat, no perspective")
+            self._numbers.pack(fill="x", pady=(5, 0))
+        else:
+            self._selected_lbl.configure(text="Selected: nothing")
+            self._hint.configure(text="Click a piece in the drawing or in the list")
+        self._hint.pack(anchor="w", padx=10, pady=(0, 4))
+        for name, entries in self._slot_entries.items():
+            self._slot_names[name].configure(text_color=_ACCENT if name == e.selected else _TEXT)
+            for entry in entries:
+                entry.configure(border_color=_ACCENT if name == e.selected else _BORDER)
+
+        wanted = [n for n in self._parts
+                  if (n != "corners" or piece) and (n != "logos" or (piece and piece["type"] == "spine"))]
+        if wanted != [n for n, part in self._parts.items() if part.winfo_manager()]:
+            for part in self._parts.values():
+                part.pack_forget()
+            for name in wanted:
+                self._parts[name].pack(fill="x", pady=(0, 10 if name == "json" else 0))
+
+    def _fill_fields(self) -> None:
+        """Copy the numbers of the drawing to the fields."""
+        e, piece = self._engine, self._engine.current
+        values: list[tuple[ctk.StringVar, float]] = []
+        if piece:
+            numbers = (piece["x"], piece["y"], *e.flat_size(piece))
+            values += zip(self._prop_vars.values(), numbers)
+            for corner, point in e.quad_of(piece).items():
+                values += zip(self._quad_vars[corner].values(), point)
+        for name, slot in e.slots.items():
+            values += [(self._slot_vars[name][key], value) for key, value in slot.items()]
+        self._filling = True
         try:
-            w, h = obj.get("size") or (obj["w"], obj["h"])
-            for k, value in (("x", obj["x"]), ("y", obj["y"]), ("w", w), ("h", h)):
-                self._prop_vars[k].set(str(round(value)))
+            for var, value in values:
+                if var.get() != (text := str(round(value))):
+                    var.set(text)
         finally:
-            self._updating_ui = False
+            self._filling = False
 
-    def _refresh_quad(self, obj: dict) -> None:
-        q = obj.get("quad")
-        if not q:
+    def _property_typed(self, key: str) -> None:
+        piece = self._engine.current
+        value = _number(self._prop_vars[key].get())
+        if self._filling or piece is None or value is None or (key in "wh" and value < 1):
             return
-        self._updating_ui = True
-        try:
-            for corner, axes in self._quad_vars.items():
-                pt = q.get(corner, [0, 0])
-                axes["x"].set(str(round(pt[0])))
-                axes["y"].set(str(round(pt[1])))
-        finally:
-            self._updating_ui = False
+        self._engine.set_property(piece, key, value)
+        self._typed()
 
-    def _on_prop_change(self, key: str) -> None:
-        if self._updating_ui or not self._cur_obj or not self._engine:
+    def _corner_typed(self, corner: str, axis: str) -> None:
+        piece = self._engine.current
+        value = _number(self._quad_vars[corner][axis].get())
+        if self._filling or piece is None or value is None:
             return
-        try:
-            val = float(self._prop_vars[key].get())
-        except ValueError:
-            return
-        self._engine.set_property(self._cur_obj, key, val)
-        if self._cur_obj.get("quad"):
-            self._refresh_quad(self._cur_obj)
+        self._engine.set_corner(piece, corner, axis, value)
+        self._typed()
 
-    def _on_quad_change(self, corner: str, axis: str) -> None:
-        if self._updating_ui or not self._cur_obj or not self._engine:
+    def _slot_typed(self, name: str, key: str) -> None:
+        value = _number(self._slot_vars[name][key].get())
+        if self._filling or value is None or name not in self._engine.slots:
             return
-        q = self._cur_obj.get("quad")
-        if not q:
-            return
-        try:
-            val = float(self._quad_vars[corner][axis].get())
-        except ValueError:
-            return
-        q[corner][0 if axis == "x" else 1] = val
-        self._engine._update_bbox(self._cur_obj)
+        self._engine.slots[name][key] = round(value)
         self._engine.redraw()
+        self._typed()
 
-    def _update_obj_list(self) -> None:
-        if not self._engine or not self._engine.objects:
-            self._obj_list_lbl.configure(text="—")
-            return
-        lines = []
-        for obj in self._engine.objects:
-            marker = "▶" if obj is self._cur_obj else "  "
-            lines.append(f"{marker} {obj['type']}")
-        self._obj_list_lbl.configure(text="\n".join(lines))
+    def _typed(self) -> None:
+        """Update the other fields, but leave alone the one where the user writes."""
+        focus = self._parent.focus_get()
+        text  = focus.get() if isinstance(focus, tk.Entry) else None
+        self._fill_fields()
+        if text is not None and focus.get() != text:
+            self._filling = True
+            focus.delete(0, "end")
+            focus.insert(0, text)
+            self._filling = False
+        self._touched()
 
     # =========================================================================
-    # Left panel actions
+    # Finished box
     # =========================================================================
 
-    def _add_object(self, obj_type: str) -> None:
-        if not self._engine:
+    def shown(self) -> None:
+        """The tab came to the front.  The first time, open the profile of the last session."""
+        if not self._shown_once:
+            self._shown_once = True
+            last = Path(str(load_config().get("dsn_profile", "")))
+            if last.name == "profile.json" and last.is_file() and not self.dirty and not self._folder:
+                self.load_profile(last)
+        self._name_cover()
+        self._start_preview()
+
+    def _start_preview(self) -> None:
+        if not self._parent.winfo_ismapped() or self._view_var.get() == _VIEWS[0]:
+            return   # drawn when it can be seen
+        if self._preview_running:
+            self._preview_stale = True
             return
-        if self._engine.add_object(obj_type) is None:
-            messagebox.showwarning(
-                "Already exists",
-                f"A '{obj_type}' object already exists.\nRemove it first.",
-            )
-        self._update_obj_list()
+        self._preview_stale = False
+        try:
+            profile = parse_profile(self._data(), self._folder or _PROFILES / "new")
+            if self._template is None:
+                raise ValueError("Load the template image to see the box")
+        except (ValueError, ProfileError) as exc:
+            self._box.say(str(exc).split("profile.json: ")[-1])
+            return
+
+        logos = {slot: path for slot in SLOTS if (path := profile_logo(profile, slot))}
+        if self._engine.current and self._engine.current["type"] == "spine":
+            logos = dict.fromkeys(SLOTS, _SAMPLE_LOGO) | logos
+        cover, template = self._cover or _SAMPLE_COVER, self._template
+
+        def done(answer: object) -> None:
+            self._preview_running = False
+            if self._preview_stale:
+                self._start_preview()
+            elif isinstance(answer, Exception):
+                self._box.say(f"The box cannot be drawn: {answer}")
+            else:
+                self._box.show(Image.frombytes("RGBA", *answer), "Finished box")
+
+        self._preview_running = True
+        in_background(self._parent, lambda: render_thumbnail(profile, cover, _BOX_SIZE, template, logos), done)
+
+    def _cover_menu(self) -> None:
+        menu = tk.Menu(self._parent, tearoff=False, bg=_PANEL2, fg=_TEXT, activebackground="#0d5563",
+                       activeforeground="#ffffff", font=F(12))
+        menu.add_command(label="box3d sample", command=lambda: self._use_cover(None))
+        if chosen := self._control_cover():
+            menu.add_command(label=f"{chosen.stem} (chosen in Control)", command=lambda: self._use_cover(chosen))
+        menu.add_command(label="Other file…", command=self._choose_cover)
+        menu.tk_popup(self._btn_cover.winfo_rootx(), self._btn_cover.winfo_rooty())
+
+    def _choose_cover(self) -> None:
+        if path := filedialog.askopenfilename(title="Cover for the finished box", filetypes=_IMAGE_TYPES):
+            self._use_cover(Path(path))
+
+    def _use_cover(self, cover: Path | None) -> None:
+        self._cover = cover
+        self._name_cover()
+        self._start_preview()
+
+    def _name_cover(self) -> None:
+        name = self._cover.stem if self._cover else "box3d sample"
+        self._btn_cover.configure(text=f"Cover: {name if len(name) < 24 else name[:22] + '…'} ▾")
+
+    # =========================================================================
+    # Template
+    # =========================================================================
 
     def _load_template(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Load Template Image",
-            filetypes=[("Image files", "*.png *.webp *.jpg *.jpeg"), ("All files", "*.*")],
-        )
+        path = filedialog.askopenfilename(title="Template image", filetypes=_IMAGE_TYPES)
         if not path:
             return
         try:
-            self._open_template(Path(path))
-        except Exception as exc:
-            messagebox.showerror("Error", f"Cannot load image:\n{exc}")
+            self._set_template(Path(path).read_bytes())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Template", f"Cannot use this image:\n{exc}")
 
-    def _open_template(self, path: Path) -> None:
-        img = Image.open(path).convert("RGBA")
-        self._template_path = path
-        if self._engine:
-            self._engine.set_template(img)
-            self._engine.fit_to_screen()
-        self._tpl_info_lbl.configure(text=f"{path.name}  ({img.width}×{img.height})")
+    def _set_template(self, data: bytes) -> None:
+        image = _picture(data)
+        self._template = data
+        self._engine.template_w, self._engine.template_h = image.size
+        self._engine.set_template(image)
+        self._engine.fit_to_screen()
+        self._commit()
 
-    def _fix_template_alpha(self) -> None:
-        """Anti-alias the loaded template's alpha channel and save it in place."""
-        if not self._template_path or not self._template_path.is_file():
-            messagebox.showwarning("Fix Alpha", "Load a template image first.")
-            return
-        if self._template_path.suffix.lower() != ".png":
-            messagebox.showwarning("Fix Alpha", "Only PNG templates can be fixed in-place.")
+    def _fix_alpha(self) -> None:
+        """Smooth the edges of the transparent parts."""
+        if self._template is None:
+            messagebox.showwarning("Fix alpha", "Load a template image first.")
             return
         try:
-            fixed = smooth_alpha(_safe_open(self._template_path))
-            self._template_path.write_bytes(_encode(fixed, "png"))
-            if self._engine:
-                self._engine.set_template(Image.open(self._template_path).convert("RGBA"))
-            self._tpl_info_lbl.configure(
-                text=f"{self._template_path.name}  ({fixed.width}×{fixed.height})  ✦ alpha fixed"
-            )
-            messagebox.showinfo("Fix Alpha", "Alpha channel anti-aliased and saved.")
+            self._set_template(smooth_template(self._template))
         except Exception as exc:
-            messagebox.showerror("Fix Alpha", f"Failed:\n{exc}")
+            messagebox.showerror("Fix alpha", f"Cannot change this image:\n{exc}")
 
-    def _toggle_grid(self) -> None:
-        if self._engine:
-            self._engine.show_grid = self._show_grid_var.get()
-            self._engine.redraw()
+    # =========================================================================
+    # Profile: open, new, save, import, export
+    # =========================================================================
 
-    def _toggle_snap(self) -> None:
-        if self._engine:
-            self._engine.snap_to_grid = self._snap_var.get()
+    def _data(self) -> dict:
+        """Contents of ``profile.json``.  Raises ``ValueError`` when something is missing."""
+        extras: dict = {key: self._form[key].get().strip() for key in self._form}
+        for key, (label, kind, default) in _NUMBERS.items():
+            try:
+                extras[key] = kind(extras[key].replace(",", ".")) if extras[key] else default
+            except ValueError:
+                raise ValueError(f"{label}: {extras[key]!r} is not a number") from None
+        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author})
 
-    def _apply_grid_size(self, *_) -> None:
-        if not self._engine:
-            return
+    def confirm_discard(self) -> bool:
+        """Ask what to do with changes not saved.  ``False``: stay with them."""
+        if self._asking:   # the window is being closed while the question is open
+            return False
+        if not self.dirty:
+            return True
+        self._asking = True
         try:
-            self._engine.grid_size = max(1, int(self._grid_size_var.get()))
-            self._engine.redraw()
-        except ValueError:
-            pass
+            answer = SaveQuestion(self._parent, self._form["name"].get()).answer()
+        finally:
+            self._asking = False
+        return self._save() if answer else answer is not None
 
-    def _set_zoom(self, z: float) -> None:
-        if self._engine:
-            cw = self._canvas.winfo_width() / 2
-            ch = self._canvas.winfo_height() / 2
-            self._engine.set_zoom(z, cw, ch)
+    def _open(self) -> None:
+        if self.confirm_discard():
+            self._on_open()
 
-    # =========================================================================
-    # Profile I/O
-    # =========================================================================
-
-    @property
-    def in_use(self) -> bool:
-        """True when there is something drawn that opening a profile would replace."""
-        return bool(self._engine and self._engine.objects)
+    def _new(self) -> None:
+        if not self.confirm_discard():
+            return
+        self._author, self._folder, self._replaced = "", None, ""
+        self._engine.selected = None
+        self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
+        self._start_history()
 
     def _import_profile(self) -> None:
-        path = filedialog.askopenfilename(
-            title="Import Profile JSON",
-            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-        )
-        if path:
+        if not self.confirm_discard():
+            return
+        if path := filedialog.askopenfilename(title="Import profile JSON", filetypes=_JSON_TYPES):
             self.load_profile(Path(path))
 
     def load_profile(self, path: Path) -> None:
         """Open a ``profile.json`` with the template beside it."""
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            template = Path(path).with_name("template.png")
-            if template.is_file():
-                self._open_template(template)
-            if self._engine:
-                self._engine.import_profile(data)
-            self._name_var.set(data.get("name", Path(path).stem))
-            self._desc_var.set(data.get("description", ""))
-            self._author = data.get("author", "")
-            self._spine_src_var.set(data.get("spine_source", "left"))
-            self._cover_fit_var.set(data.get("cover_fit", "stretch"))
-            self._spine_frac_var.set(str(data.get("spine_source_frac", 0.20)))
-            self._cover_aspect_var.set(str(data.get("cover_aspect") or ""))
-            self._spine_color_var.set(data.get("spine_color") or "")
-            self._spine_darken_var.set(str(data.get("spine_darken", 180)))
-            sl = data.get("spine_layout", {})
-            self._logo_alpha_var.set(str(sl.get("logo_alpha", 0.85)))
-            dh_map = {"game": "320", "top": "120", "bottom": "80"}
-            spine_h = data["spine"]["height"]   # same defaults as core/registry.py
-            dy_map  = {"game": .52 * spine_h, "top": .17 * spine_h, "bottom": .89 * spine_h}
-            for slot in ("game", "top", "bottom"):
-                s  = sl.get(slot, {})
-                sv = self._slot_vars[slot]
-                sv["max_w"].set(str(s.get("max_w", 80)))
-                sv["max_h"].set(str(s.get("max_h", int(dh_map[slot]))))
-                sv["center_y"].set(str(s.get("center_y", round(dy_map[slot]))))
-                sv["rotate"].set(str(s.get("rotate", 0)))
-            self._update_obj_list()
-            self._update_json_preview()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            parse_profile(data, path.parent)   # a broken file must not replace what is open
+            image    = path.with_name("template.png")
+            template = image.read_bytes() if image.is_file() else None
+            picture  = _picture(template)
+        except (OSError, ValueError, ProfileError) as exc:
+            messagebox.showerror("Open profile", f"Cannot open this profile:\n{exc}")
+            return
+        e    = self._engine
+        size = (data["template_size"]["width"], data["template_size"]["height"])
+        if template is None and self._template and (e.template_w, e.template_h) == size:
+            template, picture = self._template, e.template_img   # loaded before the JSON
+
+        self._author   = data.get("author", "")
+        self._folder   = path.parent if path.name == "profile.json" else None
+        self._replaced = path.parent.name if path.parent.parent == _PROFILES else ""
+        self._template = template
+        e.set_template(picture)
+        e.import_profile(data)
+        layout = data.get("spine_layout") or {}
+        form   = {key: data.get(key) for key in _NEW} | {
+            "name": data.get("name", path.parent.name), "logo_alpha": layout.get("logo_alpha", .85)}
+        self._filling = True
+        try:
+            for key, value in form.items():
+                default = "" if key == "description" else _NEW[key]
+                self._form[key].set(str(default if value is None else value))
+        finally:
+            self._filling = False
+        self._start_history()
+
+    def _save(self) -> bool:
+        """Write the profile to ``profiles/``.  ``False`` when it was not saved."""
+        self._commit()
+        name   = self._form["name"].get().strip()
+        folder = _PROFILES / name
+        try:
+            data = self._data()
+            parse_profile(data, folder)   # checks the name before it is used as a path
+            if self._template is None and not (folder / "template.png").is_file():
+                raise ValueError("Load the template image first")
+        except (ValueError, ProfileError) as exc:
+            messagebox.showerror("Cannot save the profile", str(exc).split("profile.json: ")[-1])
+            return False
+        if folder.exists() and name != self._replaced and not messagebox.askyesno(
+                "Replace?", f"The profile “{name}” already exists.\nReplace it?"):
+            return False
+        try:
+            save_profile(folder, data, self._template)
+            if self._folder and self._folder != folder:   # saved as another one: the logos go along
+                source, target = parse_profile(data, self._folder), parse_profile(data, folder)
+                for slot in SLOTS:
+                    if logo := profile_logo(source, slot):
+                        save_profile_logo(target, slot, logo)
         except Exception as exc:
-            messagebox.showerror("Import Error", f"Cannot load profile:\n{exc}")
+            messagebox.showerror("Cannot save the profile", str(exc))
+            return False
+        self._folder, self._replaced = folder, name
+        self._saved = self._history[self._position]
+        self._show_state()
+        self._on_save(name)
+        return True
+
+    def _use_in_control(self) -> None:
+        """Save, when there is something to save, and choose the profile in the Control tab."""
+        name  = self._form["name"].get().strip()
+        ready = self._folder == _PROFILES / name and not self.dirty
+        if ready or self._save():
+            self._on_use(name)
 
     def _export_profile(self) -> None:
-        if not self._engine:
-            return
         try:
-            extras = self._gather_extras()
-            data   = self._engine.build_profile(
-                self._name_var.get().strip() or "profile", extras,
-            )
+            data = self._data()
         except ValueError as exc:
-            messagebox.showerror("Export Error", str(exc))
+            messagebox.showerror("Export", str(exc))
             return
-        except Exception as exc:
-            messagebox.showerror("Export Error", f"Cannot build profile:\n{exc}")
-            return
-
         path = filedialog.asksaveasfilename(
-            title="Export Profile JSON",
-            defaultextension=".json",
-            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
-            initialfile=f"{data['name']}.json",
-        )
+            title="Export profile JSON", defaultextension=".json", filetypes=_JSON_TYPES,
+            initialfile=f"{data['name']}.json")
         if not path:
             return
         try:
-            Path(path).write_text(
-                json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
-            )
-            messagebox.showinfo("Exported", f"Profile saved to:\n{path}")
-        except Exception as exc:
-            messagebox.showerror("Export Error", f"Cannot write file:\n{exc}")
-
-    def _gather_extras(self) -> dict:
-        def _flt(var: ctk.StringVar, d: float) -> float:
-            try:
-                return float(var.get())
-            except ValueError:
-                return d
-
-        def _int(var: ctk.StringVar, d: int) -> int:
-            try:
-                return int(var.get())
-            except ValueError:
-                return d
-
-        sl: dict = {}
-        for slot in ("game", "top", "bottom"):
-            sv = self._slot_vars[slot]
-            sl[slot] = {
-                "max_w":    _int(sv["max_w"],    80),
-                "max_h":    _int(sv["max_h"],    320),
-                "center_y": _int(sv["center_y"], 500),
-                "rotate":   _int(sv["rotate"],   -90),
-            }
-        sl["logo_alpha"] = _flt(self._logo_alpha_var, 0.85)
-
-        return {
-            "tw":                self._engine.template_w if self._engine else 703,
-            "th":                self._engine.template_h if self._engine else 1000,
-            "spine_source":      self._spine_src_var.get(),
-            "cover_fit":         self._cover_fit_var.get(),
-            "spine_source_frac": _flt(self._spine_frac_var, 0.20),
-            "cover_aspect":      _flt(self._cover_aspect_var, 0.0),
-            "spine_color":       self._spine_color_var.get().strip(),
-            "spine_darken":      _int(self._spine_darken_var, 180),
-            "spine_layout":      sl,
-            "description":       self._desc_var.get().strip(),
-            "author":            self._author,
-        }
+            Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror("Export", f"Cannot write the file:\n{exc}")
 
     # =========================================================================
-    # Canvas background color
+    # Grid, background and settings of the window
     # =========================================================================
 
-    def _pick_canvas_bg(self) -> None:
-        from tkinter import colorchooser
-        result = colorchooser.askcolor(
-            color=self._canvas_bg_var.get(),
-            title="Canvas Background Color",
-        )
-        if result and result[1]:
-            self._apply_canvas_bg(result[1])
+    def _apply_grid(self, *_) -> None:
+        self._engine.show_grid    = self._grid_var.get()
+        self._engine.snap_to_grid = self._snap_var.get()
+        if size := _number(self._grid_size_var.get()):
+            self._engine.grid_size = max(1, int(size))
+        self._engine.redraw()
 
-    def _apply_canvas_bg(self, color: str) -> None:
-        try:
-            self._canvas_bg_var.set(color)
-            self._canvas.configure(bg=color)
-            if self._engine:
-                self._engine.redraw()
-            if hasattr(self, "_bg_swatch"):
-                self._bg_swatch.configure(fg_color=color, hover_color=color)
-        except Exception:
-            pass
+    def _pick_background(self) -> None:
+        if color := colorchooser.askcolor(color=self._canvas.cget("bg"), title="Background of the drawing")[1]:
+            self._set_background(color)
 
-    # =========================================================================
-    # Config persistence (issue #27 — Designer side)
-    # =========================================================================
+    def _set_background(self, color: str) -> None:
+        self._canvas.configure(bg=color)
+        for frame in (self._drawing, self._swatch):
+            frame.configure(fg_color=color)
+        self._engine.redraw()
 
     def _restore_config(self) -> None:
-        from gui.config import load_config
         cfg = load_config()
-        if not cfg:
-            return
-        if color := cfg.get("dsn_canvas_bg"):
-            self._apply_canvas_bg(color)
-        for key, var in [
-            ("dsn_spine_source", self._spine_src_var),
-            ("dsn_cover_fit",    self._cover_fit_var),
-            ("dsn_spine_frac",   self._spine_frac_var),
-            ("dsn_cover_aspect", self._cover_aspect_var),
-            ("dsn_spine_color",  self._spine_color_var),
-            ("dsn_spine_darken", self._spine_darken_var),
-            ("dsn_grid_size",    self._grid_size_var),
-            ("dsn_name",         self._name_var),
-            ("dsn_desc",         self._desc_var),
-        ]:
-            if (v := cfg.get(key)) is not None:
-                var.set(str(v))
-        if (v := cfg.get("dsn_show_grid")) is not None:
-            self._show_grid_var.set(bool(v))
-            self._toggle_grid()
-        if (v := cfg.get("dsn_snap")) is not None:
-            self._snap_var.set(bool(v))
-            self._toggle_snap()
+        try:
+            self._set_background(cfg.get("dsn_canvas_bg", _PANEL2))
+        except tk.TclError:
+            self._set_background(_PANEL2)
+        self._box.set_background(cfg.get("dsn_box_bg", ""))
+        self._grid_size_var.set(str(cfg.get("dsn_grid_size", "10")))
+        self._grid_var.set(bool(cfg.get("dsn_show_grid", True)))
+        self._snap_var.set(bool(cfg.get("dsn_snap", True)))
+        if cfg.get("dsn_view") in _VIEWS:
+            self._view_var.set(cfg["dsn_view"])
+        self._show_view()
 
     def save_config(self) -> None:
-        """Merge Designer settings into the shared config file."""
-        from gui.config import load_config, save_config as _write
-        cfg = load_config()
+        """Merge the settings of this tab into the shared config file."""
+        cfg = {k: v for k, v in load_config().items() if not k.startswith("dsn_") or k == "dsn_profile"}
         cfg.update({
-            "dsn_canvas_bg":    self._canvas_bg_var.get(),
-            "dsn_spine_source": self._spine_src_var.get(),
-            "dsn_cover_fit":    self._cover_fit_var.get(),
-            "dsn_spine_frac":   self._spine_frac_var.get(),
-            "dsn_cover_aspect": self._cover_aspect_var.get(),
-            "dsn_spine_color":  self._spine_color_var.get(),
-            "dsn_spine_darken": self._spine_darken_var.get(),
-            "dsn_show_grid":    self._show_grid_var.get(),
-            "dsn_snap":         self._snap_var.get(),
-            "dsn_grid_size":    self._grid_size_var.get(),
-            "dsn_name":         self._name_var.get(),
-            "dsn_desc":         self._desc_var.get(),
+            "dsn_canvas_bg": self._canvas.cget("bg"), "dsn_box_bg": self._box.background,
+            "dsn_show_grid": self._grid_var.get(), "dsn_snap": self._snap_var.get(),
+            "dsn_grid_size": self._grid_size_var.get(), "dsn_view": self._view_var.get(),
         })
-        _write(cfg)
+        if self._shown_once:   # otherwise keep the one of the last session
+            cfg["dsn_profile"] = str(self._folder / "profile.json") if self._folder else ""
+        _save_config_file(cfg)
 
-    # =========================================================================
-    # Profile install (issue #33)
-    # =========================================================================
 
-    def _install_profile(self) -> None:
-        """Install the current profile into profiles/ and reload the Control tab."""
-        from cli.bootstrap import _PROFILES
+def _number(text: str) -> float | None:
+    try:
+        value = float(text.replace(",", "."))
+    except ValueError:
+        return None
+    return value if abs(value) < 1e6 else None   # nan and inf too
 
-        if not self._engine:
-            return
 
-        name = self._name_var.get().strip() or "profile"
-        if not re.match(r"^[a-zA-Z0-9_-]+$", name):
-            messagebox.showerror(
-                "Invalid name",
-                f"The name '{name}' is not valid.\n"
-                "Use only letters, digits, underscores and hyphens.",
-            )
-            return
-
-        types = {o["type"] for o in self._engine.objects}
-        if "spine" not in types or "cover" not in types:
-            messagebox.showerror(
-                "Incomplete profile",
-                "The profile needs a spine and a cover.",
-            )
-            return
-
-        try:
-            extras = self._gather_extras()
-            data   = self._engine.build_profile(name, extras)
-        except Exception as exc:
-            messagebox.showerror("Cannot build the profile", str(exc))
-            return
-
-        profile_dir = _PROFILES / name
-        if profile_dir.exists():
-            if not messagebox.askyesno(
-                "Overwrite?",
-                f"The profile '{name}' already exists.\nOverwrite it?",
-            ):
-                return
-
-        try:
-            profile_dir.mkdir(parents=True, exist_ok=True)
-            (profile_dir / "profile.json").write_text(
-                json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8",
-            )
-        except Exception as exc:
-            messagebox.showerror("Install Error", f"Cannot save the profile:\n{exc}")
-            return
-
-        if self._template_path and self._template_path.is_file():
-            try:
-                shutil.copy2(self._template_path, profile_dir / "template.png")
-            except shutil.SameFileError:
-                pass   # a profile imported from profiles/ and installed over itself
-            except Exception as exc:
-                messagebox.showwarning("Warning", f"Cannot copy the template:\n{exc}")
-        else:
-            messagebox.showwarning(
-                "No template",
-                "The profile was installed without template.png.\n"
-                f"Copy a template.png to profiles/{name}/ before rendering.",
-            )
-
-        self._on_install(name)
-
-    def _update_json_preview(self) -> None:
-        if not self._engine:
-            return
-        try:
-            data = self._engine.build_profile(
-                self._name_var.get().strip() or "profile", self._gather_extras(),
-            )
-            text = json.dumps(data, indent=2, ensure_ascii=False)
-        except ValueError as exc:
-            text = f"# {exc}"
-        except Exception as exc:
-            text = f"# Error: {exc}"
-
-        self._json_box.configure(state="normal")
-        self._json_box.delete("1.0", "end")
-        self._json_box.insert("1.0", text)
-        self._json_box.configure(state="disabled")
+def _picture(data: bytes | None) -> Image.Image | None:
+    """An image file, for the canvas.  Raises ``ValueError`` or ``OSError``."""
+    if data is None:
+        return None
+    with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
+        if max(img.size) > 8192:
+            raise ValueError("larger than 8192 px")
+        return img.convert("RGBA")

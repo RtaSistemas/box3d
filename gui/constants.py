@@ -23,18 +23,10 @@ _FONT_MONO = "Courier New" if platform.system() == "Windows" else "monospace"
 
 # ── Designer canvas object colours ────────────────────────────────────────────
 # Tkinter Canvas has no native alpha, so we use dark solid fills.
-_DSN_COLORS: dict[str, dict[str, str]] = {
-    "spine":   {"fill": "#2a2000", "stroke": "#ffd32a"},
-    "cover":   {"fill": "#0a2010", "stroke": "#2ed573"},
-    "logo":    {"fill": "#2a0a0a", "stroke": "#ff4757"},
-    "marquee": {"fill": "#002025", "stroke": "#00eaff"},
-}
-
-_DSN_SWATCH: dict[str, str] = {
+_DSN_COLORS: dict[str, str] = {
     "spine": "#ffd32a",
     "cover": "#2ed573",
-    "logo":  "#ff4757",
-    "marquee": "#00eaff",
+    "slot":  "#00eaff",   # the spaces for the logos
 }
 
 _HANDLE_SIZE = 8   # px (canvas space)

@@ -5,18 +5,24 @@ Pure interaction logic for the visual profile geometry designer.
 Manages objects, selection, drag/resize, zoom/pan, and canvas rendering.
 
 Zero application state — two callbacks bridge engine ↔ UI:
-    on_change_cb(obj)  — called when an object is moved/resized
-    on_select_cb(obj)  — called when selection changes (obj may be None)
+    on_change_cb()     — called when an object or a logo space is moved/resized
+    on_select_cb()     — called when the selection changes
+    on_zoom_cb()       — called when the drawing was made with another zoom
+
+The spine and the cover are quads in template pixels.  The three logo spaces are
+rectangles on the *flat* spine, as ``profile.json`` keeps them; they are drawn on
+the spine in perspective, where the finished box shows the logos.
 """
 from __future__ import annotations
 
+import copy
 import math
 from typing import TYPE_CHECKING, Callable, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     import tkinter as tk
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 try:
     from PIL import ImageTk
@@ -35,6 +41,7 @@ class CanvasProtocol(Protocol):
     def create_rectangle(self, x0: float, y0: float, x1: float, y1: float, **kwargs) -> int: ...
     def create_line(self, *coords, **kwargs) -> int: ...
     def create_polygon(self, *coords, **kwargs) -> int: ...
+    def cget(self, key: str) -> str: ...
     def create_text(self, x: float, y: float, **kwargs) -> int: ...
     def delete(self, *args) -> None: ...
     def tag_bind(self, tag: str, sequence: str, func) -> None: ...
@@ -43,9 +50,44 @@ class CanvasProtocol(Protocol):
     def winfo_height(self) -> int: ...
 
 from .constants import (
-    _BG, _PANEL, _PANEL2, _BORDER, _TEXT, _DIM,
-    _DSN_COLORS, _FONT_MONO, _HANDLE_SIZE, _MIN_DIM,
+    _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_UI, _HANDLE_SIZE, _MIN_DIM,
 )
+
+CORNERS = ("tl", "tr", "br", "bl")
+SLOTS   = ("top", "game", "bottom")
+
+
+class Plane:
+    """The perspective that puts a flat *w* × *h* rectangle on a quad."""
+
+    def __init__(self, quad: dict, w: float, h: float) -> None:
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = (quad[k] for k in CORNERS)
+        dx1, dx2, sx = x1 - x2, x3 - x2, x0 - x1 + x2 - x3
+        dy1, dy2, sy = y1 - y2, y3 - y2, y0 - y1 + y2 - y3
+        den = dx1 * dy2 - dx2 * dy1
+        if not den or w <= 0 or h <= 0:
+            raise ValueError("the quad has no area")
+        g, i = (sx * dy2 - dx2 * sy) / den, (dx1 * sy - sx * dy1) / den
+        self._m = (x1 - x0 + g * x1, x3 - x0 + i * x3, x0,
+                   y1 - y0 + g * y1, y3 - y0 + i * y3, y0, g, i)
+        self.w, self.h = w, h
+
+    def to_quad(self, x: float, y: float) -> list[float]:
+        a, b, c, d, e, f, g, i = self._m
+        u, v = x / self.w, y / self.h
+        z    = g * u + i * v + 1
+        if z <= 0:
+            raise ValueError("behind the horizon of the perspective")
+        return [(a * u + b * v + c) / z, (d * u + e * v + f) / z]
+
+    def to_flat(self, x: float, y: float) -> tuple[float, float]:
+        a, b, c, d, e, f, g, i = self._m
+        a, b, d, e = a - g * x, b - i * x, d - g * y, e - i * y
+        den = a * e - b * d
+        if not den:
+            raise ValueError("on the horizon of the perspective")
+        u, v = ((x - c) * e - b * (y - f)) / den, (a * (y - f) - (x - c) * d) / den
+        return u * self.w, v * self.h
 
 
 class DesignerEngine:
@@ -58,23 +100,25 @@ class DesignerEngine:
     def __init__(
         self,
         canvas: CanvasProtocol,
-        on_change_cb: Callable | None = None,
-        on_select_cb: Callable | None = None,
+        on_change_cb: Callable[[], None] | None = None,
+        on_select_cb: Callable[[], None] | None = None,
+        on_zoom_cb:   Callable[[], None] | None = None,
     ) -> None:
         self.canvas     = canvas
-        self._on_change = on_change_cb or (lambda obj: None)
-        self._on_select = on_select_cb or (lambda obj: None)
+        self._on_change = on_change_cb or (lambda: None)
+        self._on_select = on_select_cb or (lambda: None)
 
         self.objects:  list[dict]   = []
-        self.selected: dict | None  = None
+        self.slots:    dict[str, dict] = {}     # logo spaces, once there is a spine
+        self.selected: str | None   = None      # "spine", "cover" or one of SLOTS
 
         self.zoom  = 1.0
         self.pan_x = 0.0
         self.pan_y = 0.0
 
         self.template_img: Image.Image | None      = None
-        self._tpl_photo:   ImageTk.PhotoImage | None = None
-        self._tpl_zoom:    float = -1.0
+        self._photo: ImageTk.PhotoImage | None = None
+        self._base:  tuple[tuple, Image.Image] | None = None   # template as last drawn
 
         self.template_w = 703
         self.template_h = 1000
@@ -83,6 +127,9 @@ class DesignerEngine:
         self.snap_to_grid = True
         self.show_grid    = True
 
+        self._on_zoom    = on_zoom_cb or (lambda: None)
+        self._drawn_zoom = 0.0
+        self._fitted     = True    # keep the whole template visible when the space changes
         self._drag:      dict | None  = None
         self._panning    = False
         self._pan_start: tuple | None = None
@@ -108,46 +155,89 @@ class DesignerEngine:
 
     # ── Template ─────────────────────────────────────────────────────────────
 
-    def set_template(self, pil_img: Image.Image) -> None:
+    def set_template(self, pil_img: Image.Image | None) -> None:
+        """Another template; the caller sets ``template_w`` and ``template_h``."""
         self.template_img = pil_img
-        self.template_w   = pil_img.width
-        self.template_h   = pil_img.height
-        self._tpl_photo   = None
-        self._tpl_zoom    = -1.0
+        self._base        = None
         self.redraw()
 
     # ── Objects ───────────────────────────────────────────────────────────────
 
-    def add_object(self, obj_type: str) -> dict | None:
-        if any(o["type"] == obj_type for o in self.objects):
-            return None
+    @property
+    def dragging(self) -> bool:
+        return self._drag is not None
+
+    def find(self, obj_type: str | None) -> dict | None:
+        return next((o for o in self.objects if o["type"] == obj_type), None)
+
+    @property
+    def current(self) -> dict | None:
+        """The selected piece; the spine when one of its logo spaces is selected."""
+        return self.find("spine" if self.selected in SLOTS else self.selected)
+
+    def select(self, name: str | None) -> None:
+        self.selected = name if name in self.slots or self.find(name) else None
+        self.redraw()
+        self._on_select()
+
+    def add_object(self, obj_type: str) -> None:
+        if self.find(obj_type):
+            return
         w = max(_MIN_DIM, int(self.template_w * 0.35))
         h = max(_MIN_DIM, int(self.template_h * 0.40))
-        obj: dict = {
+        self.objects.append({
             "type": obj_type,
             "x": (self.template_w - w) // 2,
             "y": (self.template_h - h) // 2,
             "w": w, "h": h,
-        }
-        self.objects.append(obj)
-        self.selected = obj
-        self.redraw()
-        self._on_select(obj)
-        return obj
+        })
+        if obj_type == "spine":
+            self.slots = default_slots(w, h)
+        self.select(obj_type)
+        self._on_change()
 
     def remove_selected(self) -> None:
-        if not self.selected:
+        """Remove the selected piece.  The logo spaces go only with the spine."""
+        if self.selected in SLOTS or not self.current:
             return
-        self.objects  = [o for o in self.objects if o is not self.selected]
-        self.selected = None
-        self.redraw()
-        self._on_select(None)
+        self.objects = [o for o in self.objects if o is not self.current]
+        if self.selected == "spine":
+            self.slots = {}
+        self.select(None)
+        self._on_change()
 
-    def clear_all(self) -> None:
-        self.objects.clear()
-        self.selected = None
-        self.redraw()
-        self._on_select(None)
+    @staticmethod
+    def flat_size(obj: dict) -> tuple[float, float]:
+        """Size without perspective: given by the user, or as drawn."""
+        return tuple(obj.get("size") or (obj["w"], obj["h"]))
+
+    @staticmethod
+    def quad_of(obj: dict) -> dict:
+        if obj.get("quad"):
+            return obj["quad"]
+        x, y, w, h = obj["x"], obj["y"], obj["w"], obj["h"]
+        return {"tl": [x, y], "tr": [x + w, y], "br": [x + w, y + h], "bl": [x, y + h]}
+
+    def _spine_plane(self) -> Plane | None:
+        spine = self.find("spine")
+        try:
+            return Plane(self.quad_of(spine), *self.flat_size(spine)) if spine else None
+        except ValueError:
+            return None
+
+    def slot_quad(self, name: str) -> dict | None:
+        """Corners of a logo space in the template, or ``None`` when it cannot be drawn."""
+        plane = self._spine_plane()
+        if plane is None or name not in self.slots:
+            return None
+        s      = self.slots[name]
+        x0, x1 = (plane.w - s["max_w"]) / 2, (plane.w + s["max_w"]) / 2
+        y0, y1 = s["center_y"] - s["max_h"] / 2, s["center_y"] + s["max_h"] / 2
+        try:
+            return {k: plane.to_quad(x, y)
+                    for k, x, y in (("tl", x0, y0), ("tr", x1, y0), ("br", x1, y1), ("bl", x0, y1))}
+        except ValueError:
+            return None
 
     # ── Zoom / Pan ────────────────────────────────────────────────────────────
 
@@ -163,7 +253,7 @@ class DesignerEngine:
             r          = self.zoom / prev
             self.pan_x = origin_cx - (origin_cx - self.pan_x) * r
             self.pan_y = origin_cy - (origin_cy - self.pan_y) * r
-        self._tpl_photo = None          # invalidate cached photo
+        self._fitted = False
         self.redraw()
 
     def fit_to_screen(self) -> None:
@@ -179,47 +269,88 @@ class DesignerEngine:
         self.zoom  = max(0.05, min(8.0, z))
         self.pan_x = round((cw - self.template_w * self.zoom) / 2)
         self.pan_y = round((ch - self.template_h * self.zoom) / 2)
-        self._tpl_photo = None
+        self._fitted = True
         self.redraw()
+
+    def _resized(self, _e) -> None:
+        if self._fitted:
+            self.fit_to_screen()
+        else:
+            self.redraw()
 
     # ── Drawing ───────────────────────────────────────────────────────────────
 
     def redraw(self) -> None:
-        c = self.canvas
-        c.delete("all")
-        self._draw_template()
+        self.canvas.delete("all")
+        cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
+        if cw < 10 or ch < 10:
+            return   # not on screen yet
+        shapes = [(o["type"], self.quad_of(o)) for o in self.objects]
+        shapes += [(name, q) for name in self.slots if (q := self.slot_quad(name))]
+        shapes = [(name, {k: self.to_canvas(*q[k]) for k in CORNERS}) for name, q in shapes]
+
+        picture = self._visible_template(cw, ch).copy()
+        paint   = ImageDraw.Draw(picture, "RGBA")
+        for name, quad in shapes:   # Tk cannot draw anything translucent
+            alpha = "50" if name == self.selected else "28"
+            paint.polygon([quad[k] for k in CORNERS], fill=self._color(name) + alpha)
+        self._photo = ImageTk.PhotoImage(picture)
+        self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
+        if self.template_img is None:
+            self._draw_empty()
         if self.show_grid:
             self._draw_grid()
-        for obj in self.objects:
-            self._draw_object(obj, obj is self.selected)
+        for name, quad in shapes:
+            self._draw_shape(name, quad)
+        if self.zoom != self._drawn_zoom:
+            self._drawn_zoom = self.zoom
+            self._on_zoom()
+        # The handles come last: nothing may cover them.
+        with_handles = {self.selected, self.current["type"]} if self.current else set()
+        for name, quad in shapes:
+            if name in with_handles:
+                self._draw_handles(name, quad)
 
-    def _draw_template(self) -> None:
-        if self.template_img is None:
-            x1, y1 = self.to_canvas(0, 0)
-            x2, y2 = self.to_canvas(self.template_w, self.template_h)
-            cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-            self.canvas.create_rectangle(x1, y1, x2, y2, fill=_PANEL, outline=_BORDER, width=2)
+    @staticmethod
+    def _color(name: str) -> str:
+        return _DSN_COLORS.get(name, _DSN_COLORS["slot"])
+
+    def _visible_template(self, cw: int, ch: int) -> Image.Image:
+        """The part of the template on the canvas: at 200 % the whole would be huge."""
+        background = self.canvas.cget("bg")
+        key = (cw, ch, self.zoom, self.pan_x, self.pan_y, background, self.template_w, self.template_h)
+        if self._base is None or self._base[0] != key:
+            base = Image.new("RGB", (cw, ch), background)
+            if self.template_img is not None:
+                x0, y0 = self.to_canvas(0, 0)
+                x1, y1 = self.to_canvas(self.template_w, self.template_h)
+                left, top     = max(0, round(x0)), max(0, round(y0))
+                right, bottom = min(cw, round(x1)), min(ch, round(y1))
+                if right > left and bottom > top:
+                    sx = self.template_img.width  / (x1 - x0)
+                    sy = self.template_img.height / (y1 - y0)
+                    box = (max(0, (left - x0) * sx), max(0, (top - y0) * sy),
+                           min(self.template_img.width,  (right - x0) * sx),
+                           min(self.template_img.height, (bottom - y0) * sy))
+                    part = self.template_img.resize((right - left, bottom - top), Image.BILINEAR, box=box,
+                                                    reducing_gap=2)
+                    base.paste(part, (left, top), part)
+            self._base = (key, base)
+        return self._base[1]
+
+    def _draw_empty(self) -> None:
+        x1, y1 = self.to_canvas(0, 0)
+        x2, y2 = self.to_canvas(self.template_w, self.template_h)
+        self.canvas.create_rectangle(x1, y1, x2, y2, outline=_BORDER, width=2)
+        if not self.objects:
             self.canvas.create_text(
-                cx, cy - 14,
-                text="Click  ◈ Load Template  to begin",
-                fill=_DIM, font=(_FONT_MONO, 11),
-            )
-            return
-
-        sw = max(1, int(self.template_w * self.zoom))
-        sh = max(1, int(self.template_h * self.zoom))
-        if self._tpl_photo is None or abs(self._tpl_zoom - self.zoom) > 1e-6:
-            resized         = self.template_img.resize((sw, sh), Image.NEAREST)
-            self._tpl_photo = ImageTk.PhotoImage(resized)
-            self._tpl_zoom  = self.zoom
-        self.canvas.create_image(
-            int(self.pan_x), int(self.pan_y), anchor="nw", image=self._tpl_photo,
-        )
+                (x1 + x2) / 2, (y1 + y2) / 2, justify="center", fill=_DIM, font=(_FONT_UI, 11),
+                text="Open a profile, or load\na template image to begin")
 
     def _draw_grid(self) -> None:
-        g = self.grid_size * self.zoom
-        if g < 4:
-            return
+        """One line per step, or per 2, 5, 10… steps where they would be too close."""
+        g = next(self.grid_size * self.zoom * 10 ** i * n for i in range(6) for n in (1, 2, 5)
+                 if self.grid_size * self.zoom * 10 ** i * n >= 12)
         cw = self.canvas.winfo_width() or 800
         ch = self.canvas.winfo_height() or 600
         x1, y1 = self.to_canvas(0, 0)
@@ -235,75 +366,37 @@ class DesignerEngine:
             self.canvas.create_line(dx1, gy, dx2, gy, fill=_BORDER, width=1)
             gy += g
 
-    def _draw_object(self, obj: dict, selected: bool) -> None:
-        col  = _DSN_COLORS.get(obj["type"], {"fill": _PANEL2, "stroke": _TEXT})
-        dash = () if selected else (4, 3)
-        lw   = 2 if selected else 1
+    def _draw_shape(self, name: str, quad: dict) -> None:
+        color    = self._color(name)
+        selected = name in (self.selected, self.current and self.current["type"])
+        points   = [quad[k] for k in CORNERS]
+        self.canvas.create_polygon(
+            [v for p in points for v in p], fill="", outline=color,
+            width=2 if selected else 1, dash=() if selected else (4, 3),
+        )
+        if name != "spine":   # the logo spaces are written there
+            self.canvas.create_text(
+                sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4,
+                text=name.capitalize(), fill=color, font=(_FONT_UI, 9, "bold"),
+            )
 
-        if obj.get("quad"):
-            q = obj["quad"]
-            pts: list[float] = []
-            for corner in (q["tl"], q["tr"], q["br"], q["bl"]):
-                cx, cy = self.to_canvas(corner[0], corner[1])
-                pts += [cx, cy]
-            self.canvas.create_polygon(
-                pts, fill=col["fill"], outline=col["stroke"], width=lw, dash=dash,
-            )
-            lx = sum(pts[i] for i in range(0, 8, 2)) / 4
-            ly = sum(pts[i] for i in range(1, 8, 2)) / 4
-            self.canvas.create_text(
-                lx, ly, text=obj["type"].upper(),
-                fill=col["stroke"], font=(_FONT_MONO, 9, "bold"),
-            )
-            if selected:
-                hs = _HANDLE_SIZE / 2
-                for corner in (q["tl"], q["tr"], q["br"], q["bl"]):
-                    cx, cy = self.to_canvas(corner[0], corner[1])
-                    self.canvas.create_rectangle(
-                        cx - hs, cy - hs, cx + hs, cy + hs,
-                        fill=col["stroke"], outline=_BG, width=1,
-                    )
-        else:
-            x1, y1 = self.to_canvas(obj["x"],            obj["y"])
-            x2, y2 = self.to_canvas(obj["x"] + obj["w"], obj["y"] + obj["h"])
-            self.canvas.create_rectangle(
-                x1, y1, x2, y2, fill=col["fill"], outline=col["stroke"], width=lw, dash=dash,
-            )
-            self.canvas.create_text(
-                (x1 + x2) / 2, (y1 + y2) / 2,
-                text=obj["type"].upper(),
-                fill=col["stroke"], font=(_FONT_MONO, 9, "bold"),
-            )
-            if selected:
-                hs = _HANDLE_SIZE / 2
-                for tx, ty in [
-                    (obj["x"],            obj["y"]),
-                    (obj["x"] + obj["w"], obj["y"]),
-                    (obj["x"] + obj["w"], obj["y"] + obj["h"]),
-                    (obj["x"],            obj["y"] + obj["h"]),
-                ]:
-                    cx, cy = self.to_canvas(tx, ty)
-                    self.canvas.create_rectangle(
-                        cx - hs, cy - hs, cx + hs, cy + hs,
-                        fill=col["stroke"], outline=_BG, width=1,
-                    )
+    def _draw_handles(self, name: str, quad: dict) -> None:
+        hs = _HANDLE_SIZE / 2
+        for x, y in quad.values():
+            self.canvas.create_rectangle(x - hs, y - hs, x + hs, y + hs,
+                                         fill=self._color(name), outline=_BG, width=1)
 
     # ── Hit testing ───────────────────────────────────────────────────────────
 
-    def _hit_handle(self, obj: dict, tx: float, ty: float) -> str | None:
+    def _hit_handle(self, tx: float, ty: float) -> tuple[str, str] | None:
+        """Name and corner of the handle at that point: the logo space before its spine."""
         hs = (_HANDLE_SIZE + 4) / 2 / self.zoom   # tolerance in template space
-        if obj.get("quad"):
-            corners = {k: obj["quad"][k] for k in ("tl", "tr", "br", "bl")}
-        else:
-            corners = {
-                "tl": [obj["x"],            obj["y"]],
-                "tr": [obj["x"] + obj["w"], obj["y"]],
-                "br": [obj["x"] + obj["w"], obj["y"] + obj["h"]],
-                "bl": [obj["x"],            obj["y"] + obj["h"]],
-            }
-        for name, (hx, hy) in corners.items():
-            if abs(tx - hx) < hs and abs(ty - hy) < hs:
-                return name
+        for name in (self.selected, self.current and self.current["type"]):
+            obj  = self.find(name)
+            quad = self.quad_of(obj) if obj else self.slot_quad(name)
+            for corner, (hx, hy) in (quad or {}).items():
+                if abs(tx - hx) < hs and abs(ty - hy) < hs:
+                    return name, corner
         return None
 
     @staticmethod
@@ -317,15 +410,12 @@ class DesignerEngine:
             j = i
         return inside
 
-    def _hit_object(self, tx: float, ty: float) -> dict | None:
-        for obj in reversed(self.objects):
-            if obj.get("quad"):
-                q = obj["quad"]
-                if self._point_in_poly(tx, ty, [q["tl"], q["tr"], q["br"], q["bl"]]):
-                    return obj
-            elif (obj["x"] <= tx <= obj["x"] + obj["w"]
-                  and obj["y"] <= ty <= obj["y"] + obj["h"]):
-                return obj
+    def _hit_shape(self, tx: float, ty: float) -> str | None:
+        shapes = [(name, self.slot_quad(name)) for name in self.slots]
+        shapes += [(o["type"], self.quad_of(o)) for o in reversed(self.objects)]
+        for name, quad in shapes:
+            if quad and self._point_in_poly(tx, ty, [quad[k] for k in CORNERS]):
+                return name
         return None
 
     def _update_bbox(self, obj: dict) -> None:
@@ -353,17 +443,11 @@ class DesignerEngine:
             obj["size"] = size
         self.redraw()
 
-    def _ensure_quad(self, obj: dict) -> None:
-        """Initialise a quad from bounding box if not already set (spine/cover only)."""
-        if obj.get("quad") or obj["type"] not in ("cover", "spine"):
-            return
-        x, y, w, h = obj["x"], obj["y"], obj["w"], obj["h"]
-        obj["quad"] = {
-            "tl": [x,     y],
-            "tr": [x + w, y],
-            "br": [x + w, y + h],
-            "bl": [x,     y + h],
-        }
+    def set_corner(self, obj: dict, corner: str, axis: str, value: float) -> None:
+        obj["quad"] = copy.deepcopy(self.quad_of(obj))
+        obj["quad"][corner]["xy".index(axis)] = value
+        self._update_bbox(obj)
+        self.redraw()
 
     # ── Mouse / keyboard events ───────────────────────────────────────────────
 
@@ -380,6 +464,7 @@ class DesignerEngine:
         c.bind("<Button-4>",         self._wheel)   # Linux scroll up
         c.bind("<Button-5>",         self._wheel)   # Linux scroll down
         c.bind("<KeyPress>",         self._key)
+        c.bind("<Configure>",        self._resized)
         c.bind("<KeyPress-space>",   lambda e: setattr(self, "_space_down", True))
         c.bind("<KeyRelease-space>", self._space_up)
 
@@ -389,108 +474,73 @@ class DesignerEngine:
             self._panning   = False
             self._pan_start = None
 
-    @staticmethod
-    def _copy_obj(obj: dict) -> dict:
-        c = dict(obj)
-        if obj.get("quad"):
-            c["quad"] = {k: list(v) for k, v in obj["quad"].items()}
-        return c
-
     def _lmb_down(self, e) -> None:
         self.canvas.focus_set()
         cx, cy = float(e.x), float(e.y)
-        tx, ty = self.to_template(cx, cy)
-
         if self._space_down:
             self._panning   = True
             self._pan_start = (cx, cy, self.pan_x, self.pan_y)
             return
 
-        # Check corner handles first
-        if self.selected:
-            handle = self._hit_handle(self.selected, tx, ty)
-            if handle:
-                self._ensure_quad(self.selected)
-                self._drag = {
-                    "mode": "resize", "handle": handle,
-                    "start_tx": tx, "start_ty": ty,
-                    "orig": self._copy_obj(self.selected),
-                }
-                return
-
-        hit = self._hit_object(tx, ty)
-        if hit:
-            self.selected = hit
+        tx, ty = self.to_template(cx, cy)
+        name, corner = self._hit_handle(tx, ty) or (self._hit_shape(tx, ty), None)
+        if corner is None:
+            self.select(name)
+        if name:
             self._drag = {
-                "mode": "move",
-                "start_tx": tx, "start_ty": ty,
-                "dx": tx - hit["x"], "dy": ty - hit["y"],
-                "orig": self._copy_obj(hit),
+                "name": name, "corner": corner, "start": (tx, ty), "plane": self._spine_plane(),
+                "obj": copy.deepcopy(self.find(name)), "slots": copy.deepcopy(self.slots),
             }
-            self._on_select(hit)
-        else:
-            self.selected = None
-            self._on_select(None)
-        self.redraw()
 
     def _lmb_move(self, e) -> None:
         cx, cy = float(e.x), float(e.y)
-
         if self._panning and self._pan_start:
-            sx, sy, spx, spy = self._pan_start
-            self.pan_x = spx + (cx - sx)
-            self.pan_y = spy + (cy - sy)
-            self.redraw()
+            self._pan_to(cx, cy)
             return
-
         if not self._drag:
             return
-        obj = self.selected
-        if not obj or obj not in self.objects:
-            self._drag = None
-            return
-
         tx, ty = self.to_template(cx, cy)
-        d = self._drag
-
-        if d["mode"] == "move":
-            if obj.get("quad"):
-                dx = self._snap(tx - d["start_tx"])
-                dy = self._snap(ty - d["start_ty"])
-                oq = d["orig"]["quad"]
-                obj["quad"] = {
-                    k: [oq[k][0] + dx, oq[k][1] + dy]
-                    for k in ("tl", "tr", "br", "bl")
-                }
-                self._update_bbox(obj)
-            else:
-                obj["x"] = self._snap(tx - d["dx"])
-                obj["y"] = self._snap(ty - d["dy"])
-
-        elif d["mode"] == "resize":
-            snx, sny = self._snap(tx), self._snap(ty)
-            h = d["handle"]
-            if obj.get("quad"):
-                obj["quad"][h] = [snx, sny]
-                self._update_bbox(obj)
-            else:
-                o    = d["orig"]
-                r, b = o["x"] + o["w"], o["y"] + o["h"]
-                if h == "tl":
-                    obj["w"] = max(_MIN_DIM, r - snx); obj["x"] = r - obj["w"]
-                    obj["h"] = max(_MIN_DIM, b - sny); obj["y"] = b - obj["h"]
-                elif h == "tr":
-                    obj["w"] = max(_MIN_DIM, snx - o["x"])
-                    obj["h"] = max(_MIN_DIM, b - sny); obj["y"] = b - obj["h"]
-                elif h == "br":
-                    obj["w"] = max(_MIN_DIM, snx - o["x"])
-                    obj["h"] = max(_MIN_DIM, sny - o["y"])
-                elif h == "bl":
-                    obj["w"] = max(_MIN_DIM, r - snx); obj["x"] = r - obj["w"]
-                    obj["h"] = max(_MIN_DIM, sny - o["y"])
-
+        if self._drag["obj"]:
+            self._drag_object(tx, ty)
+        else:
+            self._drag_slot(tx, ty)
         self.redraw()
-        self._on_change(obj)
+        self._on_change()
+
+    def _drag_object(self, tx: float, ty: float) -> None:
+        d    = self._drag
+        obj  = self.find(d["name"])
+        quad = copy.deepcopy(self.quad_of(d["obj"]))
+        if d["corner"]:
+            quad[d["corner"]] = [self._snap(tx), self._snap(ty)]
+        else:
+            dx, dy = self._snap(tx - d["start"][0]), self._snap(ty - d["start"][1])
+            quad   = {k: [x + dx, y + dy] for k, (x, y) in quad.items()}
+        obj["quad"] = quad
+        self._update_bbox(obj)
+        if d["name"] == "spine" and not obj.get("size"):
+            # A new spine: its flat size is the size drawn, and the logo spaces follow it.
+            fx, fy = obj["w"] / max(1, d["obj"]["w"]), obj["h"] / max(1, d["obj"]["h"])
+            for name, s in d["slots"].items():
+                self.slots[name] = s | {
+                    "max_w": max(1, round(s["max_w"] * fx)), "max_h": max(1, round(s["max_h"] * fy)),
+                    "center_y": round(s["center_y"] * fy)}
+
+    def _drag_slot(self, tx: float, ty: float) -> None:
+        """A logo space moves up and down, and keeps its centre when resized."""
+        d, plane = self._drag, self._drag["plane"]
+        old, new = d["slots"][d["name"]], self.slots[d["name"]]
+        try:
+            x, y     = plane.to_flat(tx, ty)
+            _, start = plane.to_flat(*d["start"])
+        except ValueError:
+            return
+        if d["corner"]:
+            new["max_w"] = round(min(max(_MIN_DIM, self._snap(2 * abs(x - plane.w / 2))), plane.w))
+            new["max_h"] = round(max(_MIN_DIM, self._snap(2 * abs(y - old["center_y"]))))
+        else:
+            center = old["center_y"] + self._snap(y - start)
+            new["center_y"] = round(min(max(0, center), plane.h))
 
     def _lmb_up(self, _e) -> None:
         self._drag = None
@@ -498,16 +548,20 @@ class DesignerEngine:
             self._panning   = False
             self._pan_start = None
 
+    def _pan_to(self, cx: float, cy: float) -> None:
+        sx, sy, spx, spy = self._pan_start
+        self.pan_x   = spx + (cx - sx)
+        self.pan_y   = spy + (cy - sy)
+        self._fitted = False
+        self.redraw()
+
     def _mmb_down(self, e) -> None:
         self._panning   = True
         self._pan_start = (float(e.x), float(e.y), self.pan_x, self.pan_y)
 
     def _mmb_move(self, e) -> None:
         if self._panning and self._pan_start:
-            sx, sy, spx, spy = self._pan_start
-            self.pan_x = spx + (e.x - sx)
-            self.pan_y = spy + (e.y - sy)
-            self.redraw()
+            self._pan_to(float(e.x), float(e.y))
 
     def _mmb_up(self, _e) -> None:
         self._panning   = False
@@ -524,7 +578,6 @@ class DesignerEngine:
         if not self.selected:
             return
         step = 10 if (e.state & 0x1) else 1
-        obj  = self.selected
         dx = dy = 0
         if   e.keysym == "Left":                      dx = -step
         elif e.keysym == "Right":                     dx =  step
@@ -535,14 +588,16 @@ class DesignerEngine:
             return
         else:
             return
-        if obj.get("quad"):
-            for v in obj["quad"].values():
-                v[0] += dx; v[1] += dy
-            self._update_bbox(obj)
+        if self.selected in SLOTS:
+            slot = self.slots[self.selected]
+            _, h = self.flat_size(self.find("spine"))
+            slot["center_y"] = round(min(max(0, slot["center_y"] + dy), h))
         else:
-            obj["x"] += dx; obj["y"] += dy
+            obj = self.current
+            obj["quad"] = {k: [x + dx, y + dy] for k, (x, y) in self.quad_of(obj).items()}
+            self._update_bbox(obj)
         self.redraw()
-        self._on_change(obj)
+        self._on_change()
 
     # ── Profile I/O ──────────────────────────────────────────────────────────
 
@@ -574,64 +629,48 @@ class DesignerEngine:
                 })
         self.objects  = objects
         self.selected = None
+        self.slots    = {}
+        if spine := self.find("spine"):
+            given = data.get("spine_layout") or {}
+            # Same values as core/registry.py for what the file leaves out.
+            h = self.flat_size(spine)[1]
+            for name, max_h, y in (("top", 120, .17), ("game", 320, .52), ("bottom", 80, .89)):
+                s = given.get(name) or {}
+                self.slots[name] = {
+                    "max_w":    int(s.get("max_w", 80)), "max_h": int(s.get("max_h", max_h)),
+                    "center_y": int(s.get("center_y", round(h * y))), "rotate": int(s.get("rotate", 0))}
         ts = data.get("template_size", {})
         if ts:
             self.template_w = ts.get("width",  self.template_w)
             self.template_h = ts.get("height", self.template_h)
         self.redraw()
-        self._on_select(None)
+        self._on_select()
 
     def build_profile(self, name: str, extras: dict) -> dict:
         """Build a profile.json-compatible dict from current canvas state."""
-        find  = lambda t: next((o for o in self.objects if o["type"] == t), None)
-        spine = find("spine")
-        cover = find("cover")
-        if not spine:
-            raise ValueError("Profile must contain a spine object.")
-        if not cover:
-            raise ValueError("Profile must contain a cover object.")
-
-        tw = extras.get("tw", self.template_w)
-        th = extras.get("th", self.template_h)
+        spine, cover = self.find("spine"), self.find("cover")
+        if not spine or not cover:
+            raise ValueError("The profile needs a spine and a cover")
 
         def sz(o: dict) -> dict:
-            w, h = o.get("size") or (o["w"], o["h"])
+            w, h = self.flat_size(o)
             return {"width": round(w), "height": round(h)}
 
-        def mkq(o: dict) -> dict:
-            x, y, w, h = round(o["x"]), round(o["y"]), round(o["w"]), round(o["h"])
-            return {"tl": [x, y], "tr": [x+w, y], "br": [x+w, y+h], "bl": [x, y+h]}
-
-        def rq(q: dict) -> dict:
-            return {k: [round(v[0]), round(v[1])] for k, v in q.items()}
-
-        sl = extras.get("spine_layout", {})
-
-        def slot(key: str, fb: dict) -> dict:
-            s = sl.get(key, {})
-            return {
-                "max_w":    s.get("max_w",    fb["max_w"]),
-                "max_h":    s.get("max_h",    fb["max_h"]),
-                "center_y": s.get("center_y", fb["center_y"]),
-                "rotate":   s.get("rotate",   -90),
-            }
+        def rq(o: dict) -> dict:
+            return {k: [round(x), round(y)] for k, (x, y) in self.quad_of(o).items()}
 
         out: dict = {
             "name":          name,
-            "template_size": {"width": tw, "height": th},
+            "template_size": {"width": self.template_w, "height": self.template_h},
             "spine":         sz(spine),
             "cover":         sz(cover),
-            "spine_quad":    rq(spine["quad"]) if spine.get("quad") else mkq(spine),
-            "cover_quad":    rq(cover["quad"]) if cover.get("quad") else mkq(cover),
+            "spine_quad":    rq(spine),
+            "cover_quad":    rq(cover),
             "spine_source":      extras.get("spine_source",      "left"),
             "cover_fit":         extras.get("cover_fit",         "stretch"),
             "spine_source_frac": extras.get("spine_source_frac", 0.20),
-            "spine_layout": {
-                "game":   slot("game",   {"max_w": 80, "max_h": 320, "center_y": round(th * 0.50)}),
-                "top":    slot("top",    {"max_w": 80, "max_h": 120, "center_y": round(th * 0.16)}),
-                "bottom": slot("bottom", {"max_w": 80, "max_h": 80,  "center_y": round(th * 0.84)}),
-                "logo_alpha": sl.get("logo_alpha", 0.85),
-            },
+            "spine_layout": {name: dict(self.slots[name]) for name in SLOTS}
+                            | {"logo_alpha": extras.get("logo_alpha", 0.85)},
         }
         if extras.get("cover_aspect"):
             out["cover_aspect"] = extras["cover_aspect"]
@@ -644,3 +683,10 @@ class DesignerEngine:
         if extras.get("author") and extras["author"] != "box3d":
             out["author"] = extras["author"]
         return out
+
+
+def default_slots(w: float, h: float) -> dict[str, dict]:
+    """Logo spaces for a new spine of that flat size."""
+    return {name: {"max_w": max(1, round(w * .6)), "max_h": max(1, round(h * height)),
+                   "center_y": round(h * y), "rotate": -90}
+            for name, height, y in (("top", .3, .2), ("game", .34, .56), ("bottom", .14, .88))}

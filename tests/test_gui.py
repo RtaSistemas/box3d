@@ -12,6 +12,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,7 +28,7 @@ try:
 except tkinter.TclError:
     pytest.skip("no display", allow_module_level=True)
 
-from core.registry import ProfileRegistry, _load_profile   # noqa: E402
+from core.registry import ProfileRegistry, parse_profile   # noqa: E402
 
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
@@ -62,56 +63,399 @@ def wait(app, done, seconds=30):
         time.sleep(0.02)
 
 
+class Mouse:
+    """Clicks and drags on the drawing, in template pixels."""
+
+    def __init__(self, engine):
+        self.engine = engine
+
+    def event(self, x, y):
+        cx, cy = self.engine.to_canvas(x, y)
+        return SimpleNamespace(x=cx, y=cy)
+
+    def drag(self, start, end):
+        self.engine._lmb_down(self.event(*start))
+        self.engine._lmb_move(self.event(*end))
+        self.engine._lmb_up(None)
+
+
 class TestDesigner:
 
     @pytest.fixture
-    def tab(self, app, monkeypatch):
-        from tkinter import filedialog
+    def tab(self, app, tmp_path, monkeypatch):
+        import gui.control_tab as control
+        import gui.designer_tab as designer
+        profiles = tmp_path / "profiles"
+        for name in ("mvs", "cd"):
+            shutil.copytree(PROFILES / name, profiles / name)
+        for module in (designer, control):
+            monkeypatch.setattr(module, "_PROFILES", profiles)
+        app._control_tab.reload_profiles()
         tab = app._designer_tab
+        app._switch_tab("Designer")
+        app.update()
+        tab._view_var.set("Drawing")   # without the finished box, which takes a second or two
+        tab._show_view()
+        tab._new()
+        tab.root  = profiles
+        tab.mouse = Mouse(tab._engine)
+        tab._snap_var.set(False)
+        yield tab
+        wait(app, lambda: not tab._preview_running)
+        tab._commit()
+        tab._saved = tab._history[tab._position]   # the next test starts without a question
+        tab._new()
+        app._switch_tab("Control")
 
-        def load(path: Path) -> None:
-            monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(path))
-            tab._import_profile()
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        """What the user answers to "Save the changes?": Save, Don't save, Cancel."""
+        import gui.designer_tab as designer
+        box = SimpleNamespace(value=True, asked=[])
+        monkeypatch.setattr(designer, "SaveQuestion", lambda parent, name: SimpleNamespace(
+            answer=lambda: box.asked.append(name) or box.value))
+        return box
 
-        tab.load = load
-        return tab
+    def choose(self, monkeypatch, path, save=False):
+        from tkinter import filedialog
+        monkeypatch.setattr(filedialog, "asksaveasfilename" if save else "askopenfilename",
+                            lambda **_: str(path))
 
-    def export(self, tab, tmp_path, name):
-        data = tab._engine.build_profile(name, tab._gather_extras())
-        (tmp_path / "profile.json").write_text(json.dumps(data), encoding="utf-8")
-        return _load_profile(tmp_path, tmp_path / "profile.json")
+    def drawn(self, app, tab):
+        tab._view_var.set("Side by side")
+        tab._show_view()
+        app.update()
+        wait(app, lambda: not (tab._preview_running or tab._preview_stale or tab._commit_timer))
+        return tab._box.image
+
+    def parsed(self, tab):
+        return parse_profile(tab._data(), tab.root / "x")
+
+    # ── Open, import, export ─────────────────────────────────────────────────
 
     @pytest.mark.parametrize("name", NAMES)
-    def test_import_and_export_change_nothing(self, tab, tmp_path, dialogs, name):
+    def test_import_and_export_change_nothing(self, tab, tmp_path, monkeypatch, dialogs, name):
         """The spine of cd went from 194 to 44 px wide and its title was cut."""
-        tab.load(PROFILES / name / "profile.json")
-        before = _load_profile(tmp_path, PROFILES / name / "profile.json")
-        after  = self.export(tab, tmp_path, name)
+        source = PROFILES / name / "profile.json"
+        self.choose(monkeypatch, source)
+        tab._import_profile()
+        self.choose(monkeypatch, tmp_path / "out.json", save=True)
+        tab._export_profile()
+        before = parse_profile(json.loads(source.read_text(encoding="utf-8")), tmp_path)
+        after  = parse_profile(json.loads((tmp_path / "out.json").read_text(encoding="utf-8")), tmp_path)
         assert (after.geometry, after.layout) == (before.geometry, before.layout)
-        assert tab._template_path == PROFILES / name / "template.png"
-        assert not dialogs
+        assert tab._template == (PROFILES / name / "template.png").read_bytes()
+        assert not dialogs and not tab.dirty
 
-    def test_fields_move_the_quad_and_set_the_flat_size(self, tab, tmp_path):
-        tab.load(PROFILES / "cd" / "profile.json")
-        before = self.export(tab, tmp_path, "cd").geometry
-        spine  = tab._engine.objects[0]
-        tab._engine.selected = spine
-        tab._on_select(spine)
+    def test_the_whole_template_is_visible(self, app, tab):
+        """A large profile was drawn cut, at the zoom of the one before."""
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "cd" / "profile.json")
+        e = tab._engine
+        for view in ("Drawing", "Side by side"):
+            tab._view_var.set(view)
+            tab._show_view()
+            app.update()
+            (x0, y0), (x1, y1) = e.to_canvas(0, 0), e.to_canvas(e.template_w, e.template_h)
+            assert 0 <= x0 < x1 <= e.canvas.winfo_width() and 0 <= y0 < y1 <= e.canvas.winfo_height()
+
+    def test_open_with_pictures(self, app, tab):
+        tab._open()
+        picker = app._control_tab._picker
+        assert picker.master is app._dsgn_frame and list(picker._tiles) == ["cd", "mvs"]
+        picker._tiles["mvs"].invoke()
+        assert tab._form["name"].get() == "mvs" and not picker.winfo_exists()
+        assert app._status_label.cget("text") == "● SAVED"
+
+    def test_a_broken_file_changes_nothing(self, tab, tmp_path, dialogs):
+        tab.load_profile(tab.root / "mvs" / "profile.json")
+        before = tab._state()
+        for text in ("{", "[]", '{"name": "x"}'):
+            (tmp_path / "profile.json").write_text(text)
+            tab.load_profile(tmp_path / "profile.json")
+        assert len(dialogs) == 3 and tab._state() == before
+
+    # ── Drawing ──────────────────────────────────────────────────────────────
+
+    def test_fields_move_the_quad_and_set_the_flat_size(self, tab):
+        tab.load_profile(PROFILES / "cd" / "profile.json")
+        before = self.parsed(tab).geometry
+        tab._engine.select("spine")
         assert tab._prop_vars["w"].get() == "194"
-        tab._prop_vars["x"].set(str(round(spine["x"]) + 10))
+        tab._prop_vars["x"].set(str(int(tab._prop_vars["x"].get()) + 10))
         tab._prop_vars["w"].set("200")
-        after = self.export(tab, tmp_path, "cd").geometry
+        tab._quad_vars["br"]["y"].set("1500")
+        tab._quad_vars["tl"]["x"].set("not a number")
+        after = self.parsed(tab).geometry
         assert after.spine_w == 200 and after.spine_h == before.spine_h
         assert after.spine_quad.tl == (before.spine_quad.tl[0] + 10, before.spine_quad.tl[1])
+        assert after.spine_quad.br[1] == 1500
+
+    def test_drag_a_corner_and_a_piece(self, tab):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        before = self.parsed(tab).geometry.cover_quad
+        x = sum(p[0] for p in (before.tl, before.br)) / 2
+        y = sum(p[1] for p in (before.tl, before.br)) / 2
+        tab.mouse.drag((x, y), (x - 20, y + 5))
+        moved = self.parsed(tab).geometry.cover_quad
+        assert tab._engine.selected == "cover"
+        for old, new in zip((before.tl, before.tr, before.br, before.bl), (moved.tl, moved.tr, moved.br, moved.bl)):
+            assert new == pytest.approx((old[0] - 20, old[1] + 5), abs=1)
+        tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
+        assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
+
+    def test_arrows(self, tab):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        before = self.parsed(tab)
+        tab._engine.select("spine")
+        tab._engine._key(SimpleNamespace(keysym="Right", state=0))
+        tab._engine._key(SimpleNamespace(keysym="Down", state=1))   # Shift
+        after = self.parsed(tab)
+        assert after.geometry.spine_quad.tl == (before.geometry.spine_quad.tl[0] + 1,
+                                                before.geometry.spine_quad.tl[1] + 10)
+        tab._engine.select("top")
+        tab._engine._key(SimpleNamespace(keysym="Up", state=0))
+        assert self.parsed(tab).layout.top.center_y == before.layout.top.center_y - 1
+
+    def test_drag_a_logo_space(self, tab):
+        """It moves along the spine only, and a corner changes its size around the centre."""
+        tab.load_profile(PROFILES / "superfamicom" / "profile.json")
+        e = tab._engine
+        middle = lambda q: tuple(sum(p[i] for p in q.values()) / 4 for i in (0, 1))   # noqa: E731
+        old  = dict(e.slots["game"])
+        x, y = middle(e.slot_quad("game"))
+        tab.mouse.drag((x, y), (x + 60, y + 100))
+        new = e.slots["game"]
+        assert e.selected == "game" and 90 < new["center_y"] - old["center_y"] < 120
+        assert (new["max_w"], new["max_h"]) == (old["max_w"], old["max_h"])
+        assert tab._slot_vars["game"]["center_y"].get() == str(new["center_y"])
+        old, corner = dict(new), e.slot_quad("game")["br"]
+        tab.mouse.drag(corner, (corner[0] - 20, corner[1] - 50))
+        new = e.slots["game"]
+        assert new["max_w"] < old["max_w"] and new["max_h"] < old["max_h"]
+        assert new["center_y"] == old["center_y"]
+        tab.mouse.drag(e.slot_quad("game")["br"], (2000, 1500))   # far outside
+        assert e.slots["game"]["max_w"] == e.flat_size(e.find("spine"))[0]
+        assert self.parsed(tab).layout.game.max_h == e.slots["game"]["max_h"]
+
+    def test_logo_spaces_are_where_the_box_shows_them(self, tab):
+        """The drawing and ImageMagick must use the same perspective."""
+        from wand.image import Image
+
+        from engine.perspective import warp
+        tab.load_profile(PROFILES / "superfamicom" / "profile.json")
+        e, geom = tab._engine, self.parsed(tab).geometry
+        s = e.slots["game"]
+        with Image(width=geom.spine_w, height=geom.spine_h, background="transparent") as flat, \
+                Image(width=s["max_w"], height=s["max_h"], background="red") as space:
+            flat.alpha_channel = "set"
+            flat.composite(space, (geom.spine_w - s["max_w"]) // 2, s["center_y"] - s["max_h"] // 2)
+            q = geom.spine_quad
+            with warp(flat, geom.template_w, geom.template_h, [q.tl, q.tr, q.br, q.bl]) as warped:
+                warped.trim(color="transparent")
+                box = (warped.page_x, warped.page_y, warped.page_x + warped.width, warped.page_y + warped.height)
+        points = e.slot_quad("game").values()
+        expected = (min(p[0] for p in points), min(p[1] for p in points),
+                    max(p[0] for p in points), max(p[1] for p in points))
+        assert box == pytest.approx(expected, abs=3)
 
     def test_new_object_takes_the_size_drawn(self, tab):
-        tab.load(PROFILES / "mvs" / "profile.json")
-        tab._engine.clear_all()
         for kind in ("spine", "cover"):
-            tab._add_object(kind)
-        spine = tab._engine.objects[0]
-        data  = tab._engine.build_profile("new", tab._gather_extras())
-        assert data["spine"] == {"width": spine["w"], "height": spine["h"]}
+            tab._btn_add[kind].invoke()
+            assert tab._btn_add[kind].cget("state") == "disabled"
+        e = tab._engine
+        spine = e.find("spine")
+        assert tab._data()["spine"] == {"width": spine["w"], "height": spine["h"]}
+        logo = dict(e.slots["game"])
+        x, y = e.quad_of(spine)["br"]
+        e.select("spine")
+        tab.mouse.drag((x, y), (x + 100, y + 200))
+        assert tab._data()["spine"] == {"width": spine["w"], "height": spine["h"]}
+        assert e.slots["game"]["max_w"] > logo["max_w"] and e.slots["game"]["center_y"] > logo["center_y"]
+
+    def test_remove(self, tab):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab._engine.select("game")
+        assert tab._btn_remove.cget("state") == "disabled"
+        tab._engine._key(SimpleNamespace(keysym="Delete", state=0))
+        assert tab._engine.find("spine")
+        tab._engine.select("spine")
+        tab._btn_remove.invoke()
+        assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
+        tab._commit()
+        assert "needs a spine" in tab._json_box.get("1.0", "end")
+        tab.undo()
+        assert tab._engine.find("spine") and set(tab._engine.slots) == {"top", "game", "bottom"}
+
+    # ── Undo ─────────────────────────────────────────────────────────────────
+
+    def test_undo_and_redo(self, tab, tmp_path, monkeypatch):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        states = [tab._state()]
+        assert tab._btn_undo.cget("state") == "disabled"
+        self.choose(monkeypatch, ASSETS / "template_arcade.png")
+        for change in (lambda: tab._form["cover_fit"].set("crop"),
+                       lambda: tab._slot_vars["top"]["max_h"].set("55"),
+                       lambda: tab._engine.select("cover") or tab._prop_vars["x"].set("50"),
+                       tab._load_template,
+                       tab._fix_alpha):
+            change()
+            tab._commit()
+            states.append(tab._state())
+        assert states[4]["size"] == (665, 907) and states[4]["template"] != states[5]["template"]
+        for state in states[-2::-1]:
+            tab.undo()
+            assert tab._state() == state
+        assert not tab.dirty and tab._btn_undo.cget("state") == "disabled"
+        tab.undo()
+        for state in states[1:]:
+            tab.redo()
+            assert tab._state() == state
+        tab.undo()
+        tab._form["name"].set("other")
+        tab._commit()
+        assert tab._btn_redo.cget("state") == "disabled"   # another way was taken
+
+    def test_a_drag_is_one_step(self, app, tab):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        before, e = tab._state(), tab._engine
+        x, y = 400, 500
+        e._lmb_down(tab.mouse.event(x, y))
+        for i in range(8):
+            e._lmb_move(tab.mouse.event(x + i, y))
+            app.update()
+            time.sleep(.06)
+        assert len(tab._history) == 1
+        e._lmb_up(None)
+        tab.undo()
+        assert tab._state() == before and len(tab._history) == 2
+
+    def test_keyboard(self, app, tab):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab._form["name"].set("other")
+        tab._canvas.focus_force()
+        app.update()
+        tab._canvas.event_generate("<Control-z>")
+        assert tab._form["name"].get() == "mvs"
+        tab._canvas.event_generate("<Control-y>")
+        assert tab._form["name"].get() == "other"
+
+    # ── Finished box ─────────────────────────────────────────────────────────
+
+    def test_the_box_follows_the_drawing(self, app, tab, monkeypatch):
+        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        first = self.drawn(app, tab).tobytes()
+        tab._form["spine_darken"].set("0")
+        second = self.drawn(app, tab).tobytes()
+        assert second != first
+        tab._engine.select("game")   # sample logos appear in the spaces
+        third = self.drawn(app, tab).tobytes()
+        assert third != second
+        self.choose(monkeypatch, ASSETS / "cover.webp")
+        tab._choose_cover()
+        assert self.drawn(app, tab).tobytes() != third
+        assert "Cover: cover" in tab._btn_cover.cget("text")
+        tab._use_cover(None)
+
+    def test_what_is_missing_is_said(self, app, tab):
+        assert self.drawn(app, tab) is None
+        for kind in ("spine", "cover"):
+            tab._engine.add_object(kind)
+        self.drawn(app, tab)
+        assert "template" in tab._box._message.cget("text")
+        tab._form["spine_darken"].set("dark")
+        self.drawn(app, tab)
+        assert "Spine darken" in tab._box._message.cget("text")
+
+    # ── Save ─────────────────────────────────────────────────────────────────
+
+    def test_save(self, app, tab, dialogs):
+        file = tab.root / "mvs" / "profile.json"
+        tab.load_profile(file)
+        tab._form["cover_fit"].set("crop")
+        assert tab.dirty and app._status_label.cget("text") == "● NOT SAVED"
+        assert tab._save() and not dialogs   # its own file: no question
+        assert app._status_label.cget("text") == "● SAVED" and app._active_tab == "Designer"
+        assert ProfileRegistry(tab.root).load().get("mvs").geometry.cover_fit == "crop"
+        assert app._control_tab._profiles_map["mvs"].geometry.cover_fit == "crop"
+        tab.undo()
+        assert tab.dirty
+        tab.redo()
+        assert not tab.dirty
+
+    def test_save_as_another_profile(self, app, tab, dialogs, monkeypatch):
+        from tkinter import messagebox
+        assets = tab.root / "mvs" / "assets"
+        assets.mkdir(exist_ok=True)
+        shutil.copy(ASSETS / "logo_top.png", assets)
+        tab.load_profile(tab.root / "mvs" / "profile.json")
+        for bad in ("", "../out", "a b"):
+            tab._form["name"].set(bad)
+            assert not tab._save()
+        assert len(dialogs) == 3 and sorted(f.name for f in tab.root.iterdir()) == ["cd", "mvs"]
+        old = (tab.root / "cd" / "profile.json").read_bytes()
+        monkeypatch.setattr(messagebox, "askyesno", lambda title, text: dialogs.append(text))   # No
+        tab._form["name"].set("cd")
+        assert not tab._save() and "already exists" in dialogs[-1]
+        assert (tab.root / "cd" / "profile.json").read_bytes() == old
+        tab._form["name"].set("mine")
+        tab._use_in_control()
+        assert app._active_tab == "Control" and app._control_tab._profile_var.get() == "mine"
+        assert (tab.root / "mine" / "template.png").read_bytes() == \
+            (tab.root / "mvs" / "template.png").read_bytes()
+        assert (tab.root / "mine" / "assets" / "logo_top.png").is_file()
+
+    def test_question_before_losing_changes(self, app, tab, answer):
+        tab.load_profile(tab.root / "mvs" / "profile.json")
+        assert tab.confirm_discard() and not answer.asked
+        tab._form["description"].set("changed")
+
+        answer.value = None   # Cancel
+        app._on_close()
+        app.edit_profile(tab.root / "cd" / "profile.json")
+        for action in (tab._new, tab._open, tab._import_profile):
+            action()
+        assert len(answer.asked) == 5 and answer.asked[0] == "mvs"
+        assert tab._form["description"].get() == "changed"
+
+        answer.value = False   # Don't save
+        app.edit_profile(tab.root / "cd" / "profile.json")
+        assert tab._form["name"].get() == "cd"
+        assert "changed" not in (tab.root / "mvs" / "profile.json").read_text(encoding="utf-8")
+
+        tab._form["description"].set("changed")
+        answer.value = True   # Save
+        tab._new()
+        assert tab._form["name"].get() == "my_profile" and not tab.dirty
+        assert "changed" in (tab.root / "cd" / "profile.json").read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize("text, value", [("Save", True), ("Don't save", False), ("Cancel", None)])
+    def test_the_question(self, app, tab, monkeypatch, text, value):
+        import gui.designer_tab as designer
+        real, answers = designer.SaveQuestion, []
+
+        def ask(parent, name):
+            question = real(parent, name)
+            app.after(50, app._on_close)   # the X of the window: the question stays
+            app.after(150, question.buttons[text].invoke)
+            return SimpleNamespace(answer=lambda: answers.append(question.answer()) or answers[0])
+
+        monkeypatch.setattr(designer, "SaveQuestion", ask)
+        monkeypatch.setattr(tab, "_save", lambda: True)
+        tab._form["name"].set("changed")
+        assert tab.confirm_discard() is (value is not None)
+        assert answers == [value] and app.winfo_exists()
+
+    def test_narrow_window(self, app, tab):
+        for width, stacked in ((1120, False), (400, True), (1120, False)):
+            tab._bar.winfo_width = lambda w=width: w
+            tab._view_var.set("Side by side")
+            tab._show_view()
+            tab._fit_centre()
+            assert tab._stacked is stacked
+            assert (int(tab._box.grid_info()["row"]) == 1) is stacked
+        del tab._bar.winfo_width
+
 
 class TestControl:
 
@@ -364,13 +708,13 @@ class TestControl:
         shutil.copytree(PROFILES / "dvd", tmp_path / "profiles" / "dvd")
         (tmp_path / "profiles" / "broken").mkdir()
         (tmp_path / "profiles" / "broken" / "profile.json").write_text("{}")
-        tab._reload_picker()
+        tab._picker.reload()
         assert list(tab._picker._tiles) == ["cd", "dvd", "mvs"] and "broken" in tab._skipped
         tab._picker._tiles["dvd"].invoke()
         assert tab._profile_var.get() == "dvd" and not tab._picker.winfo_exists()
         tab._open_picker()
         tab._edit_profile()
-        assert app._active_tab == "Designer" and app._designer_tab._name_var.get() == "dvd"
+        assert app._active_tab == "Designer" and app._designer_tab._form["name"].get() == "dvd"
         app._switch_tab("Control")
 
     # ── Batch ────────────────────────────────────────────────────────────────

@@ -2734,3 +2734,28 @@ print("done")
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
                                 env=os.environ | {"MAGICK_CODER_MODULE_PATH": str(tmp_path)})
         assert result.stdout == "done\n", result.stderr[-2000:]
+
+    def test_box_of_a_profile_not_saved_yet(self, covers, tmp_path):
+        from core.pipeline import render_thumbnail, save_profile, smooth_template
+        from core.registry import parse_profile
+        source   = PROFILES / "mvs"
+        data     = json.loads((source / "profile.json").read_text(encoding="utf-8")) | {"name": "mine"}
+        template = (source / "template.png").read_bytes()
+        profile  = parse_profile(data, tmp_path / "mine")
+        cover    = covers / "a.webp"
+        box      = render_thumbnail(profile, cover, 200, template)
+        assert box == render_thumbnail(ProfileRegistry(PROFILES).load().get("mvs"), cover, 200)
+        logo = Path(__file__).parent / "assets" / "marquee.webp"
+        assert render_thumbnail(profile, cover, 200, template, {"game": logo}) != box
+
+        assert not profile.root.exists()
+        with pytest.raises(ProfileError):
+            save_profile(profile.root, data | {"name": "../out"}, template)
+        assert not profile.root.exists()
+        save_profile(profile.root, data, template)
+        assert [f.name for f in sorted(profile.root.iterdir())] == ["profile.json", "template.png"]
+        assert render_thumbnail(ProfileRegistry(tmp_path).load().get("mine"), cover, 200) == box
+
+        from wand.image import Image
+        with Image(blob=smooth_template(template)) as smooth, Image(blob=template) as sharp:
+            assert smooth.format == "PNG" and smooth.size == sharp.size

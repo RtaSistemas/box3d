@@ -14,6 +14,7 @@ exceed 20% of the batch, the pipeline aborts with a critical log.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -28,6 +29,7 @@ from wand.image import Image
 from wand.resource import limits
 
 from core.models import CoverResult, Profile, RenderOptions, RenderSummary
+from core.registry import parse_profile
 from core.titles import read_names, title_from_stem
 from core.triage import CoverStats, TriageReport, build_report
 
@@ -69,14 +71,18 @@ def _detect_format(data: bytes) -> str:
 
 
 def _safe_open(path: Path) -> Image:
+    """Load an image from disk: see ``_decode``."""
+    return _decode(path.read_bytes(), path.name)
+
+
+def _decode(data: bytes, name: str) -> Image:
     """
-    Load an image from disk as sRGB + alpha, applying OOM Hardening.
+    Decode the contents of an image file as sRGB + alpha, applying OOM Hardening.
 
     Dimensions are read from the header first.  Oversized JPEGs are then
     decoded at reduced scale; other formats are downscaled right after decode.
     """
-    data = path.read_bytes()
-    fmt  = _detect_format(data)
+    fmt = _detect_format(data)
 
     # ImageMagick 6 decodes a truncated JPEG without any error, so require an
     # end-of-image marker after the last start-of-scan marker.
@@ -90,7 +96,7 @@ def _safe_open(path: Path) -> Image:
     img = Image()
     if oversized:
         log.warning("OOM Hardening: downscaling %s (%dx%d → ≤%dpx)",
-                    path.name, width, height, _MAX_DIM)
+                    name, width, height, _MAX_DIM)
         img.options["jpeg:size"] = f"{_MAX_DIM}x{_MAX_DIM}"
     img.read(blob=data, format=fmt)
 
@@ -175,6 +181,28 @@ def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
             old.unlink()
 
 
+def save_profile(directory: Path, data: dict, template: bytes | None) -> None:
+    """
+    Write ``profile.json`` and, when given, ``template.png`` to *directory*.
+
+    Raises ``ProfileError``, before writing anything, when *data* is not a usable profile.
+    """
+    parse_profile(data, directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    if template is not None:
+        write_atomic(directory / "template.png", template, ".template.png.tmp")
+    write_atomic(directory / "profile.json", json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"),
+                 ".profile.json.tmp")
+
+
+def smooth_template(template: bytes) -> bytes:
+    """The image file *template* with softer edges in its alpha channel, as PNG."""
+    from engine.blending import smooth_alpha
+
+    with _share_cpu():
+        return _encode(smooth_alpha(_decode(template, "template")), "png")
+
+
 def _is_font(path: Path) -> bool:
     if not path.is_file():
         return False
@@ -202,13 +230,23 @@ def _stem(cover: Path, covers_dir: Path) -> str:
     return str(cover.relative_to(covers_dir).with_suffix(""))
 
 
-def render_thumbnail(profile: Profile, cover: Path, size: int) -> tuple[tuple[int, int], bytes]:
-    """The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``."""
+def render_thumbnail(
+    profile: Profile, cover: Path, size: int,
+    template: bytes | None = None, logos: dict[str, Path] | None = None,
+) -> tuple[tuple[int, int], bytes]:
+    """
+    The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``.
+
+    *template* is an image file already in memory, for a profile not saved yet.
+    *logos* maps ``top``, ``game`` and ``bottom`` to image files.
+    """
     from engine.compositor import compose_cover
 
     with _share_cpu():
-        box = compose_cover(_safe_open(cover), profile, RenderOptions(),
-                            template_img=_safe_open(profile.template_path))
+        box = compose_cover(
+            _safe_open(cover), profile, RenderOptions(),
+            template_img=_decode(template, "template") if template else _safe_open(profile.template_path),
+            **{f"{slot}_logo": _safe_open(path) for slot, path in (logos or {}).items()})
         box.transform(resize=f"{size}x{size}>")
         box.depth = 8
         return box.size, box.make_blob("rgba")

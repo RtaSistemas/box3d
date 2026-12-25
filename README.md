@@ -155,7 +155,7 @@ box3d-gui
 
 The GUI has two tabs:
 - **Control** — choose the profile, folders and options, see the finished box at once, render the batch
-- **Designer** — visual profile editor (drag quads, edit spine slots, import/export `profile.json`)
+- **Designer** — visual profile editor beside the finished box (drag the pieces, undo, save, import/export `profile.json`)
 
 
 ### Dry-run (validate without rendering)
@@ -465,10 +465,11 @@ box3d/
 │   ├── app.py           ← Thin entry point: window, header and tab navigation
 │   ├── constants.py     ← Shared colour palette and font constants
 │   ├── control_tab.py   ← Control Center tab (options, live preview, batch)
+│   ├── jobs.py          ← Work in a thread, answer in the window
 │   ├── profile_picker.py ← Pictures of all profiles, to choose one
-│   ├── widgets.py       ← Widgets of the Control tab (cover list, preview, sliders)
-│   ├── designer_tab.py  ← Designer Pro tab (canvas UI, profile I/O)
-│   └── designer_engine.py ← Pure canvas engine (zoom/pan, quad editing, hit-testing)
+│   ├── widgets.py       ← Widgets of the tabs (cover list, preview, sliders)
+│   ├── designer_tab.py  ← Designer Pro tab (drawing, finished box, undo, save)
+│   └── designer_engine.py ← Pure canvas engine (zoom/pan, quads, logo spaces, hit-testing)
 │
 ├── profiles/            ← Plugin bundles (JSON + template + assets)
 │   ├── mvs/             ← Neo Geo MVS cartridge  703 × 1 000 px
@@ -634,7 +635,8 @@ profiles/ps2/
 box3d-gui        # Designer tab
 ```
 
-Load your `template.png`, position the quads, export `profile.json`.
+Load your `template.png`, add the cover and the spine, put their corners on the template, move the logo
+spaces on the spine, and click **Save**. The finished box is drawn beside it while you work.
 
 #### Step 4 — Test
 
@@ -714,9 +716,18 @@ On first launch, the executable creates the entire working tree next to itself:
 
 A visual editor for authoring and editing profiles: the **Designer** tab of `box3d-gui`.
 
-Load a PNG or WebP template, drag the spine, cover, logo and marquee, edit the quad corners, set the
-spine layout slots, watch the JSON and import or export `profile.json`. **Use in Control** installs the
-profile and selects it for rendering.
+| Part | What it does |
+|---|---|
+| **Profile** | "Open…" shows a picture of every profile; "New" starts an empty one. "Save" writes to `profiles/` and stays here; "Use in Control" also selects the profile for rendering. Import and export any `profile.json` |
+| **Template** | Load the box image (PNG, JPEG, WebP, BMP or TIFF). "Fix alpha" softens its edges; nothing is written until you save |
+| **Objects** | Cover, spine and, on the spine, the spaces for the top, game and bottom logos |
+| **Drawing** | Drag a corner or a whole piece. A logo space moves along the spine, and a corner changes its size. Arrows move 1 px, with Shift 10 px |
+| **Finished box** | Drawn again after every change, with the cover you choose. While the spine is selected, sample logos fill the empty spaces |
+| **Numbers** | Position, flat size, corners, logo spaces, render settings and the JSON, always up to date |
+| **Undo / Redo** | Ctrl+Z and Ctrl+Y, up to 100 steps |
+
+Before changes are lost (closing the program, opening another profile, starting a new one), the Designer
+asks whether to save them.
 
 <img width="1920" height="1032" alt="Designer" src="https://github.com/user-attachments/assets/5915477c-8799-47eb-ae32-84875bd7961f" />
 

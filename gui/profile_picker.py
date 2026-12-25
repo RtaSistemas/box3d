@@ -1,7 +1,7 @@
 """
 gui/profile_picker.py — Choose a profile by its picture
 =========================================================
-Covers the Control tab while it is open.
+Covers the tab where it was opened.
 """
 from __future__ import annotations
 
@@ -23,19 +23,21 @@ _TILE = 172   # width of the picture area
 class ProfilePicker(ctk.CTkFrame):
 
     def __init__(
-        self, parent: tk.Misc, profiles: dict[str, Profile], skipped: dict[str, str], current: str,
-        on_choose: Callable[[str], None], on_edit: Callable[[], None], on_reload: Callable[[], None],
+        self, parent: tk.Misc, title: str, profiles: dict[str, Profile], skipped: dict[str, str], current: str,
+        on_choose: Callable[[str], None], on_edit: Callable[[], None] | None, on_reload: Callable[[], None],
     ) -> None:
         super().__init__(parent, fg_color=_BG, corner_radius=0)
         self._tiles: dict[str, ctk.CTkButton] = {}
         self._columns = 0
+        self.reload = on_reload
 
         head = ctk.CTkFrame(self, fg_color="transparent")
         head.pack(fill="x", padx=24, pady=(16, 8))
-        ctk.CTkLabel(head, text="Choose the profile", font=F(17, "bold"), text_color=_TEXT).pack(side="left")
-        button(head, "Close", self.close).pack(side="right")
-        button(head, "Edit in Designer", on_edit).pack(side="right", padx=8)
-        button(head, "↻ Reload", on_reload).pack(side="right")
+        ctk.CTkLabel(head, text=title, font=F(17, "bold"), text_color=_TEXT).pack(side="left")
+        button(head, "Close", self.close).pack(side="right", padx=(8, 0))
+        if on_edit:
+            button(head, "Edit in Designer", on_edit).pack(side="right", padx=(8, 0))
+        button(head, "↻ Reload", on_reload).pack(side="right", padx=(8, 0))
 
         for name, reason in skipped.items():
             ctk.CTkLabel(self, text=f"⚠  {name} cannot be used: {reason}", font=F(12),

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from tkinter import messagebox
 
@@ -185,15 +186,20 @@ class App(ctk.CTk):
         self._dsgn_frame.grid(row=0, column=0, sticky="nsew")
         self._dsgn_frame.grid_remove()
 
+        self._active_tab = "Control"
+        self._status: dict[str, tuple[str, str]] = {}   # the last one of each tab
         self._control_tab  = ControlTab(
-            self._ctrl_frame, on_status_change=self._update_status,
+            self._ctrl_frame, on_status_change=partial(self._update_status, "Control"),
             on_edit_profile=self.edit_profile,
         )
         self._designer_tab = DesignerTab(
-            self._dsgn_frame, on_install_cb=self.reload_and_select_profile,
+            self._dsgn_frame,
+            on_save=lambda _name: self._control_tab.reload_profiles(),
+            on_use=self.reload_and_select_profile,
+            on_open=self._open_in_designer,
+            on_status=partial(self._update_status, "Designer"),
+            control_cover=lambda: self._control_tab.chosen_cover,
         )
-
-        self._active_tab = "Control"
 
     # =========================================================================
     # Tab switching
@@ -211,6 +217,10 @@ class App(ctk.CTk):
             self._ctrl_frame.grid_remove()
             self._btn_dsgn.configure(text_color=_ACCENT, font=self._font_nav_active)
             self._btn_ctrl.configure(text_color=_DIM,    font=self._font_nav_dim)
+            self.update_idletasks()
+            self._designer_tab.shown()
+        text, color = self._status.get(name, ("● READY", _OK))
+        self._status_label.configure(text=text, text_color=color)
 
     # =========================================================================
     # Font scale
@@ -257,20 +267,24 @@ class App(ctk.CTk):
     # Callbacks
     # =========================================================================
 
-    def _update_status(self, text: str, color: str) -> None:
-        self._status_label.configure(text=text, text_color=color)
+    def _update_status(self, tab: str, text: str, color: str) -> None:
+        self._status[tab] = (text, color)
+        if tab == self._active_tab:
+            self._status_label.configure(text=text, text_color=color)
 
     def edit_profile(self, path: Path) -> None:
         """Called by the profile picker: open the profile in the Designer."""
-        if self._designer_tab.in_use and not messagebox.askyesno(
-                "Designer", "Replace what is open in the Designer?"):
-            return
-        self._switch_tab("Designer")
-        self.update_idletasks()   # the drawing is fitted to the size of the canvas
-        self._designer_tab.load_profile(path)
+        if self._designer_tab.confirm_discard():
+            self._designer_tab.load_profile(path)
+            self._switch_tab("Designer")
+
+    def _open_in_designer(self) -> None:
+        self._control_tab.show_picker(
+            self._dsgn_frame, "Open a profile in the Designer",
+            lambda name: self._designer_tab.load_profile(self._control_tab.profile_file(name)))
 
     def reload_and_select_profile(self, name: str) -> None:
-        """Called by DesignerTab after installing a profile: reload + switch tab."""
+        """Called by DesignerTab after saving a profile: reload + switch tab."""
         self._control_tab.reload_profiles(select=name)
         self._switch_tab("Control")
 
@@ -278,6 +292,9 @@ class App(ctk.CTk):
         if self._control_tab.busy:
             if not messagebox.askyesno("Close", "Box3D is still working. Stop and close?"):
                 return
+        if not self._designer_tab.confirm_discard():
+            return
+        if self._control_tab.busy:
             self._control_tab.stop()   # otherwise the batch would go on without a window
         self._save_size()
         self._control_tab.save_config()

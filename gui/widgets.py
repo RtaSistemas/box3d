@@ -1,6 +1,6 @@
 """
-gui/widgets.py — Building blocks of the Control tab
-=====================================================
+gui/widgets.py — Building blocks of the tabs
+==============================================
 Small widgets with the colours of the application.  None of them knows about
 profiles, folders or rendering; they only show values and report clicks.
 """
@@ -30,10 +30,11 @@ def section(parent: tk.Misc, title: str) -> ctk.CTkFrame:
     """A title with a card below it.  Returns the card; its ``header`` takes extra buttons."""
     header = ctk.CTkFrame(parent, fg_color="transparent")
     header.pack(fill="x", padx=12, pady=(8, 3))
-    ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_DIM, height=20).pack(side="left")
+    label = ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_DIM, height=20)
+    label.pack(side="left")
     card = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=8)
     card.pack(fill="x", padx=12)
-    card.header = header
+    card.header, card.title = header, label
     return card
 
 
@@ -308,7 +309,8 @@ class PreviewPane(ctk.CTkFrame):
 
     BACKGROUNDS = ("#c9ced6", "#ffffff", "#000000")
 
-    def __init__(self, parent: tk.Misc) -> None:
+    def __init__(self, parent: tk.Misc, margin: int = 8) -> None:
+        """*margin* is the space above and below the picture."""
         super().__init__(parent, fg_color=self.BACKGROUNDS[0], corner_radius=10)
         self.image: Image.Image | None = None
         self._title = ""
@@ -316,7 +318,7 @@ class PreviewPane(ctk.CTkFrame):
         self._timer: str | None = None
 
         self._view = tk.Canvas(self, highlightthickness=0, borderwidth=0)
-        self._view.pack(fill="both", expand=True, padx=8, pady=8)
+        self._view.pack(fill="both", expand=True, padx=8, pady=margin)
         self._view.bind("<Configure>", self._resized)
         self._view.bind("<Button-1>", self.enlarge)
 
@@ -324,7 +326,7 @@ class PreviewPane(ctk.CTkFrame):
                                   text_color=_TEXT, corner_radius=6, height=26)
         self._message = ctk.CTkLabel(self, text="", font=F(13), text_color=_TEXT, fg_color=_PANEL,
                                      corner_radius=8, wraplength=420)
-        tools = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=6)
+        tools = self._tools = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=6)
         tools.place(relx=1, x=-12, y=12, anchor="ne")
         ctk.CTkLabel(tools, text="Background", font=F(11), text_color=_DIM, height=26).pack(side="left", padx=(8, 4))
         self._swatches = {}
@@ -351,7 +353,6 @@ class PreviewPane(ctk.CTkFrame):
         self.image, self._title = image, title
         self._message.place_forget()
         self._name_lbl.configure(text=title)
-        self._name_lbl.place(x=12, y=12)
         self._enlarge.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
         self._paint()
 
@@ -376,6 +377,10 @@ class PreviewPane(ctk.CTkFrame):
         w, h = self._view.winfo_width(), self._view.winfo_height()
         if self.image is None or w < 10 or h < 10:
             return
+        if self._name_lbl.winfo_reqwidth() + self._tools.winfo_reqwidth() + 32 > self.winfo_width():
+            self._name_lbl.place_forget()   # no space for it
+        else:
+            self._name_lbl.place(x=12, y=12)
         img = self.image.copy()
         img.thumbnail((w, h), Image.LANCZOS)
         self._photo = ImageTk.PhotoImage(img)
@@ -398,6 +403,42 @@ class PreviewPane(ctk.CTkFrame):
         for event in ("<Button-1>", "<Escape>"):
             win.bind(event, lambda _e: win.destroy())
         win.after(200, win.focus_force)
+
+
+class SaveQuestion(ctk.CTkFrame):
+    """"Save the changes?", over the window.  ``answer()`` waits for the click."""
+
+    def __init__(self, parent: tk.Misc, name: str) -> None:
+        top = parent.winfo_toplevel()
+        super().__init__(top, fg_color=_PANEL2, border_color=_BORDER, border_width=1, corner_radius=0)
+        self._answer: bool | None = None
+        ctk.CTkLabel(self, text=f"Save the changes to “{name}”?", font=F(15, "bold"), text_color=_TEXT,
+                     wraplength=440).pack(anchor="w", padx=28, pady=(24, 4))
+        ctk.CTkLabel(self, text="You changed this profile and did not save it.", font=F(13),
+                     text_color=_DIM).pack(anchor="w", padx=28)
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(24, 22))
+        self.buttons = {}
+        for text, value in (("Don't save", False), ("Cancel", None), ("Save", True)):
+            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
+            self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
+            self.buttons[text].pack(side="left", padx=(8, 0))
+        self.bind("<Escape>", lambda _e: self._close(None))
+        self.bind("<Return>", lambda _e: self._close(True))
+        self.place(relx=.5, rely=.5, anchor="center")
+
+    def _close(self, answer: bool | None) -> None:
+        self._answer = answer
+        self.destroy()
+
+    def answer(self) -> bool | None:
+        """True: save.  False: do not save.  None: cancel."""
+        self.lift()
+        self.update_idletasks()
+        self.grab_set()
+        self.focus_force()
+        self.wait_window()
+        return self._answer
 
 
 def fitted(image: Image.Image, width: int, height: int) -> ctk.CTkImage:

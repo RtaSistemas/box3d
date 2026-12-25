@@ -45,9 +45,9 @@ graph TD
     subgraph GUI_Tabs ["GUI Tabs"]
         CTRL["gui/control_tab.py<br/>ControlTab"]
         PICK["gui/profile_picker.py<br/>ProfilePicker"]
-        WID["gui/widgets.py<br/>CoverList · PreviewPane · ValueSlider"]
+        WID["gui/widgets.py<br/>CoverList · PreviewPane · ValueSlider · SaveQuestion"]
         DSN["gui/designer_tab.py<br/>DesignerTab"]
-        DSN_ENG["gui/designer_engine.py<br/>zoom · pan · hit-test"]
+        DSN_ENG["gui/designer_engine.py<br/>zoom · pan · hit-test · logo spaces"]
         FONTS["gui/fonts.py<br/>font registry"]
     end
 
@@ -57,6 +57,9 @@ graph TD
     GUI --> BOOT
     GUI --> CTRL
     GUI --> DSN
+    DSN --> WID
+    DSN --> PIPE
+    DSN --> REG
     CTRL --> PICK
     CTRL --> WID
     CTRL --> PIPE
@@ -282,7 +285,7 @@ sequenceDiagram
     Ctrl->>Ctrl: _run_startup_diagnostic() → write ImageMagick log
     Ctrl->>Ctrl: _start_scan() → lista de capas → primeira prévia (threads)
     App->>Dsn: DesignerTab(dsgn_frame)
-    Dsn->>Dsn: _build_left_panel() + _build_canvas() + _build_right_panel()
+    Dsn->>Dsn: _build_left() + _build_centre() + _build_right()
     App->>App: mainloop()
 ```
 
