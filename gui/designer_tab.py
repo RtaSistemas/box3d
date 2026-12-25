@@ -23,7 +23,7 @@ from engine.blending import smooth_alpha
 from .constants import (
     _BG, _PANEL, _PANEL2, _BORDER,
     _ACCENT, _ACCENT2, _ERROR, _TEXT, _DIM,
-    _DSN_SWATCH,
+    _DSN_SWATCH, _FONT_MONO,
 )
 from .designer_engine import DesignerEngine
 from .fonts import F
@@ -487,7 +487,7 @@ class DesignerTab:
         self._json_box = ctk.CTkTextbox(
             right, height=220,
             fg_color=_PANEL2, text_color=_DIM,
-            font=F(9),
+            font=F(9, family=_FONT_MONO),
             corner_radius=4, wrap="none", state="disabled",
         )
         self._json_box.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
@@ -679,13 +679,21 @@ class DesignerTab:
     # Profile I/O
     # =========================================================================
 
+    @property
+    def in_use(self) -> bool:
+        """True when there is something drawn that opening a profile would replace."""
+        return bool(self._engine and self._engine.objects)
+
     def _import_profile(self) -> None:
         path = filedialog.askopenfilename(
             title="Import Profile JSON",
             filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
         )
-        if not path:
-            return
+        if path:
+            self.load_profile(Path(path))
+
+    def load_profile(self, path: Path) -> None:
+        """Open a ``profile.json`` with the template beside it."""
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             template = Path(path).with_name("template.png")
