@@ -2694,3 +2694,43 @@ print("done")
 '''
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
         assert result.stdout == "done\n", result.stderr[-2000:]
+
+    def test_the_executables_have_every_coder(self, covers, tmp_path):
+        """
+        ``hooks/hook-wand.py`` bundles only some of the ImageMagick modules.  A format
+        missing there works everywhere but in the published executables.
+        """
+        import os
+        import re
+        import subprocess
+        import sys
+        import wand.api   # noqa: F401  (maps the library into this process)
+
+        maps    = Path("/proc/self/maps")
+        library = re.search(r"/\S*/libMagickCore\S*", maps.read_text()) if maps.exists() else None
+        found   = list(Path(library[0]).parent.glob("ImageMagick-*/modules-*/coders")) if library else []
+        if not found:
+            pytest.skip("this ImageMagick has no separate modules")
+        hook = (PROFILES.parent / "hooks" / "hook-wand.py").read_text(encoding="utf-8")
+        for coder in re.findall(r'"(\w+)"', re.search(r"_CODERS = (.*)", hook)[1]):
+            for end in (".la", ".so"):
+                (tmp_path / (coder + end)).symlink_to(found[0] / (coder + end))
+        code = f'''
+import sys
+sys.path.insert(0, {str(PROFILES.parent)!r})
+from pathlib import Path
+from core.models import RenderOptions
+from core.pipeline import RenderPipeline, render_thumbnail
+from core.registry import ProfileRegistry
+covers  = Path({str(covers)!r})
+profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
+render_thumbnail(profile, covers / "a.webp", 100)
+for fmt in ("png", "webp"):
+    pipe = RenderPipeline(profile, covers, covers.parent / "out", RenderOptions(output_format=fmt, spine_title=True))
+    pipe.render_preview("a.webp")
+    pipe.render_test("a.webp")
+print("done")
+'''
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                                env=os.environ | {"MAGICK_CODER_MODULE_PATH": str(tmp_path)})
+        assert result.stdout == "done\n", result.stderr[-2000:]
