@@ -6,31 +6,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
-
-### Added
-
-- **New Control tab** in the desktop GUI:
-  - the finished box of the chosen cover is always on screen and follows every option;
-  - the list of covers, with search, notes and filters (no marquee, small, failed);
-  - pictures of all profiles to choose from, and "Edit in Designer";
-  - top, bottom and fallback logos chosen and removed in the window, saved in the profile;
-  - each logo can be turned off on its own;
-  - "Retry failed" renders only the covers that failed; time left during the batch;
-  - gray, white or black behind the preview.
-
-### Fixed
-
-- Closing the window while a box was being drawn could crash the program.
-- Two jobs at the same time in the desktop window (a preview during a batch, for example) could crash
-  the program: each changed the number of ImageMagick threads under the other.
-
-### Changed
-
-- GUI: normal letters instead of typewriter ones, and lighter grey text, which was hard to read.
-- GUI: "Test one cover" is now a click on a cover in the list. The summary appears in the window, not in
-  a dialog. Settings saved by earlier versions are kept.
-
 ## [3.0.8RC] — 2026-12
 
 ### Removed
@@ -45,10 +20,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Copy the small covers** — `check --copy-small DIR`, and a field beside "Check covers" in the GUI:
+- **New Control tab** in the desktop GUI:
+  - the finished box of the chosen cover is always on screen and follows every option;
+  - the list of covers, with search, notes and filters (no marquee, small, failed);
+  - pictures of all profiles to choose from, and "Edit in Designer";
+  - top, bottom and fallback logos chosen and removed in the window, saved in the profile;
+  - each logo can be turned off on its own;
+  - "Retry failed" renders only the covers that failed; time left during the batch;
+  - gray, white or black behind the preview.
+- **Copy the small covers** — `check --copy-small DIR`, and "Copy small to…" in the GUI:
   copies the covers that are small for the profile to a directory, to enlarge them with another program.
-- **Test one cover** — `render --test [GAME]`, a button in the GUI: the finished box
-  of one cover before the batch. Click the preview to enlarge it.
+- **Test one cover** — `render --test [GAME]`: the finished box of one cover before the batch. In the GUI,
+  click the cover in the list.
 - **Wrong-shape warning** — `box3d check` (CLI, GUI) reports covers whose proportions do not
   match the box of the profile and would be stretched.
 - **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
@@ -85,7 +68,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     only; fixed top/bottom logos are still loaded and composited.
   - `--no-fixed-logos` / `no_fixed_logos=True` — Suppresses fixed top/bottom
     system logos only; game marquee is still auto-discovered and composited.
-  Both flags exposed in CLI and GUI (checkboxes).
+  Both flags exposed in CLI and GUI (switches).
   `--no-logos` keeps its existing semantics (disables all three).
 - **12 new regression tests** (`TestAuditFixes`) — cover every critical finding
   from BOX3D-AUDIT.md: blending RGBA mode assertions, cache race with 17
@@ -94,6 +77,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- GUI: normal letters instead of typewriter ones, and lighter grey text, which was hard to read.
+- GUI: the summary of a batch appears in the window, not in a dialog. Settings saved by earlier
+  versions are kept.
 - The shadow of the large profiles renders about five times faster and looks the same.
 - Batches with thousands of marquees no longer list the marquees folder again for every cover.
 - **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
@@ -109,6 +95,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Closing the window while a box was being drawn could crash the program.
+- Two jobs at the same time in the desktop window (a preview during a batch, for example) could crash
+  the program: each changed the number of ImageMagick threads under the other.
 - The output directory can no longer be the covers directory or inside it: a box with the same name and
   format replaced the original cover, and the next batch made boxes of boxes.
 - Covers photographed with a phone are no longer rendered lying down (JPEG rotation tag).
