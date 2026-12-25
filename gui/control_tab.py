@@ -949,8 +949,17 @@ class ControlTab:
             return
         self._queue.put({"type": "checked", "clean": report.clean, "lines": report.lines()})
 
-    def _cancel_render(self) -> None:
+    @property
+    def busy(self) -> bool:
+        """True during a render, a check or a test."""
+        return self._rendering
+
+    def stop(self) -> None:
+        """Start no more covers; the ones in progress still finish."""
         self._cancel_event.set()
+
+    def _cancel_render(self) -> None:
+        self.stop()
         self._btn_render.configure(state="disabled", text="⏹  CANCELLING…")
         self._on_status("● CANCELLING…", _WARN)
 

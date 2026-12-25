@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -243,6 +244,10 @@ class App(ctk.CTk):
         self._switch_tab("Control")
 
     def _on_close(self) -> None:
+        if self._control_tab.busy:
+            if not messagebox.askyesno("Close", "Box3D is still working. Stop and close?"):
+                return
+            self._control_tab.stop()   # otherwise the batch would go on without a window
         self._control_tab.save_config()
         self._designer_tab.save_config()
         self.destroy()

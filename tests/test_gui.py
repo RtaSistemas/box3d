@@ -186,3 +186,17 @@ class TestControl:
         tab._start_render()
         wait(app, lambda: not tab._rendering)
         assert "✘  bad: not a supported image" in tab._log_box.get("1.0", "end")
+
+    def test_closing_during_a_render_asks_and_stops_it(self, app, tab, monkeypatch):
+        """The batch went on to the end without a window."""
+        from tkinter import messagebox
+        closed = []
+        monkeypatch.setattr(app, "destroy", lambda: closed.append(True))
+        tab._start_render()
+        monkeypatch.setattr(messagebox, "askyesno", lambda *_: False)
+        app._on_close()
+        assert not closed and not tab._cancel_event.is_set()
+        monkeypatch.setattr(messagebox, "askyesno", lambda *_: True)
+        app._on_close()
+        assert closed and tab._cancel_event.is_set()
+        wait(app, lambda: not tab._rendering)
