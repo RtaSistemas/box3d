@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -34,6 +35,7 @@ from core.pipeline import (                          # noqa: E402
     RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
 from core.registry import ProfileRegistry            # noqa: E402
+from core.version import __version__                  # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
 from .config import load_config, save_config as _save_config_file  # noqa: E402
@@ -260,6 +262,7 @@ class ControlTab:
             self._actions, height=42, width=130, corner_radius=6, font=F(15, "bold"), border_width=1)
         self._btn_render.pack(side="right")
         button(self._actions, "Open output", self._open_output_folder, height=32).pack(side="right", padx=8)
+        button(self._actions, "Save log…", self._save_log, height=32).pack(side="right")
         self._btn_retry = button(bar, "", self._retry_failed, height=32)
         self._btn_retry.grid(row=0, column=2, rowspan=2, padx=(0, 14), pady=(10, 0), sticky="e")
         self._btn_retry.grid_remove()
@@ -631,6 +634,22 @@ class ControlTab:
         self._log_box.configure(state="normal")
         self._log_box.delete("1.0", "end")
         self._log_box.configure(state="disabled")
+
+    def _save_log(self) -> None:
+        """Write the messages to a text file; the next batch removes them from the window."""
+        now    = datetime.now()
+        chosen = filedialog.asksaveasfilename(
+            title="Save the log", initialfile=f"box3d-log-{now:%Y-%m-%d-%H%M}.txt",
+            defaultextension=".txt", filetypes=[("Text", "*.txt")])
+        if not chosen:
+            return
+        head = f"box3d v{__version__}  ·  {platform.platform()}  ·  {now:%Y-%m-%d %H:%M}\n\n"
+        try:
+            Path(chosen).write_text(head + self._log_box.get("1.0", "end").strip() + "\n", encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror("Log not saved", str(exc))
+            return
+        self._log(f"✔  Log saved: {chosen}")
 
     # =========================================================================
     # Covers and marquees

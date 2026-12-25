@@ -5,6 +5,15 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Save log…** in the Control tab writes the messages to a text file. Include this file when you report a problem.
+- The help line of the Designer shows the Delete key.
+
+---
+
 ## [3.0.8RC] — 2026-12
 
 These are all the changes after version 3.0.7RC.
@@ -553,6 +562,7 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...HEAD
 [3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
 [3.0.7RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.0RC_box3d...v3.0.7RC_box3d
 [3.0.0RC]:    https://github.com/RtaSistemas/box3d/compare/v2.1.0RC_box3d...v3.0.0RC_box3d
