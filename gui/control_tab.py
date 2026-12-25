@@ -59,6 +59,10 @@ def _clock(seconds: float) -> str:
     return f"{hours}:{m:02}:{s:02}" if hours else f"{m}:{s:02}"
 
 
+def _covers(number: int) -> str:
+    return f"{number} cover{'' if number == 1 else 's'}"
+
+
 class ControlTab:
     """Control Center tab — builds its UI inside the given *parent* frame."""
 
@@ -670,7 +674,7 @@ class ControlTab:
             for cover in self._covers.marquees:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
             if not self._rendering:
-                self._head_lbl.configure(text=str(answer) if failed else f"{len(answer)} covers")
+                self._head_lbl.configure(text=str(answer) if failed else _covers(len(answer)))
             self._refresh_logos()
             self._request_preview()
 
@@ -960,7 +964,7 @@ class ControlTab:
         self._set_idle()
         self._covers.set_problems({
             Path(path): found[0].split(" (")[0].split(" for ")[0] for path, found in report.problems.items()})
-        self._head_lbl.configure(text=f"{report.total} covers checked")
+        self._head_lbl.configure(text=f"{_covers(report.total)} checked")
         self._elapsed_lbl.configure(text="")
         self._on_status("● CHECKED" if report.clean else "● CHECKED (SEE LOG)", _OK if report.clean else _WARN)
         for line in report.lines():
@@ -995,6 +999,7 @@ class ControlTab:
         self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
 
     def _show_finished(self, stem: str) -> None:
+        self._preview_stale = True   # afterwards, back to the cover chosen in the list
         path = self._last_output_dir / f"{stem}.{self._current_format}"
         try:
             self._preview.show(Image.open(path).convert("RGBA"), Path(stem).name)

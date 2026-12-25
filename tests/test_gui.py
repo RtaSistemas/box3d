@@ -379,6 +379,8 @@ class TestControl:
         self.render(app, tab)
         assert sorted(f.name for f in (tmp_path / "out").iterdir()) == ["a.webp", "b.webp"]
         assert tab._head_lbl.cget("text") == "2 ready"
+        self.settle(app, tab)
+        assert tab._preview._name_lbl.cget("text") == "a"   # again the one chosen in the list
         assert self.rows(tab) == {"a.webp": "✓", "b.webp": "✓"}
         tab._skip_var.set(True)
         self.render(app, tab)
