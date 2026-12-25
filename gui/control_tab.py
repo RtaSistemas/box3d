@@ -861,7 +861,7 @@ class ControlTab:
             self._queue.put({
                 "type": "progress", "done": done, "total": total,
                 "stem": result.stem, "status": result.status,
-                "elapsed": round(result.elapsed, 3),
+                "elapsed": round(result.elapsed, 3), "error": result.error,
             })
 
         try:
@@ -992,7 +992,8 @@ class ControlTab:
         elif etype == "progress":
             icon  = {"ok": "✔", "skip": "⊘", "dry": "◌"}.get(event["status"], "✘")
             t     = f"  ({event['elapsed']}s)" if event["elapsed"] > 0 else ""
-            self._log(f"{icon}  {event['stem']}{t}")
+            why   = f": {event['error']}" if event["error"] else t
+            self._log(f"{icon}  {event['stem']}{why}")
             self._set_progress(event["done"], event["total"])
             if event["status"] == "ok":
                 self._update_live_preview(event["stem"])

@@ -145,6 +145,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Spine logo alpha via PIL.point()** (`engine/spine_builder.py`) — Replaced a
   NumPy `array→clip→fromarray` round-trip with `split()/point()/merge()`, saving
   ~0.3 ms per logo (~0.9 s per 1000-cover batch with 3 logos each).
+- The log of the GUI says why a cover failed; before, only the final summary did.
 
 ---
 

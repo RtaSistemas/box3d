@@ -180,3 +180,9 @@ class TestControl:
         tab._start_render()
         wait(app, lambda: not tab._rendering)
         assert "outside the covers directory" in shown[0]["errors"][0]
+
+    def test_log_keeps_the_reason_of_an_error(self, app, tab, tmp_path):
+        (tmp_path / "covers" / "bad.png").write_bytes(b"not an image")
+        tab._start_render()
+        wait(app, lambda: not tab._rendering)
+        assert "✘  bad: not a supported image" in tab._log_box.get("1.0", "end")
