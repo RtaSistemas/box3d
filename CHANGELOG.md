@@ -8,6 +8,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Two jobs at the same time in the desktop window (a preview during a batch, for example) could crash
+  the program: each changed the number of ImageMagick threads under the other.
+
 ## [3.0.8RC] — 2026-12
 
 ### Removed

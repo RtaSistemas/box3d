@@ -17,8 +17,9 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
@@ -112,7 +113,7 @@ def template_problem(profile: Profile) -> str | None:
     """Why ``template.png`` does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
     try:
-        with _safe_open(profile.template_path) as img:
+        with _share_cpu(), _safe_open(profile.template_path) as img:
             size = img.size
     except Exception as exc:
         return f"template.png cannot be read: {exc}"
@@ -168,7 +169,7 @@ def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
     assets = profile.root / "assets"
     target = assets / f"logo_{slot}.png"
     if source is not None:
-        with _safe_open(source) as img:
+        with _share_cpu(), _safe_open(source) as img:
             data = _encode(img, "png")
         assets.mkdir(exist_ok=True)
         write_atomic(target, data, f".{target.name}.tmp")
@@ -209,11 +210,12 @@ def render_thumbnail(profile: Profile, cover: Path, size: int) -> tuple[tuple[in
     """The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``."""
     from engine.compositor import compose_cover
 
-    box = compose_cover(_safe_open(cover), profile, RenderOptions(),
-                        template_img=_safe_open(profile.template_path))
-    box.transform(resize=f"{size}x{size}>")
-    box.depth = 8
-    return box.size, box.make_blob("rgba")
+    with _share_cpu():
+        box = compose_cover(_safe_open(cover), profile, RenderOptions(),
+                            template_img=_safe_open(profile.template_path))
+        box.transform(resize=f"{size}x{size}>")
+        box.depth = 8
+        return box.size, box.make_blob("rgba")
 
 
 def _pick_cover(directory: Path, name: str) -> Path:
@@ -245,9 +247,29 @@ def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
         raise
 
 
-def _share_cpu(workers: int) -> None:
-    """Split the CPU between our workers and ImageMagick's own OpenMP threads."""
-    limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+_jobs      = 0        # jobs using ImageMagick now
+_jobs_lock = Lock()
+
+
+@contextmanager
+def _share_cpu(workers: int = 1) -> Iterator[None]:
+    """
+    Split the CPU between our workers and ImageMagick's own OpenMP threads.
+
+    Every job that uses ImageMagick runs inside it.  ImageMagick crashes when the number
+    of threads changes during an operation, so a job that starts beside another (the GUI
+    draws a preview and thumbnails together) keeps the number already set.
+    """
+    global _jobs
+    with _jobs_lock:
+        if _jobs == 0:
+            limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+        _jobs += 1
+    try:
+        yield
+    finally:
+        with _jobs_lock:
+            _jobs -= 1
 
 
 # ---------------------------------------------------------------------------
@@ -279,11 +301,10 @@ def check_covers(
         raise ValueError("The directory for the small covers must be outside the covers directory")
 
     covers = _find_covers(covers_dir)
-    _share_cpu(workers)
     stats:      dict[Path, CoverStats] = {}
     unreadable: dict[Path, str]        = {}
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with _share_cpu(workers), ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(_measure, path): path.relative_to(covers_dir) for path in covers}
         for done, future in enumerate(as_completed(futures), start=1):
             rel = futures[future]
@@ -426,14 +447,16 @@ class RenderPipeline:
         Nothing is written: a test left in the output folder would be taken for a finished
         cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
         """
-        cover, image = self._render_one(name)
-        return cover.name, _encode(image, self.options.output_format)
+        with _share_cpu():
+            cover, image = self._render_one(name)
+            return cover.name, _encode(image, self.options.output_format)
 
     def render_preview(self, name: str = "") -> tuple[tuple[int, int], bytes]:
         """Like ``render_test``, but return ``(size, RGBA pixels)``: encoding takes longer."""
-        _, image = self._render_one(name)
-        image.depth = 8
-        return image.size, image.make_blob("rgba")
+        with _share_cpu():
+            _, image = self._render_one(name)
+            image.depth = 8
+            return image.size, image.make_blob("rgba")
 
     def _render_one(self, name: str) -> tuple[Path, Image]:
         cover = _pick_cover(self.covers_dir, name)
@@ -441,7 +464,6 @@ class RenderPipeline:
             raise ValueError("; ".join(problems))
         if self.options.spine_title and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
-        _share_cpu(1)
         return cover, self._compose(
             cover, _safe_open(self.profile.template_path),
             None if self._skip_fixed_logos else self._load_logo("top"),
@@ -528,26 +550,24 @@ class RenderPipeline:
                 )
 
         total = len(covers)
-        _share_cpu(self.options.workers)
-
         log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
 
-        # --- Pre-load shared assets (once) ---
-        log.info("Pre-loading profile template into memory...")
-        template_img = _safe_open(self.profile.template_path)
+        with _share_cpu(self.options.workers), ThreadPoolExecutor(max_workers=self.options.workers) as pool:
+            # --- Pre-load shared assets (once) ---
+            log.info("Pre-loading profile template into memory...")
+            template_img = _safe_open(self.profile.template_path)
 
-        log.info("Pre-loading spine logos into memory...")
-        top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
-        bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
+            log.info("Pre-loading spine logos into memory...")
+            top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
+            bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
 
-        # --- Circuit Breaker state ---
-        consecutive_errors = 0
-        # Minimum of 3 errors before the percentage branch activates, so a
-        # single bad file in a small batch (≤5 covers) doesn't abort the run.
-        error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
-        breaker_tripped    = False
+            # --- Circuit Breaker state ---
+            consecutive_errors = 0
+            # Minimum of 3 errors before the percentage branch activates, so a
+            # single bad file in a small batch (≤5 covers) doesn't abort the run.
+            error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
+            breaker_tripped    = False
 
-        with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             futures = {
                 pool.submit(
                     self._process_one, path, template_img,

@@ -2665,3 +2665,30 @@ class TestCoreForTheGui:
         assert max(w, h) == 140 and len(data) == w * h * 4
         geom = profile.geometry
         assert w / h == pytest.approx(geom.template_w / geom.template_h, abs=.02)
+
+    def test_work_at_the_same_time(self, covers, tmp_path):
+        """
+        The GUI draws previews and thumbnails while a batch may start.  Each job sets the
+        number of ImageMagick threads, and changing it under a running one was a crash.
+        """
+        import subprocess
+        import sys
+        code = f'''
+import sys, threading
+sys.path.insert(0, {str(PROFILES.parent)!r})
+from pathlib import Path
+from core.models import RenderOptions
+from core.pipeline import RenderPipeline, check_covers, render_thumbnail
+from core.registry import ProfileRegistry
+covers  = Path({str(covers)!r})
+profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
+def pipe(n): return RenderPipeline(profile, covers, covers.parent / f"out{{n}}", RenderOptions(workers=n))
+jobs = [lambda: render_thumbnail(profile, covers / "a.webp", 100), lambda: pipe(1).render_preview("a.webp"),
+        lambda: pipe(4).run(), lambda: check_covers(covers, profile, workers=2)]
+threads = [threading.Thread(target=lambda j=j: [j() for _ in range(4)]) for j in jobs]
+for t in threads: t.start()
+for t in threads: t.join()
+print("done")
+'''
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        assert result.stdout == "done\n", result.stderr[-2000:]
