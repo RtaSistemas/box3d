@@ -5,9 +5,9 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
-## [Unreleased]
+## [3.0.8RC] — 2026-12
 
-These are all the changes after version 3.0.7RC. Version 3.0.8RC was not released, so its changes are also here.
+These are all the changes after version 3.0.7RC.
 
 ### Before you update
 
@@ -552,7 +552,7 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...HEAD
+[3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
 [3.0.7RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.0RC_box3d...v3.0.7RC_box3d
 [3.0.0RC]:    https://github.com/RtaSistemas/box3d/compare/v2.1.0RC_box3d...v3.0.0RC_box3d
 [2.1.0]:      https://github.com/RtaSistemas/box3d/compare/v2.0.0RC_box3d...v2.1.0RC_box3d
