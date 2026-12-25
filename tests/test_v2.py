@@ -2656,3 +2656,12 @@ class TestCoreForTheGui:
         assert _profile_digest(profile.root) == digest
         save_profile_logo(profile, slot, None)
         assert profile_logo(profile, slot) is None and jpg.is_file()
+
+    @pytest.mark.parametrize("name", ProfileRegistry(PROFILES).load().names())
+    def test_thumbnail(self, name):
+        from core.pipeline import render_thumbnail
+        profile = ProfileRegistry(PROFILES).load().get(name)
+        (w, h), data = render_thumbnail(profile, ASSETS / "cover.webp", 140)
+        assert max(w, h) == 140 and len(data) == w * h * 4
+        geom = profile.geometry
+        assert w / h == pytest.approx(geom.template_w / geom.template_h, abs=.02)

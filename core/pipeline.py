@@ -205,6 +205,17 @@ def _stem(cover: Path, covers_dir: Path) -> str:
     return str(cover.relative_to(covers_dir).with_suffix(""))
 
 
+def render_thumbnail(profile: Profile, cover: Path, size: int) -> tuple[tuple[int, int], bytes]:
+    """The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``."""
+    from engine.compositor import compose_cover
+
+    box = compose_cover(_safe_open(cover), profile, RenderOptions(),
+                        template_img=_safe_open(profile.template_path))
+    box.transform(resize=f"{size}x{size}>")
+    box.depth = 8
+    return box.size, box.make_blob("rgba")
+
+
 def _pick_cover(directory: Path, name: str) -> Path:
     """The cover called *name* (or containing it); the first one when *name* is empty."""
     covers = _find_covers(directory)
