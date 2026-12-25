@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>box3d — Relatório visual</title>
+<title>box3d — Visual report</title>
 <style>
   :root {
     --bg: #0f1117; --surface: #1a1d27; --border: #2a2d3e; --accent: #4a9eff;
@@ -52,26 +52,26 @@
 </head>
 <body>
 <header>
-  <h1>box3d · Relatório visual</h1>
-  <label>Tamanho <input type="range" id="cell" min="140" max="800" step="10" value="220"></label>
-  <button class="pill" id="bg">Fundo escuro</button>
-  <div class="stats">{{TOTAL}} imagens · <b>{{OK}}</b> ok · <b class="bad">{{FAILED}}</b> com erro</div>
+  <h1>box3d · Visual report</h1>
+  <label>Size <input type="range" id="cell" min="140" max="800" step="10" value="220"></label>
+  <button class="pill" id="bg">Dark background</button>
+  <div class="stats">{{TOTAL}} images · <b>{{OK}}</b> OK · <b class="bad">{{FAILED}}</b> failed</div>
 </header>
 <nav>{{NAV}}</nav>
 <main>{{SECTIONS}}</main>
-<footer>Gerado em {{DATE}}</footer>
+<footer>Made on {{DATE}}</footer>
 
-<dialog id="view" aria-label="Imagem ampliada">
+<dialog id="view" aria-label="Enlarged image">
   <div class="bar">
     <strong id="name"></strong>
-    <button class="pill" id="prev" aria-label="Anterior">‹</button>
-    <button class="pill" id="next" aria-label="Próxima">›</button>
-    <button class="pill" id="out" aria-label="Diminuir">−</button>
+    <button class="pill" id="prev" aria-label="Previous">‹</button>
+    <button class="pill" id="next" aria-label="Next">›</button>
+    <button class="pill" id="out" aria-label="Zoom out">−</button>
     <output id="pct"></output>
-    <button class="pill" id="in" aria-label="Aumentar">+</button>
-    <button class="pill" id="fit">Ajustar</button>
+    <button class="pill" id="in" aria-label="Zoom in">+</button>
+    <button class="pill" id="fit">Fit</button>
     <button class="pill" id="real">100%</button>
-    <button class="pill" id="close" aria-label="Fechar">✕</button>
+    <button class="pill" id="close" aria-label="Close">✕</button>
   </div>
   <div id="stage"><img id="big" alt=""></div>
 </dialog>
@@ -83,7 +83,7 @@ const thumbs = [...document.querySelectorAll('button.card-img img')];
 let at = 0, scale = 1, x = 0, y = 0;      // scale 1 = one image pixel per CSS pixel
 
 $('cell').oninput = e => document.documentElement.style.setProperty('--cell', e.target.value + 'px');
-$('bg').onclick = () => { $('bg').textContent = document.body.classList.toggle('dark-stage') ? 'Fundo claro' : 'Fundo escuro'; };
+$('bg').onclick = () => { $('bg').textContent = document.body.classList.toggle('dark-stage') ? 'Light background' : 'Dark background'; };
 
 function draw() {
   big.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
