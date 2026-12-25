@@ -910,7 +910,9 @@ class ControlTab:
                 self._handle_event(event)
         except queue.Empty:
             pass
-        if latest is not None:   # reading every box would hold the window back
+        # Only the latest: reading every box would hold the window back.  None after the
+        # end, when the preview goes back to the cover chosen in the list.
+        if latest is not None and self._rendering:
             self._show_finished(latest)
         if self._rendering:
             self._show_time()

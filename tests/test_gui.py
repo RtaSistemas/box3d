@@ -386,6 +386,20 @@ class TestControl:
         self.render(app, tab)
         assert tab._head_lbl.cget("text") == "2 skipped"
 
+    def test_last_cover_and_the_end_arrive_together(self, app, tab, monkeypatch):
+        """The preview then waited for ever to go back to the chosen cover."""
+        monkeypatch.setattr(tab, "_poll_queue", lambda: None)
+        tab._start_render()
+        events = []
+        while not events or events[-1]["type"] != "done":
+            events.append(tab._queue.get(timeout=30))
+        for event in events:
+            tab._queue.put(event)
+        type(tab)._poll_queue(tab)
+        assert not tab._rendering
+        self.settle(app, tab)
+        assert tab._preview._name_lbl.cget("text") == "a"
+
     def test_retry_only_the_failed(self, app, tab, tmp_path):
         bad = tmp_path / "covers" / "sub" / "bad.webp"
         bad.parent.mkdir()
