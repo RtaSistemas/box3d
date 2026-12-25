@@ -2595,3 +2595,26 @@ class TestReviewFixes:
         report = cp.RenderPipeline(profile, covers, tmp_path / "out", RenderOptions(workers=1),
                                    marquees_dir=marquees).run()
         assert report.succeeded == 3 and listed.count(marquees) == 1
+
+class TestCoreForTheGui:
+    """What the Control tab needs from core.pipeline."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        (d / "sub").mkdir(parents=True)
+        for name in ("a.webp", "b.webp", "sub/a.webp"):
+            shutil.copy(ASSETS / "cover.webp", d / name)
+        return d
+
+    def test_render_only_some_covers(self, covers, tmp_path):
+        from core.pipeline import RenderPipeline
+        out, seen = tmp_path / "out", []
+        report = RenderPipeline(
+            ProfileRegistry(PROFILES).load().get("mvs"), covers, out, RenderOptions(),
+            only={"b", str(Path("sub/a"))},
+        ).run(on_progress=lambda done, total, result: seen.append(result.stem))
+        assert report.total == report.succeeded == 2
+        assert sorted(seen) == ["b", str(Path("sub/a"))]
+        assert sorted(f.relative_to(out).as_posix() for f in out.rglob("*.webp")) == ["b.webp", "sub/a.webp"]

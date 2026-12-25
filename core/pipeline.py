@@ -176,6 +176,11 @@ def _find_covers(directory: Path) -> list[Path]:
     )
 
 
+def _stem(cover: Path, covers_dir: Path) -> str:
+    """Name of a cover in the results: its path in *covers_dir* without the extension."""
+    return str(cover.relative_to(covers_dir).with_suffix(""))
+
+
 def _pick_cover(directory: Path, name: str) -> Path:
     """The cover called *name* (or containing it); the first one when *name* is empty."""
     covers = _find_covers(directory)
@@ -295,6 +300,7 @@ class RenderPipeline:
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
+        only:           set[str] | None = None,   # CoverResult.stem of the covers to render
         temp_dir:       Path | None = None,   # legacy param — ignored; kept for API compat
     ) -> None:
         self.profile      = profile
@@ -304,6 +310,7 @@ class RenderPipeline:
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
         self._marquees_explicit  = marquees_dir is not None
+        self._only = only
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
         self._skip_game_logo   = no_logos or no_game_logo
         self._skip_fixed_logos = no_logos or no_fixed_logos
@@ -611,7 +618,7 @@ class RenderPipeline:
         Checks stop_event before starting work for cooperative cancellation.
         """
         rel  = cover_path.relative_to(self.covers_dir)
-        stem = str(rel.with_suffix(""))  # relative path used by GUI preview to locate output
+        stem = _stem(cover_path, self.covers_dir)
         t0   = time.perf_counter()
 
         if stop_event is not None and stop_event.is_set():
@@ -674,6 +681,8 @@ class RenderPipeline:
 
     def _collect(self) -> list[Path]:
         files = _find_covers(self.covers_dir)
+        if self._only is not None:
+            files = [f for f in files if _stem(f, self.covers_dir) in self._only]
         log.info("Covers found: %d", len(files))
         return files
 
