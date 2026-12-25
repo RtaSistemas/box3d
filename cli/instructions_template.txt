@@ -137,8 +137,8 @@ DESKTOP INTERFACE
   box3d-gui (a separate download: box3d-gui-windows-x64 / box3d-gui-linux-x64)
   offers the same rendering in a window:
 
-    - Control tab:  profile, folders, options, cover check, test of one cover,
-                    live progress and preview
+    - Control tab:  profile, folders, options, list and check of the covers,
+                    live preview, progress
     - Designer tab: visual editor for profiles
 
 ADDING A NEW PROFILE

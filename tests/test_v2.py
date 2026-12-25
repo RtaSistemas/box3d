@@ -2420,10 +2420,17 @@ class TestTestCover:
         pipe.run()
         assert data == (out / "Alpha.png").read_bytes()
 
+    def test_preview_has_the_pixels_of_the_test(self, covers, tmp_path):
+        pipe = self._pipeline(covers, tmp_path / "out", output_format="png", shadow=True)
+        size, data = pipe.render_preview("sub/Beta.webp")
+        with Image(blob=pipe.render_test("sub/Beta.webp")[1]) as img:
+            assert size == img.size and data == pixels(img).tobytes()
+
     def test_cover_is_chosen_by_name(self, covers, tmp_path):
         from core.pipeline import _pick_cover
         assert _pick_cover(covers, "").name == "Alpha.webp"
         assert _pick_cover(covers, "beta").name == "Beta.webp"      # the exact name wins
+        assert _pick_cover(covers, "sub/Beta.webp").parent.name == "sub"
         assert _pick_cover(covers, "ta 2").name == "Beta 2.webp"
         assert _pick_cover(covers, "Beta.webp").name == "Beta.webp"
         with pytest.raises(ValueError, match="No cover matches 'zelda'"):
@@ -2580,11 +2587,150 @@ class TestReviewFixes:
         for name in ("a", "b"):
             shutil.copy(covers / "game.webp", covers / f"{name}.webp")
         profile = ProfileRegistry(PROFILES).load().get("mvs")
-        assert cp.missing_marquees(covers, marquees, profile) == (3, ["a", "b"])
-        assert cp.missing_marquees(covers, None, profile) == (3, ["a", "b", "game"])
+        names = [Path(f"{n}.webp") for n in ("a", "b", "game")]
+        assert cp.scan_covers(covers, marquees) == {
+            names[0]: None, names[1]: None, names[2]: marquees / "GAME.webp"}
+        assert cp.scan_covers(covers, None) == dict.fromkeys(names)
 
         listed, index = [], cp._index_assets
         monkeypatch.setattr(cp, "_index_assets", lambda d: listed.append(d) or index(d))
         report = cp.RenderPipeline(profile, covers, tmp_path / "out", RenderOptions(workers=1),
                                    marquees_dir=marquees).run()
         assert report.succeeded == 3 and listed.count(marquees) == 1
+
+class TestCoreForTheGui:
+    """What the Control tab needs from core.pipeline."""
+
+    @pytest.fixture
+    def covers(self, tmp_path):
+        import shutil
+        d = tmp_path / "covers"
+        (d / "sub").mkdir(parents=True)
+        for name in ("a.webp", "b.webp", "sub/a.webp"):
+            shutil.copy(ASSETS / "cover.webp", d / name)
+        return d
+
+    def test_render_only_some_covers(self, covers, tmp_path):
+        from core.pipeline import RenderPipeline
+        out, seen = tmp_path / "out", []
+        report = RenderPipeline(
+            ProfileRegistry(PROFILES).load().get("mvs"), covers, out, RenderOptions(),
+            only={"b", str(Path("sub/a"))},
+        ).run(on_progress=lambda done, total, result: seen.append(result.stem))
+        assert report.total == report.succeeded == 2
+        assert sorted(seen) == ["b", str(Path("sub/a"))]
+        assert sorted(f.relative_to(out).as_posix() for f in out.rglob("*.webp")) == ["b.webp", "sub/a.webp"]
+
+    @pytest.fixture
+    def profile(self, tmp_path):
+        import shutil
+        shutil.copytree(PROFILES / "mvs", tmp_path / "profiles" / "mvs")
+        return ProfileRegistry(tmp_path / "profiles").load().get("mvs")
+
+    @pytest.mark.parametrize("slot", ["top", "bottom", "game"])
+    def test_logo_is_saved_replaced_and_removed(self, profile, tmp_path, slot):
+        from cli.bootstrap import _profile_digest
+        from cli.utils import auto_logo
+        from core.pipeline import profile_logo, save_profile_logo
+        digest, assets = _profile_digest(profile.root), profile.root / "assets"
+        assert profile_logo(profile, slot) is None
+        (assets / f"logo_{slot}.WEBP").write_bytes((ASSETS / "marquee.webp").read_bytes())
+
+        jpg = tmp_path / "new.jpg"
+        with solid((60, 30), (255, 0, 0, 255)) as img:
+            img.format = "jpeg"
+            img.save(filename=str(jpg))
+        save_profile_logo(profile, slot, jpg)
+        saved = assets / f"logo_{slot}.png"
+        assert profile_logo(profile, slot) == auto_logo(assets, f"logo_{slot}") == saved
+        assert [f for f in assets.iterdir() if f.name != ".gitkeep"] == [saved]
+        with Image(filename=str(saved)) as img:
+            assert img.format == "PNG" and img.size == (60, 30)
+        save_profile_logo(profile, slot, saved)   # chosen again: still there
+        assert saved.is_file()
+
+        bad = tmp_path / "bad.png"
+        bad.write_bytes(b"not an image")
+        with pytest.raises(ValueError):
+            save_profile_logo(profile, slot, bad)
+        assert saved.is_file()
+        # The profile still counts as not edited, so new versions go on updating it.
+        assert _profile_digest(profile.root) == digest
+        save_profile_logo(profile, slot, None)
+        assert profile_logo(profile, slot) is None and jpg.is_file()
+
+    @pytest.mark.parametrize("name", ProfileRegistry(PROFILES).load().names())
+    def test_thumbnail(self, name):
+        from core.pipeline import render_thumbnail
+        profile = ProfileRegistry(PROFILES).load().get(name)
+        (w, h), data = render_thumbnail(profile, ASSETS / "cover.webp", 140)
+        assert max(w, h) == 140 and len(data) == w * h * 4
+        geom = profile.geometry
+        assert w / h == pytest.approx(geom.template_w / geom.template_h, abs=.02)
+
+    def test_work_at_the_same_time(self, covers, tmp_path):
+        """
+        The GUI draws previews and thumbnails while a batch may start.  Each job sets the
+        number of ImageMagick threads, and changing it under a running one was a crash.
+        """
+        import subprocess
+        import sys
+        code = f'''
+import sys, threading
+sys.path.insert(0, {str(PROFILES.parent)!r})
+from pathlib import Path
+from core.models import RenderOptions
+from core.pipeline import RenderPipeline, check_covers, render_thumbnail
+from core.registry import ProfileRegistry
+covers  = Path({str(covers)!r})
+profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
+def pipe(n): return RenderPipeline(profile, covers, covers.parent / f"out{{n}}", RenderOptions(workers=n))
+jobs = [lambda: render_thumbnail(profile, covers / "a.webp", 100), lambda: pipe(1).render_preview("a.webp"),
+        lambda: pipe(4).run(), lambda: check_covers(covers, profile, workers=2)]
+threads = [threading.Thread(target=lambda j=j: [j() for _ in range(4)]) for j in jobs]
+for t in threads: t.start()
+for t in threads: t.join()
+print("done")
+'''
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        assert result.stdout == "done\n", result.stderr[-2000:]
+
+    def test_the_executables_have_every_coder(self, covers, tmp_path):
+        """
+        ``hooks/hook-wand.py`` bundles only some of the ImageMagick modules.  A format
+        missing there works everywhere but in the published executables.
+        """
+        import os
+        import re
+        import subprocess
+        import sys
+        import wand.api   # noqa: F401  (maps the library into this process)
+
+        maps    = Path("/proc/self/maps")
+        library = re.search(r"/\S*/libMagickCore\S*", maps.read_text()) if maps.exists() else None
+        found   = list(Path(library[0]).parent.glob("ImageMagick-*/modules-*/coders")) if library else []
+        if not found:
+            pytest.skip("this ImageMagick has no separate modules")
+        hook = (PROFILES.parent / "hooks" / "hook-wand.py").read_text(encoding="utf-8")
+        for coder in re.findall(r'"(\w+)"', re.search(r"_CODERS = (.*)", hook)[1]):
+            for end in (".la", ".so"):
+                (tmp_path / (coder + end)).symlink_to(found[0] / (coder + end))
+        code = f'''
+import sys
+sys.path.insert(0, {str(PROFILES.parent)!r})
+from pathlib import Path
+from core.models import RenderOptions
+from core.pipeline import RenderPipeline, render_thumbnail
+from core.registry import ProfileRegistry
+covers  = Path({str(covers)!r})
+profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
+render_thumbnail(profile, covers / "a.webp", 100)
+for fmt in ("png", "webp"):
+    pipe = RenderPipeline(profile, covers, covers.parent / "out", RenderOptions(output_format=fmt, spine_title=True))
+    pipe.render_preview("a.webp")
+    pipe.render_test("a.webp")
+print("done")
+'''
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                                env=os.environ | {"MAGICK_CODER_MODULE_PATH": str(tmp_path)})
+        assert result.stdout == "done\n", result.stderr[-2000:]

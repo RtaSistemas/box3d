@@ -6,6 +6,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **New Control tab** in the desktop GUI:
+  - the finished box of the chosen cover is always on screen and follows every option;
+  - the list of covers, with search, notes and filters (no marquee, small, failed);
+  - pictures of all profiles to choose from, and "Edit in Designer";
+  - top, bottom and fallback logos chosen and removed in the window, saved in the profile;
+  - each logo can be turned off on its own;
+  - "Retry failed" renders only the covers that failed; time left during the batch;
+  - gray, white or black behind the preview.
+
+### Fixed
+
+- Closing the window while a box was being drawn could crash the program.
+- Two jobs at the same time in the desktop window (a preview during a batch, for example) could crash
+  the program: each changed the number of ImageMagick threads under the other.
+
+### Changed
+
+- GUI: normal letters instead of typewriter ones, and lighter grey text, which was hard to read.
+- GUI: "Test one cover" is now a click on a cover in the list. The summary appears in the window, not in
+  a dialog. Settings saved by earlier versions are kept.
+
 ## [3.0.8RC] — 2026-12
 
 ### Removed

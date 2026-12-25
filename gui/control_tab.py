@@ -1,13 +1,11 @@
 """
 gui/control_tab.py — Box3D Control Center tab
 ===============================================
-Batch-render UI: profile selector, path config, options, progress log,
-and live preview panel.  Extracted from the original monolithic app.py so
-that the Designer tab can live alongside without file-size concerns.
+Left: profile, folders and covers.  Centre: the box of the chosen cover, drawn
+again whenever an option changes, and the batch below it.  Right: the options.
 """
 from __future__ import annotations
 
-import io
 import logging
 import os
 import platform
@@ -16,13 +14,12 @@ import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Callable
 
 import customtkinter as ctk
-from PIL import Image, ImageTk
+from PIL import Image
 
 # ── Path bootstrap (works from installed package and `python -m`) ─────────────
 _ROOT = Path(__file__).parent.parent
@@ -32,19 +29,27 @@ if str(_ROOT) not in sys.path:
 from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
-from core.models import WARP_KERNELS, RenderOptions  # noqa: E402
-from core.pipeline import RenderPipeline, check_covers, missing_marquees  # noqa: E402
+from core.models import WARP_KERNELS, CoverResult, Profile, RenderOptions  # noqa: E402
+from core.pipeline import (                          # noqa: E402
+    RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
+)
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
 from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
-    _BG, _PANEL, _PANEL2, _BORDER,
-    _ACCENT, _ACCENT2, _WARN, _OK, _ERROR, _TEXT, _DIM,
+    _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
-from .fonts import F                                 # noqa: E402
+from .fonts import F, get_scale, on_scale                                 # noqa: E402
+from .profile_picker import ProfilePicker            # noqa: E402
+from .widgets import (                               # noqa: E402
+    CoverList, PreviewPane, ValueSlider, button, dropdown, fitted, row, section, switch, switches,
+)
 
 log = logging.getLogger(__name__)
+
+_SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
+_IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
 
 
 def _clock(seconds: float) -> str:
@@ -54,6 +59,10 @@ def _clock(seconds: float) -> str:
     return f"{hours}:{m:02}:{s:02}" if hours else f"{m}:{s:02}"
 
 
+def _covers(number: int) -> str:
+    return f"{number} cover{'' if number == 1 else 's'}"
+
+
 class ControlTab:
     """Control Center tab — builds its UI inside the given *parent* frame."""
 
@@ -61,586 +70,514 @@ class ControlTab:
         self,
         parent: ctk.CTkFrame,
         on_status_change: Callable[[str, str], None] | None = None,
+        on_edit_profile:  Callable[[Path], None] | None = None,
     ) -> None:
-        self._parent          = parent
-        self._on_status       = on_status_change or (lambda t, c: None)
+        self._parent    = parent
+        self._on_status = on_status_change or (lambda t, c: None)
+        self._on_edit   = on_edit_profile or (lambda p: None)
 
-        # Runtime state
-        self._rendering        = False
-        self._cancel_event     = threading.Event()
+        # Batch
+        self._rendering    = False
+        self._cancel_event = threading.Event()
         self._queue: queue.Queue[dict] = queue.Queue()
         self._started      = 0.0            # time.monotonic() when the work began
         self._progress     = (0, 0)         # covers done, total
-        self._scan_timer:  str | None         = None
-        self._scan_result: queue.Queue | None = None
-        self._profiles_map:   dict    = {}
+        self._failed: dict[str, str] = {}   # CoverResult.stem → reason; for the retry
         self._current_format  = "webp"
         self._last_output_dir: Path | None = None
-        self._preview_ctk_img = None
-        self._preview_full: Image.Image | None = None
 
-        # 3-column layout inside the tab frame
-        parent.grid_columnconfigure(0, weight=0, minsize=340)
+        # Profiles
+        self._profiles_map: dict[str, Profile]    = {}
+        self._skipped:      dict[str, str]        = {}
+        self._pictures:     dict[str, Image.Image] = {}
+        self._picker: ProfilePicker | None = None
+
+        # Delayed work: started when the user stops typing or sliding
+        self._timers: dict[str, str] = {}
+        self._stems: dict[str, list[Path]] = {}   # CoverResult.stem → covers in the list
+        self._scan_number     = 0           # an older scan of the folders is ignored
+        self._preview_running = False
+        self._preview_stale   = False       # something changed while it could not be drawn
+
+        self._make_variables()
+
+        parent.grid_columnconfigure(0, weight=0)
         parent.grid_columnconfigure(1, weight=1)
-        parent.grid_columnconfigure(2, weight=0, minsize=290)
+        parent.grid_columnconfigure(2, weight=0)
         parent.grid_rowconfigure(0, weight=1)
+        self._build_left(parent)
+        self._build_centre(parent)
+        self._build_right(parent)
+        on_scale(self._fit_columns)
 
-        self._build_config_panel(parent)
-        self._build_progress_panel(parent)
-        self._build_preview_panel(parent)
-        self._load_profiles()
         self._restore_config()
-
-        self._covers_var.trace_add("write", self._scan_marquee_coverage)
-        self._marquees_var.trace_add("write", self._scan_marquee_coverage)
-
+        self._load_profiles()
         self._run_startup_diagnostic()
 
+        for var in (self._covers_var, self._marquees_var):
+            var.trace_add("write", self._scan)
+        for var in (
+            self._marquees_var, self._names_var, self._blur_var, self._darken_var, self._opacity_var,
+            self._cover_fit_var, self._spine_source_var, self._warp_kernel_var, self._output_var,
+            *self._rgb_vars, self._spine_art_var, self._spine_title_var, self._shadow_var,
+            self._reflection_var, *self._logo_vars.values(),
+        ):
+            var.trace_add("write", self._request_preview)
+        self._start_scan()
+
     # =========================================================================
-    # UI construction
+    # Variables — the form as text and switches; saved in the config file
     # =========================================================================
 
-    def _build_config_panel(self, parent: ctk.CTkFrame) -> None:
-        self._cfg = ctk.CTkScrollableFrame(
-            parent, fg_color=_PANEL, corner_radius=0, width=340,
-        )
-        self._cfg.grid(row=0, column=0, sticky="nsew")
-        self._cfg.grid_columnconfigure(0, weight=1)
+    def _make_variables(self) -> None:
+        text, flag = ctk.StringVar, ctk.BooleanVar
+        self._profile_var  = text()
+        self._covers_var   = text(value=str(_DATA / "inputs" / "covers"))
+        self._output_var   = text(value=str(_DATA / "output" / "converted"))
+        self._marquees_var = text(value=str(_DATA / "inputs" / "marquees"))
+        self._names_var    = text()
 
-        r = 0
+        self._blur_var         = text(value="20")
+        self._darken_var       = text(value="auto")   # auto = profile default
+        self._opacity_var      = text(value="100")
+        self._rgb_vars         = [text(value="1.00") for _ in "RGB"]
+        self._cover_fit_var    = text(value="auto")
+        self._spine_source_var = text(value="auto")
+        self._format_var       = text(value="webp")
+        self._warp_kernel_var  = text(value=WARP_KERNELS[0])
+        self._workers_var      = text(value="4")
 
-        # ── Render button (top of sidebar) ────────────────────────────────────
-        self._btn_render = ctk.CTkButton(
-            self._cfg, text="▶  START RENDER",
-            height=44, corner_radius=6,
-            fg_color="transparent", border_color=_ACCENT, border_width=1,
-            text_color=_ACCENT, hover_color=_PANEL2,
-            font=F(13, "bold"),
-            command=self._start_render,
-        )
-        self._btn_render.grid(row=r, column=0, sticky="ew", padx=12, pady=(12, 8))
-        r += 1
+        self._spine_art_var   = flag(value=True)
+        self._spine_title_var = flag(value=False)
+        self._logo_vars       = {slot: flag(value=True) for slot in ("top", "game", "bottom")}
+        self._shadow_var      = flag(value=False)
+        self._reflection_var  = flag(value=False)
+        self._skip_var        = flag(value=False)
+        self._dry_var         = flag(value=False)
 
-        check_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        check_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        check_row.grid_columnconfigure(1, weight=1)
-        r += 1
-        self._btn_check = ctk.CTkButton(
-            check_row, text="🔍  Check covers",
-            height=30, corner_radius=6,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_TEXT, hover_color=_PANEL2,
-            font=F(12),
-            command=self._start_check,
-        )
-        self._btn_check.grid(row=0, column=0, sticky="w")
-        self._small_entry = ctk.CTkEntry(
-            check_row, height=30, placeholder_text="copy small covers to…",
-            fg_color=_PANEL2, border_color=_BORDER, text_color=_TEXT, font=F(12),
-        )
-        self._small_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        # Key in the config file → variable
+        self._saved = {
+            "covers_dir":       self._covers_var,
+            "output_dir":       self._output_var,
+            "marquees_dir":     self._marquees_var,
+            "title_names":      self._names_var,
+            "workers":          self._workers_var,
+            "blur":             self._blur_var,
+            "spine_darken":     self._darken_var,      # "darken" in old files is just the old default
+            "template_opacity": self._opacity_var,
+            "fit":              self._cover_fit_var,   # "cover_fit" in old files is just the old default
+            "spine_source":     self._spine_source_var,
+            "output_format":    self._format_var,
+            "warp_kernel":      self._warp_kernel_var,
+            "skip_existing":    self._skip_var,
+            "dry_run":          self._dry_var,
+            "shadow":           self._shadow_var,
+            "reflection":       self._reflection_var,
+            "spine_title":      self._spine_title_var,
+            "spine_art":        self._spine_art_var,
+            "use_logo_top":     self._logo_vars["top"],
+            "use_logo_game":    self._logo_vars["game"],
+            "use_logo_bottom":  self._logo_vars["bottom"],
+        }
 
-        test_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        test_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        test_row.grid_columnconfigure(1, weight=1)
-        r += 1
-        self._btn_test = ctk.CTkButton(
-            test_row, text="🖼  Test one cover",
-            height=30, corner_radius=6,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_TEXT, hover_color=_PANEL2,
-            font=F(12),
-            command=self._start_test,
-        )
-        self._btn_test.grid(row=0, column=0, sticky="w")
-        self._test_entry = ctk.CTkEntry(
-            test_row, height=30, placeholder_text="first cover",
-            fg_color=_PANEL2, border_color=_BORDER, text_color=_TEXT, font=F(12),
-        )
-        self._test_entry.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+    # =========================================================================
+    # Left: profile, folders, covers
+    # =========================================================================
 
-        # ── Profile ──────────────────────────────────────────────────────────
-        r = self._heading(self._cfg, "▸ PROFILE", r)
+    def _build_left(self, parent: ctk.CTkFrame) -> None:
+        left = self._left = ctk.CTkFrame(parent, fg_color=_PANEL, corner_radius=0)
+        left.grid(row=0, column=0, sticky="nsew")
+        left.pack_propagate(False)
 
-        self._profile_var = ctk.StringVar(value="Loading…")
-        profile_row = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        profile_row.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 4))
-        profile_row.grid_columnconfigure(0, weight=1)
-        r += 1
+        card = row(section(left, "Profile"))
+        self._profile_pic = ctk.CTkLabel(card, text="", width=48, height=60)
+        self._profile_pic.pack(side="left")
+        button(card, "Change", self._open_picker).pack(side="right")
+        names = ctk.CTkFrame(card, fg_color="transparent")
+        names.pack(side="left", fill="x", expand=True, padx=8)
+        ctk.CTkLabel(names, textvariable=self._profile_var, font=F(13, "bold"), text_color=_TEXT,
+                     anchor="w", height=20).pack(fill="x")
+        self._profile_info_lbl = ctk.CTkLabel(names, text="", font=F(12), text_color=_DIM,
+                                              anchor="w", height=18)
+        self._profile_info_lbl.pack(fill="x")
 
-        self._profile_combo = ctk.CTkComboBox(
-            profile_row,
-            variable=self._profile_var,
-            values=[],
-            command=self._on_profile_change,
-            state="readonly",
-            fg_color=_BG, button_color=_BORDER, border_color=_BORDER,
-            text_color=_TEXT, dropdown_fg_color=_PANEL2,
-            font=F(12),
-        )
-        self._profile_combo.grid(row=0, column=0, sticky="ew", padx=(0, 4))
-
-        self._btn_reload = ctk.CTkButton(
-            profile_row, text="↻", width=32, height=28,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(13),
-            command=self._load_profiles,
-        )
-        self._btn_reload.grid(row=0, column=1)
-
-        self._profile_info_lbl = ctk.CTkLabel(
-            self._cfg, text="",
-            font=F(10), text_color=_DIM,
-        )
-        self._profile_info_lbl.grid(row=r, column=0, sticky="w", padx=14, pady=(0, 8))
-        r += 1
-
-        # ── Paths ─────────────────────────────────────────────────────────────
-        r = self._heading(self._cfg, "▸ PATHS", r)
-
-        self._covers_var   = ctk.StringVar(value=str(_DATA / "inputs" / "covers"))
-        self._output_var   = ctk.StringVar(value=str(_DATA / "output" / "converted"))
-        self._marquees_var = ctk.StringVar(value=str(_DATA / "inputs" / "marquees"))
-        self._names_var    = ctk.StringVar(value="")
-
-        r = self._path_field(self._cfg, "Covers directory *",          self._covers_var,   r)
-        r = self._path_field(self._cfg, "Output directory *",          self._output_var,   r)
-        r = self._path_field(self._cfg, "Marquees directory (optional)", self._marquees_var, r)
-        r = self._path_field(self._cfg, "Names list for the spine title (gamelist.xml / DAT)",
-                             self._names_var, r, browse=self._browse_names)
-
-        # ── Options ───────────────────────────────────────────────────────────
-        r = self._heading(self._cfg, "▸ OPTIONS", r)
-
-        num_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        num_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        num_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
-        r += 1
-
-        self._workers_var          = ctk.StringVar(value="4")
-        self._blur_var             = ctk.StringVar(value="20")
-        self._darken_var           = ctk.StringVar(value="auto")   # auto = profile default
-        self._template_opacity_var = ctk.StringVar(value="100")
-
-        for col, (lbl, var) in enumerate([
-            ("Workers",  self._workers_var),
-            ("Blur",     self._blur_var),
-            ("Darken",   self._darken_var),
-            ("Opacity%", self._template_opacity_var),
-        ]):
-            f = ctk.CTkFrame(num_frame, fg_color="transparent")
-            f.grid(row=0, column=col, sticky="ew", padx=3)
-            ctk.CTkLabel(f, text=lbl, font=F(10), text_color=_DIM).pack(anchor="w")
-            ctk.CTkEntry(
-                f, textvariable=var, width=72,
-                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                font=F(12),
-            ).pack(fill="x")
-
-        sel_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        sel_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        sel_frame.grid_columnconfigure((0, 1), weight=1)
-        r += 1
-
-        self._cover_fit_var    = ctk.StringVar(value="auto")   # auto = profile default
-        self._spine_source_var = ctk.StringVar(value="auto")
-        self._format_var       = ctk.StringVar(value="webp")
-        self._warp_kernel_var  = ctk.StringVar(value=WARP_KERNELS[0])
-
-        for i, (lbl, var, vals) in enumerate([
-            ("Cover fit",    self._cover_fit_var,    ["auto", "stretch", "fit", "crop"]),
-            ("Spine source", self._spine_source_var, ["auto", "left", "right", "center"]),
-            ("Format",       self._format_var,       ["webp", "png"]),
-            ("Warp kernel",  self._warp_kernel_var,  list(WARP_KERNELS)),
-        ]):
-            f = ctk.CTkFrame(sel_frame, fg_color="transparent")
-            f.grid(row=i // 2, column=i % 2, sticky="ew", padx=3)   # two by two: names fit
-            ctk.CTkLabel(f, text=lbl, font=F(10), text_color=_DIM).pack(anchor="w")
-            ctk.CTkComboBox(
-                f, variable=var, values=vals, width=88, state="readonly",
-                fg_color=_BG, button_color=_BORDER, border_color=_BORDER,
-                text_color=_TEXT, dropdown_fg_color=_PANEL2,
-                font=F(11),
-            ).pack(fill="x")
-
-        # ── RGB Tint ──────────────────────────────────────────────────────────
-        r = self._heading(self._cfg, "▸ RGB TINT  (1.00 = neutral, max 5.00)", r)
-
-        self._rgb_r = ctk.DoubleVar(value=1.0)
-        self._rgb_g = ctk.DoubleVar(value=1.0)
-        self._rgb_b = ctk.DoubleVar(value=1.0)
-
-        rgb_frame = ctk.CTkFrame(self._cfg, fg_color=_PANEL2, corner_radius=6)
-        rgb_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 4))
-        rgb_frame.grid_columnconfigure(1, weight=1)
-        r += 1
-
-        self._rgb_entries: dict[str, ctk.CTkEntry] = {}
-        for i, (ch, var, color) in enumerate([
-            ("R", self._rgb_r, "#ff6b6b"),
-            ("G", self._rgb_g, "#6bff8a"),
-            ("B", self._rgb_b, "#6bb8ff"),
-        ]):
-            ctk.CTkLabel(
-                rgb_frame, text=ch, width=18,
-                font=F(12, "bold"),
-                text_color=color,
-            ).grid(row=i, column=0, padx=(10, 4), pady=4, sticky="w")
-            ctk.CTkSlider(
-                rgb_frame, variable=var,
-                from_=0.0, to=5.0, number_of_steps=100,
-                button_color=_ACCENT, button_hover_color=_ACCENT2,
-                progress_color=_ACCENT, fg_color=_BORDER,
-                command=lambda _, c=ch: self._on_rgb_slide(c),
-            ).grid(row=i, column=1, sticky="ew", padx=(0, 6), pady=4)
-            entry = ctk.CTkEntry(
-                rgb_frame, width=52,
-                fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-                font=F(11),
-                justify="center",
-            )
-            entry.insert(0, "1.00")
-            entry.grid(row=i, column=2, padx=(0, 10), pady=4)
-            entry.bind("<Return>",   lambda e, c=ch: self._on_rgb_entry(c))
-            entry.bind("<FocusOut>", lambda e, c=ch: self._on_rgb_entry(c))
-            self._rgb_entries[ch] = entry
-
-        # ── Colour swatch ─────────────────────────────────────────────────────
-        swatch_row = ctk.CTkFrame(rgb_frame, fg_color="transparent")
-        swatch_row.grid(row=3, column=0, columnspan=3, sticky="ew",
-                        padx=10, pady=(2, 8))
-        swatch_row.grid_columnconfigure(0, weight=1)
-
-        self._rgb_swatch = ctk.CTkFrame(
-            swatch_row, height=22, corner_radius=4, fg_color="#808080",
-        )
-        self._rgb_swatch.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        self._rgb_swatch.grid_propagate(False)
-
-        self._rgb_hex_lbl = ctk.CTkLabel(
-            swatch_row, text="#808080", width=58,
-            font=F(10), text_color=_DIM,
-        )
-        self._rgb_hex_lbl.grid(row=0, column=1)
-
-        ctk.CTkButton(
-            self._cfg, text="↺ Reset to neutral",
-            height=26, corner_radius=4,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(10),
-            command=self._reset_rgb,
-        ).grid(row=r, column=0, sticky="w", padx=12, pady=(0, 10))
-        r += 1
-
-        # ── Flags ─────────────────────────────────────────────────────────────
-        r = self._heading(self._cfg, "▸ FLAGS", r)
-
-        self._skip_var          = ctk.BooleanVar(value=False)
-        self._dry_var           = ctk.BooleanVar(value=False)
-        self._no_logos_var      = ctk.BooleanVar(value=False)
-        self._no_game_logo_var  = ctk.BooleanVar(value=False)
-        self._no_fixed_logos_var = ctk.BooleanVar(value=False)
-        self._no_spine_var      = ctk.BooleanVar(value=False)
-        self._shadow_var        = ctk.BooleanVar(value=False)
-        self._reflection_var    = ctk.BooleanVar(value=False)
-        self._spine_title_var   = ctk.BooleanVar(value=False)
-
-        flags_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
-        flags_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
-        r += 1
-
-        for text, var in [
-            ("Skip existing",   self._skip_var),
-            ("Dry run",         self._dry_var),
-            ("No logos (all)",  self._no_logos_var),
-            ("No game logo",    self._no_game_logo_var),
-            ("No fixed logos",  self._no_fixed_logos_var),
-            ("No spine",        self._no_spine_var),
-            ("Shadow",          self._shadow_var),
-            ("Reflection",      self._reflection_var),
-            ("Spine title (no logo)", self._spine_title_var),
+        paths = section(left, "Paths")
+        for label, var, browse in [
+            ("Covers",     self._covers_var,   self._browse_dir),
+            ("Output",     self._output_var,   self._browse_dir),
+            ("Marquees",   self._marquees_var, self._browse_dir),
+            ("Names list", self._names_var,    self._browse_names),
         ]:
-            ctk.CTkCheckBox(
-                flags_frame, text=text, variable=var,
-                checkbox_width=16, checkbox_height=16,
-                checkmark_color=_BG, fg_color=_ACCENT,
-                hover_color=_ACCENT2, border_color=_BORDER,
-                text_color=_TEXT, font=F(12),
-            ).pack(anchor="w", pady=3)
+            line = row(paths)
+            ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=66, anchor="w").pack(side="left")
+            button(line, "…", lambda b=browse, v=var: b(v), width=28, height=26).pack(side="right", padx=(6, 0))
+            entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
+                                 border_width=1, text_color=_TEXT, font=F(12))
+            entry.pack(side="left", fill="x", expand=True)
+            # The end of a long path says more than its beginning.
+            entry.bind("<Configure>", lambda _e, e=entry: e.xview_moveto(1), add="+")
+            entry.bind("<FocusOut>",  lambda _e, e=entry: e.xview_moveto(1), add="+")
 
+        header = ctk.CTkFrame(left, fg_color="transparent")
+        header.pack(fill="x", padx=12, pady=(8, 4))
+        ctk.CTkLabel(header, text="Covers", font=F(12, "bold"), text_color=_DIM).pack(side="left")
+        self._btn_copy = button(header, "Copy small to…", self._copy_small, height=26)
+        self._btn_copy.pack(side="right")
+        self._btn_check = button(header, "Check covers", self._start_check, height=26)
+        self._btn_check.pack(side="right", padx=6)
 
-    def _build_progress_panel(self, parent: ctk.CTkFrame) -> None:
-        self._centre = ctk.CTkFrame(parent, fg_color=_BG, corner_radius=0)
-        self._centre.grid(row=0, column=1, sticky="nsew")
-        self._centre.grid_columnconfigure(0, weight=1)
-        self._centre.grid_rowconfigure(2, weight=1)
+        self._covers = CoverList(left, on_select=self._cover_chosen)
+        self._covers.pack(fill="both", expand=True, padx=12, pady=(0, 10))
 
-        meta_card = ctk.CTkFrame(self._centre, fg_color=_PANEL2, corner_radius=6)
-        meta_card.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 6))
-        meta_card.grid_columnconfigure(1, weight=1)
+    # =========================================================================
+    # Centre: preview, progress, log
+    # =========================================================================
 
-        self._prog_meta_lbl = ctk.CTkLabel(
-            meta_card, text="0 / —  ·  0%",
-            font=F(12), text_color=_DIM,
-        )
-        self._prog_meta_lbl.grid(row=0, column=0, padx=12, pady=8, sticky="w")
+    def _build_centre(self, parent: ctk.CTkFrame) -> None:
+        centre = ctk.CTkFrame(parent, fg_color=_BG, corner_radius=0)
+        centre.grid(row=0, column=1, sticky="nsew")
+        centre.grid_rowconfigure(0, weight=1)
+        centre.grid_columnconfigure(0, weight=1)
 
-        self._elapsed_lbl = ctk.CTkLabel(
-            meta_card, text="",
-            font=F(11), text_color=_DIM,
-        )
-        self._elapsed_lbl.grid(row=0, column=2, padx=12, pady=8, sticky="e")
+        self._preview = PreviewPane(centre)
+        self._preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
 
-        self._progress_bar = ctk.CTkProgressBar(
-            self._centre, progress_color=_ACCENT, fg_color=_PANEL2,
-            corner_radius=20, height=10,
-        )
+        bar = ctk.CTkFrame(centre, fg_color=_PANEL, corner_radius=10)
+        bar.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 12))
+        bar.grid_columnconfigure(1, weight=1)
+
+        self._head_lbl = ctk.CTkLabel(bar, text="", font=F(15, "bold"), text_color=_TEXT, height=24)
+        self._head_lbl.grid(row=0, column=0, sticky="w", padx=(14, 8), pady=(10, 0))
+        self._failed_lbl = ctk.CTkLabel(bar, text="", font=F(15, "bold"), text_color=_ERROR, height=24)
+        self._failed_lbl.grid(row=0, column=1, sticky="w", pady=(10, 0))
+        self._elapsed_lbl = ctk.CTkLabel(bar, text="", font=F(12), text_color=_DIM, height=18)
+        self._elapsed_lbl.grid(row=1, column=0, columnspan=2, sticky="w", padx=14)
+
+        self._bar     = bar
+        self._actions = ctk.CTkFrame(bar, fg_color="transparent")
+        self._btn_render = ctk.CTkButton(
+            self._actions, height=42, width=130, corner_radius=6, font=F(15, "bold"), border_width=1)
+        self._btn_render.pack(side="right")
+        button(self._actions, "Open output", self._open_output_folder, height=32).pack(side="right", padx=8)
+        self._btn_retry = button(bar, "", self._retry_failed, height=32)
+        self._btn_retry.grid(row=0, column=2, rowspan=2, padx=(0, 14), pady=(10, 0), sticky="e")
+        self._btn_retry.grid_remove()
+        bar.bind("<Configure>", self._place_actions)
+
+        self._progress_bar = ctk.CTkProgressBar(bar, height=6, progress_color=_ACCENT, fg_color=_BORDER)
         self._progress_bar.set(0)
-        self._progress_bar.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 8))
+        self._progress_bar.grid(row=3, column=0, columnspan=4, sticky="ew", padx=14, pady=10)
 
         self._log_box = ctk.CTkTextbox(
-            self._centre,
-            fg_color=_PANEL2, text_color=_DIM,
-            font=F(11),
-            corner_radius=6, wrap="none", state="disabled",
+            bar, height=96, fg_color=_BG, text_color=_DIM, border_width=1, border_color=_BORDER,
+            corner_radius=6, wrap="none", state="disabled", font=F(12),
         )
-        self._log_box.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 12))
+        self._log_box.grid(row=4, column=0, columnspan=4, sticky="ew", padx=14, pady=(0, 12))
+        self._log_box.tag_config("error", foreground=_ERROR)
+        self._log_box.tag_config("warn",  foreground=_WARN)
+        self._show_start_button()
 
-    def _build_preview_panel(self, parent: ctk.CTkFrame) -> None:
-        self._right = ctk.CTkScrollableFrame(
-            parent, fg_color=_PANEL, corner_radius=0, width=290,
-        )
-        self._right.grid(row=0, column=2, sticky="nsew")
-        self._right.grid_columnconfigure(0, weight=1)
+    def _place_actions(self, _event: object = None) -> None:
+        """Buttons beside the text, or below it when the window is narrow or the text large."""
+        scale = ctk.ScalingTracker.get_widget_scaling(self._bar)
+        text  = 280 * get_scale() * scale
+        if self._btn_retry.winfo_manager():
+            text += self._btn_retry.winfo_reqwidth()
+        if self._bar.winfo_width() >= self._actions.winfo_reqwidth() + text:
+            self._actions.grid(row=0, column=3, rowspan=2, columnspan=1, padx=(0, 14), pady=(10, 0), sticky="e")
+        else:
+            self._actions.grid(row=2, column=0, rowspan=1, columnspan=4, padx=14, pady=(6, 0), sticky="e")
 
-        r = 0
-        r = self._heading(self._right, "▸ ACTIVE PROFILE", r)
+    def _fit_columns(self) -> None:
+        """Wider side columns for larger text."""
+        grow = 1 + max(0, get_scale() - 1) * .7
+        self._left.configure(width=round(316 * grow))
+        self._right.configure(width=round(344 * grow))
 
-        self._prev_name_lbl = ctk.CTkLabel(
-            self._right, text="—",
-            font=F(15, "bold"),
-            text_color=_ACCENT,
-        )
-        self._prev_name_lbl.grid(row=r, column=0, sticky="w", padx=12, pady=(0, 2))
-        r += 1
-
-        self._prev_dims_lbl = ctk.CTkLabel(
-            self._right, text="",
-            font=F(10), text_color=_DIM,
-        )
-        self._prev_dims_lbl.grid(row=r, column=0, sticky="w", padx=12, pady=(0, 10))
-        r += 1
-
-        self._tmpl_img_lbl = ctk.CTkLabel(self._right, text="")
-        self._tmpl_img_lbl.grid(row=r, column=0, padx=12, pady=(0, 12))
-        r += 1
-
-        r = self._heading(self._right, "▸ LAST RENDER", r)
-
-        self._prev_idle_lbl = ctk.CTkLabel(
-            self._right,
-            text="No image yet.\nStart a render to see\na preview here.",
-            font=F(11), text_color=_DIM, justify="center",
-        )
-        self._prev_idle_lbl.grid(row=r, column=0, padx=12, pady=20)
-        r += 1
-
-        self._prev_img_lbl = ctk.CTkLabel(self._right, text="", cursor="hand2")
-        self._prev_img_lbl.bind("<Button-1>", self._enlarge_preview)
-        self._prev_img_lbl.grid(row=r, column=0, padx=12, pady=(0, 4))
-        self._prev_img_lbl.grid_remove()
-        r += 1
-
-        self._prev_err_lbl = ctk.CTkLabel(
-            self._right, text="",
-            font=F(9), text_color=_ERROR,
-        )
-        self._prev_err_lbl.grid(row=r, column=0, padx=12, pady=(0, 4))
-        self._prev_err_lbl.grid_remove()
-        r += 1
-
-        self._prev_stem_lbl = ctk.CTkLabel(
-            self._right, text="",
-            font=F(9), text_color=_DIM,
-        )
-        self._prev_stem_lbl.grid(row=r, column=0, padx=12, pady=(0, 12))
-        r += 1
-
-        ctk.CTkButton(
-            self._right, text="📂  Open Output Folder",
-            height=30, corner_radius=6,
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(10),
-            command=self._open_output_folder,
-        ).grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
-        r += 1
-
-        # ── Marquee coverage ─────────────────────────────────────────────────
-        r = self._heading(self._right, "▸ MARQUEE COVERAGE", r)
-
-        self._marq_summary_lbl = ctk.CTkLabel(
-            self._right, text="—",
-            font=F(10), text_color=_DIM,
-            justify="left",
-        )
-        self._marq_summary_lbl.grid(row=r, column=0, sticky="w", padx=12, pady=(0, 4))
-        r += 1
-
-        self._marq_detail_box = ctk.CTkTextbox(
-            self._right, height=80, fg_color=_PANEL2,
-            text_color=_DIM, font=F(9),
-            corner_radius=4, state="disabled",
-        )
-        self._marq_detail_box.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 12))
+    def _show_start_button(self) -> None:
+        self._btn_render.configure(
+            state="normal", text="Start render", command=self._start_render,
+            fg_color=_ACCENT, hover_color="#7df4ff", border_color=_ACCENT, text_color="#06222a")
 
     # =========================================================================
-    # Layout helpers
+    # Right: options
     # =========================================================================
 
-    def _heading(self, parent: ctk.CTkBaseClass, text: str, row: int) -> int:
-        ctk.CTkLabel(
-            parent, text=text,
-            font=F(9), text_color=_DIM,
-        ).grid(row=row, column=0, sticky="w", padx=12, pady=(10, 4))
-        return row + 1
+    def _build_right(self, parent: ctk.CTkFrame) -> None:
+        right = self._right = ctk.CTkScrollableFrame(
+            parent, fg_color=_PANEL, corner_radius=0,
+            scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
+        right.grid(row=0, column=2, sticky="nsew")
 
-    def _path_field(
-        self, parent: ctk.CTkBaseClass, label: str, var: ctk.StringVar, row: int,
-        browse: Callable[[ctk.StringVar], None] | None = None,
-    ) -> int:
-        ctk.CTkLabel(
-            parent, text=label, font=F(10), text_color=_DIM,
-        ).grid(row=row, column=0, sticky="w", padx=14, pady=(0, 2))
-        row += 1
+        card = section(right, "Spine")
+        switches(card, ("Spine art", self._spine_art_var), ("Title if no logo", self._spine_title_var))
+        ValueSlider(card, "Blur", self._blur_var, 100)
+        self._darken = ValueSlider(card, "Darken", self._darken_var, 255, default=self._profile_darken)
+        dropdown(row(card), "Source", self._spine_source_var, ["auto", "left", "right", "center"]).pack(fill="x")
 
-        frame = ctk.CTkFrame(parent, fg_color="transparent")
-        frame.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 8))
-        frame.grid_columnconfigure(0, weight=1)
-        row += 1
+        card = section(right, "Spine logos")
+        button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
+               fg_color="transparent", text_color=_ACCENT).pack(side="right")
+        self._logo_rows: dict[str, dict] = {}
+        for slot, title in [("top", "Top"), ("game", "Game"), ("fallback", "Fallback"), ("bottom", "Bottom")]:
+            self._logo_rows[slot] = self._logo_row(card, slot, title)
 
-        ctk.CTkEntry(
-            frame, textvariable=var,
-            fg_color=_BG, border_color=_BORDER, text_color=_TEXT,
-            font=F(11),
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        card = section(right, "Effects")
+        switches(card, ("Shadow", self._shadow_var), ("Reflection", self._reflection_var))
+        ValueSlider(card, "Opacity %", self._opacity_var, 100)
 
-        ctk.CTkButton(
-            frame, text="📂", width=32, height=28,
-            fg_color=_PANEL2, hover_color=_PANEL,
-            border_color=_BORDER, border_width=1,
-            text_color=_TEXT, font=F(13),
-            command=lambda: (browse or self._browse_dir)(var),
-        ).grid(row=0, column=1)
+        card = section(right, "RGB tint")
+        for name, var in zip(("Red", "Green", "Blue"), self._rgb_vars):
+            ValueSlider(card, name, var, 5, decimals=2)
+            var.trace_add("write", self._update_rgb_swatch)
+        line = row(card)
+        button(line, "Reset", self._reset_rgb, height=22).pack(side="right")
+        self._rgb_hex_lbl = ctk.CTkLabel(line, text="", width=58, font=F(12), text_color=_DIM, height=18)
+        self._rgb_hex_lbl.pack(side="right", padx=8)
+        self._rgb_swatch = ctk.CTkFrame(line, height=16, corner_radius=4)
+        self._rgb_swatch.pack(side="left", fill="x", expand=True)
+        self._update_rgb_swatch()
 
-        return row
+        card = section(right, "Output")
+        for pair in [
+            (("Format", self._format_var, ["webp", "png"]),
+             ("Workers", self._workers_var, ["auto", "1", "2", "4", "8"], True)),
+            (("Fit", self._cover_fit_var, ["auto", "stretch", "fit", "crop"]),
+             ("Filter", self._warp_kernel_var, list(WARP_KERNELS))),
+        ]:
+            line = row(card)
+            line.grid_columnconfigure((0, 1), weight=1, uniform="pair")
+            for column, choice in enumerate(pair):
+                dropdown(line, *choice).grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0))
+        switches(card, ("Skip existing", self._skip_var), ("Dry run", self._dry_var))
+
+    def _logo_row(self, card: ctk.CTkFrame, slot: str, title: str) -> dict:
+        line = row(card)
+        if slot in self._logo_vars:
+            switch(line, "", self._logo_vars[slot]).pack(side="left")
+        else:   # used only when "Game" is on
+            ctk.CTkFrame(line, width=38, height=1, fg_color="transparent").pack(side="left")
+        picture = ctk.CTkLabel(line, text="none", width=56, height=30, fg_color=_BG, corner_radius=4,
+                               font=F(11), text_color=_DIM)
+        picture.pack(side="left", padx=(0, 8))
+        change = button(line, "Choose…", lambda: self._change_logo(slot), height=26)
+        change.pack(side="right")
+        names = ctk.CTkFrame(line, fg_color="transparent")
+        names.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(names, text=title, font=F(12), text_color=_TEXT, height=17, anchor="w").pack(fill="x")
+        note = ctk.CTkLabel(names, text="", font=F(11), text_color=_DIM, height=15, anchor="w")
+        note.pack(fill="x")
+        return {"picture": picture, "note": note, "button": change}
+
+    # =========================================================================
+    # Delayed and background work
+    # =========================================================================
+
+    def _later(self, name: str, delay: int, action: Callable[[], None]) -> None:
+        """Run *action* after *delay* ms without another call for the same *name*."""
+        if name in self._timers:
+            self._parent.after_cancel(self._timers[name])
+
+        def run() -> None:
+            del self._timers[name]
+            action()
+
+        self._timers[name] = self._parent.after(delay, run)
+
+    def _in_background(self, work: Callable[[], object], done: Callable[[object], None],
+                       daemon: bool = False) -> None:
+        """
+        Run *work* in a thread and hand its result, or its exception, to *done* in this one.
+
+        Only work without ImageMagick can be a *daemon*: when the program ends, the
+        library closes, and a thread still drawing would crash it.  Others are waited for.
+        """
+        answer: queue.Queue = queue.Queue()
+
+        def run() -> None:
+            try:
+                answer.put(work())
+            except Exception as exc:
+                answer.put(exc)
+
+        def poll() -> None:
+            try:
+                result = answer.get_nowait()
+            except queue.Empty:
+                self._parent.after(40, poll)
+            else:
+                done(result)
+
+        threading.Thread(target=run, daemon=daemon).start()
+        self._parent.after(20, poll)
 
     # =========================================================================
     # Profiles
     # =========================================================================
 
+    @property
+    def _profile(self) -> Profile | None:
+        return self._profiles_map.get(self._profile_var.get())
+
     def _load_profiles(self, select: str | None = None) -> None:
-        prev = select or self._profile_var.get()
-        if hasattr(self, "_btn_reload"):
-            self._btn_reload.configure(text="↻…", state="disabled")
+        wanted = select or self._profile_var.get()
         try:
             registry = ProfileRegistry(str(_PROFILES)).load()
-            names    = registry.names()
-            self._profiles_map = {n: registry.get(n) for n in names}
-            self._profile_combo.configure(values=names)
-            for name, reason in registry.skipped.items():
-                self._log(f"⚠  Profile {name} cannot be used: {reason}")
-            if names:
-                target = prev if prev in names else names[0]
-                self._profile_var.set(target)
-                self._on_profile_change(target)
-            else:
-                self._profile_var.set("No profiles found")
         except Exception as exc:
-            self._log(f"⚠  Could not load profiles: {exc}")
-            self._profile_var.set("Error loading profiles")
-        finally:
-            if hasattr(self, "_btn_reload"):
-                self._parent.after(
-                    500,
-                    lambda: self._btn_reload.configure(text="↻", state="normal"),
-                )
+            self._log(f"⚠  Could not load profiles: {exc}", "warn")
+            return
+        self._profiles_map = {n: registry.get(n) for n in registry.names()}
+        self._skipped      = dict(registry.skipped)
+        self._pictures     = {}
+        for name, reason in self._skipped.items():
+            self._log(f"⚠  Profile {name} cannot be used: {reason}", "warn")
+        if self._profiles_map:
+            self._select_profile(wanted if wanted in self._profiles_map else next(iter(self._profiles_map)))
+        else:
+            self._profile_var.set("No profiles found")
 
     def reload_profiles(self, select: str | None = None) -> None:
         """Public: reload profile list, optionally pre-selecting *select*."""
         self._load_profiles(select=select)
 
-    def _on_profile_change(self, name: str) -> None:
-        p    = self._profiles_map.get(name)
-        dims = f"{p.geometry.template_w} × {p.geometry.template_h} px" if p else ""
-        self._profile_info_lbl.configure(text=dims)
-        self._prev_name_lbl.configure(text=name or "—")
-        self._prev_dims_lbl.configure(text=dims)
-        if p:
-            self._load_template_thumbnail(p.template_path)
-        self._scan_marquee_coverage()
+    def _select_profile(self, name: str) -> None:
+        self._profile_var.set(name)
+        geom = self._profiles_map[name].geometry
+        self._profile_info_lbl.configure(text=f"{geom.template_w} × {geom.template_h} px")
+        self._darken.refresh()   # "auto" has another value now
+        self._covers.set_problems({})   # "small" depends on the profile
+        self._load_pictures([name])
+        self._refresh_logos()
+        self._request_preview()
 
-    def _load_template_thumbnail(self, path: Path) -> None:
-        if not path.is_file():
+    def _profile_darken(self) -> float:
+        return self._profile.geometry.spine_darken if self._profile else 180
+
+    def _open_picker(self) -> None:
+        self._picker = ProfilePicker(
+            self._parent, self._profiles_map, self._skipped, self._profile_var.get(),
+            on_choose=self._select_profile, on_edit=self._edit_profile, on_reload=self._reload_picker)
+        for name, image in self._pictures.items():
+            self._picker.set_picture(name, image)
+        self._load_pictures([n for n in self._profiles_map if n not in self._pictures])
+
+    def _reload_picker(self) -> None:
+        self._picker.close()
+        self._load_profiles()
+        self._open_picker()
+
+    def _edit_profile(self) -> None:
+        self._picker.close()
+        if self._profile:
+            self._on_edit(self._profile.root / "profile.json")
+
+    def _load_pictures(self, names: list[str]) -> None:
+        """Draw the pictures one after the other; the first ones appear at once."""
+        if not names:
             return
+        name, *rest = names
+        profile = self._profiles_map.get(name)
+        if profile is None:
+            return
+
+        def done(answer: object) -> None:
+            if profile is not self._profiles_map.get(name):
+                return   # reloaded meanwhile
+            if isinstance(answer, Exception):
+                log.warning("No picture of %s: %s", name, answer)
+            else:
+                image = self._pictures[name] = answer
+                if name == self._profile_var.get():
+                    self._profile_pic.configure(image=fitted(image, 48, 60))
+                if self._picker is not None and self._picker.winfo_exists():
+                    self._picker.set_picture(name, image)
+            self._load_pictures(rest)
+
+        if name in self._pictures:
+            done(self._pictures[name])
+        else:
+            self._in_background(
+                lambda: Image.frombytes("RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320)), done)
+
+    # =========================================================================
+    # Logos of the spine
+    # =========================================================================
+
+    def _toggle_logos(self) -> None:
+        turn_on = not any(var.get() for var in self._logo_vars.values())
+        for var in self._logo_vars.values():
+            var.set(turn_on)
+
+    def _refresh_logos(self) -> None:
+        """Show which logos the profile has and the marquee of the chosen cover."""
+        if self._profile is None:
+            return
+        marquees = self._covers.marquees
+        with_one = sum(m is not None for m in marquees.values())
+        for slot, parts in self._logo_rows.items():
+            if slot == "game":
+                path = marquees.get(self._covers.selected)
+                note, action = f"marquee: {with_one} of {len(marquees)}", "Folder…"
+            else:
+                path = profile_logo(self._profile, "game" if slot == "fallback" else slot)
+                empty = "if no marquee" if slot == "fallback" else "no logo yet"
+                note, action = ("saved in the profile", "Remove") if path else (empty, "Choose…")
+            parts["note"].configure(text=note)
+            parts["button"].configure(text=action)
+            picture = None
+            if path is not None:
+                try:
+                    with Image.open(path, formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
+                        picture = fitted(img.convert("RGBA"), 50, 26)
+                except Exception as exc:
+                    log.warning("Cannot show %s: %s", path, exc)
+            parts["picture"].configure(image=picture or "", text="" if picture else "?" if path else "none")
+
+    def _change_logo(self, slot: str) -> None:
+        if slot == "game":
+            self._browse_dir(self._marquees_var)
+            return
+        profile = self._profile
+        if profile is None:
+            return
+        key = "game" if slot == "fallback" else slot
+        source = None
+        if profile_logo(profile, key):
+            if not messagebox.askyesno("Remove logo", f"Remove this logo from the profile {profile.name}?"):
+                return
+        else:
+            chosen = filedialog.askopenfilename(filetypes=_IMAGE_TYPES)
+            if not chosen:
+                return
+            source = Path(chosen)
         try:
-            img     = Image.open(path).convert("RGBA")
-            img.thumbnail((256, 160), Image.LANCZOS)
-            ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
-            self._tmpl_img_lbl.configure(image=ctk_img)
-            self._tmpl_img_lbl._ctk_image = ctk_img
-        except Exception as exc:
-            log.warning("Template thumbnail failed for %s: %s", path, exc)
+            save_profile_logo(profile, key, source)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Error", f"Cannot use this logo:\n{exc}")
+            return
+        self._refresh_logos()
+        self._request_preview()
 
     # =========================================================================
     # RGB tint helpers
     # =========================================================================
 
-    def _on_rgb_slide(self, channel: str) -> None:
-        val = {"R": self._rgb_r, "G": self._rgb_g, "B": self._rgb_b}[channel].get()
-        entry = self._rgb_entries[channel]
-        entry.delete(0, "end")
-        entry.insert(0, f"{val:.2f}")
-        self._update_rgb_swatch()
-
-    def _on_rgb_entry(self, channel: str) -> None:
-        var = {"R": self._rgb_r, "G": self._rgb_g, "B": self._rgb_b}[channel]
-        entry = self._rgb_entries[channel]
-        try:
-            val = float(entry.get().replace(",", "."))
-            val = max(0.0, min(5.0, val))
-            var.set(val)
-            entry.delete(0, "end")
-            entry.insert(0, f"{val:.2f}")
-        except ValueError:
-            # Restore current slider value if input is invalid
-            entry.delete(0, "end")
-            entry.insert(0, f"{var.get():.2f}")
-        self._update_rgb_swatch()
-
-    def _update_rgb_swatch(self) -> None:
-        r, g, b = self._rgb_r.get(), self._rgb_g.get(), self._rgb_b.get()
-        # Map multiplier 1.0 → 128 (neutral gray), 0.0 → 0, 2.0 → 255
-        ri = min(255, int(r * 127.5))
-        gi = min(255, int(g * 127.5))
-        bi = min(255, int(b * 127.5))
-        hex_color = f"#{ri:02x}{gi:02x}{bi:02x}"
+    def _update_rgb_swatch(self, *_) -> None:
+        # Map multiplier 1.0 → neutral gray, 0.0 → 0, 2.0 → 255
+        hex_color = "#" + "".join(f"{min(255, int(v * 128)):02x}" for v in self._rgb_values())
         self._rgb_swatch.configure(fg_color=hex_color)
         self._rgb_hex_lbl.configure(text=hex_color.upper())
 
     def _reset_rgb(self) -> None:
-        for ch, var in [("R", self._rgb_r), ("G", self._rgb_g), ("B", self._rgb_b)]:
-            var.set(1.0)
-            entry = self._rgb_entries[ch]
-            entry.delete(0, "end")
-            entry.insert(0, "1.00")
-        self._update_rgb_swatch()
+        for var in self._rgb_vars:
+            var.set("1.00")
+
+    def _rgb_values(self) -> list[float]:
+        return [float(var.get()) for var in self._rgb_vars]
 
     def _get_rgb_matrix(self) -> str | None:
-        r, g, b = self._rgb_r.get(), self._rgb_g.get(), self._rgb_b.get()
-        if abs(r - 1.0) < 0.01 and abs(g - 1.0) < 0.01 and abs(b - 1.0) < 0.01:
+        r, g, b = self._rgb_values()
+        if r == g == b == 1:
             return None
         return f"{r:.4f} 0 0  0 {g:.4f} 0  0 0 {b:.4f}"
 
@@ -697,9 +634,9 @@ class ControlTab:
     # Log helpers
     # =========================================================================
 
-    def _log(self, text: str) -> None:
+    def _log(self, text: str, tag: str | None = None) -> None:
         self._log_box.configure(state="normal")
-        self._log_box.insert("end", text + "\n")
+        self._log_box.insert("end", text + "\n", tag)
         self._log_box.see("end")
         self._log_box.configure(state="disabled")
 
@@ -709,208 +646,198 @@ class ControlTab:
         self._log_box.configure(state="disabled")
 
     # =========================================================================
+    # Covers and marquees
+    # =========================================================================
+
+    def _scan(self, *_) -> None:
+        """List the covers when the typing stops."""
+        self._later("scan", 400, self._start_scan)
+
+    def _start_scan(self) -> None:
+        """Read the folders in a thread: large or network ones would freeze the window."""
+        self._scan_number += 1
+        number   = self._scan_number
+        covers   = self._covers_var.get().strip()
+        marquees = self._marquees_var.get().strip()
+
+        def work() -> dict[Path, Path | None]:
+            if not covers or not Path(covers).is_dir():
+                raise ValueError("Choose the folder with the covers")
+            return scan_covers(Path(covers), Path(marquees) if marquees else None)
+
+        def done(answer: object) -> None:
+            if number != self._scan_number:
+                return
+            failed = isinstance(answer, Exception)
+            self._covers.set_covers({} if failed else answer)
+            self._stems = {}   # two covers can differ only in the extension
+            for cover in self._covers.marquees:
+                self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
+            if not self._rendering:
+                self._head_lbl.configure(text=str(answer) if failed else _covers(len(answer)))
+            self._refresh_logos()
+            self._request_preview()
+
+        self._in_background(work, done, daemon=True)   # a network folder may not answer
+
+    def _cover_chosen(self, _cover: Path) -> None:
+        self._refresh_logos()
+        self._request_preview()
+
+    # =========================================================================
+    # Preview: the box of the chosen cover with the current options
+    # =========================================================================
+
+    def _request_preview(self, *_) -> None:
+        if self._rendering or self._preview_running:
+            self._preview_stale = True
+        else:
+            self._later("preview", 300, self._start_preview)
+
+    def _start_preview(self) -> None:
+        if self._rendering or self._preview_running:
+            self._preview_stale = True
+            return
+        self._preview_stale = False
+        cover = self._covers.selected
+        if cover is None:
+            self._preview.say("No covers in this folder")
+            return
+        try:
+            pipeline = self._build_pipeline()
+        except ValueError as exc:
+            self._preview.say(str(exc))
+            return
+
+        def done(answer: object) -> None:
+            self._preview_running = False
+            if not self._rendering:   # the batch shows its own boxes
+                if isinstance(answer, Exception):
+                    self._preview.say(f"{cover.name}\n{answer}")
+                else:
+                    self._preview.show(Image.frombytes("RGBA", *answer), cover.stem)
+                if self._preview_stale:
+                    self._request_preview()
+
+        self._preview_running = True
+        self._preview.say("Drawing…", keep=True)
+        self._in_background(lambda: pipeline.render_preview(cover.as_posix()), done)
+
+    # =========================================================================
     # Render
     # =========================================================================
 
-    def _build_pipeline(self) -> RenderPipeline | None:
-        """Read the form.  Shows a message and returns ``None`` when a value is wrong."""
-        profile_name = self._profile_var.get()
-        profile      = self._profiles_map.get(profile_name)
+    def _build_pipeline(self, only: set[str] | None = None) -> RenderPipeline:
+        """Read the form.  Raises ``ValueError`` with a message for the user."""
+        profile = self._profile
         if profile is None:
-            messagebox.showerror("Error", f"Profile '{profile_name}' not found.")
-            return None
+            raise ValueError(f"Profile '{self._profile_var.get()}' not found.")
+        covers = self._covers_var.get().strip()
+        if not covers:
+            raise ValueError("Covers directory cannot be empty.")
+        if not Path(covers).is_dir():
+            raise ValueError(f"Covers directory does not exist:\n{covers}")
+        output = self._output_var.get().strip()
+        if not output:
+            raise ValueError("Output directory cannot be empty.")
 
-        covers_str = self._covers_var.get().strip()
-        output_str = self._output_var.get().strip()
+        def number(var: ctk.StringVar, low: int, high: float, problem: str) -> int:
+            try:
+                value = int(var.get())
+            except ValueError:
+                value = -1
+            if not low <= value <= high:
+                raise ValueError(problem)
+            return value
 
-        if not covers_str:
-            messagebox.showerror("Error", "Covers directory cannot be empty.")
-            return None
-
-        covers_dir = Path(covers_str)
-        output_dir = Path(output_str)
-
-        if not covers_dir.is_dir():
-            messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_dir}")
-            return None
-
-        # F-09: parse each numeric field independently with field-specific messages
-        workers_raw = self._workers_var.get().strip()
-        try:
-            workers = os.cpu_count() or 1 if workers_raw == "auto" else int(workers_raw or 4)
-            if workers < 1:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Error", "Workers must be a positive integer or 'auto'.")
-            return None
-
-        try:
-            blur = int(self._blur_var.get() or 20)
-            if not (0 <= blur <= 100):
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Error", "Blur radius must be an integer between 0 and 100.")
-            return None
-
-        try:
-            darken_raw = self._darken_var.get().strip()
-            darken     = None if darken_raw in ("", "auto") else int(darken_raw)
-            if darken is not None and not (0 <= darken <= 255):
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Error", "Darken alpha must be an integer between 0 and 255, or 'auto' for the profile default.")
-            return None
-
-        try:
-            opacity_pct = int(self._template_opacity_var.get() or 100)
-            if not (0 <= opacity_pct <= 100):
-                raise ValueError
-            template_opacity = opacity_pct / 100.0
-        except ValueError:
-            messagebox.showerror("Error", "Opacity must be an integer between 0 and 100.")
-            return None
-
-        def _or_profile(var: ctk.StringVar) -> str | None:
+        def or_profile(var: ctk.StringVar) -> str | None:
             return None if var.get() in ("", "auto") else var.get()
 
-        options = RenderOptions(
-            blur_radius      = blur,
-            darken_alpha     = darken,
+        names    = self._names_var.get().strip()
+        marquees = self._marquees_var.get().strip()
+        options  = RenderOptions(
+            blur_radius      = number(self._blur_var, 0, 100, "Blur must be a number from 0 to 100."),
+            darken_alpha     = None if or_profile(self._darken_var) is None else number(
+                self._darken_var, 0, 255, "Darken must be 'auto' or a number from 0 to 255."),
             rgb_matrix       = self._get_rgb_matrix(),
-            template_opacity = template_opacity,
-            cover_fit        = _or_profile(self._cover_fit_var),      # type: ignore[assignment]
-            spine_source     = _or_profile(self._spine_source_var),   # type: ignore[assignment]
-            warp_kernel      = self._warp_kernel_var.get(),
-            no_spine         = self._no_spine_var.get(),
+            template_opacity = number(self._opacity_var, 0, 100, "Opacity must be a number from 0 to 100.") / 100,
+            cover_fit        = or_profile(self._cover_fit_var),      # type: ignore[arg-type]
+            spine_source     = or_profile(self._spine_source_var),   # type: ignore[arg-type]
+            warp_kernel      = self._warp_kernel_var.get(),          # type: ignore[arg-type]
+            no_spine         = not self._spine_art_var.get(),
             shadow           = self._shadow_var.get(),
             reflection       = self._reflection_var.get(),
             spine_title      = self._spine_title_var.get(),
-            title_names      = Path(names) if (names := self._names_var.get().strip()) else None,
-            output_format    = self._format_var.get(),                    # type: ignore[assignment]
+            title_names      = Path(names) if names else None,
+            output_format    = self._format_var.get(),               # type: ignore[arg-type]
             skip_existing    = self._skip_var.get(),
-            workers          = workers,
+            workers          = os.cpu_count() or 1 if self._workers_var.get().strip() == "auto" else number(
+                self._workers_var, 1, float("inf"), "Workers must be a positive number or 'auto'."),
             dry_run          = self._dry_var.get(),
         )
-
-        marquees_raw = self._marquees_var.get().strip()
-        marquees_dir = Path(marquees_raw) if marquees_raw else None
-
-        no_logos       = self._no_logos_var.get()
-        no_fixed_logos = self._no_fixed_logos_var.get()
-        logo_paths = {} if (no_logos or no_fixed_logos) else {
-            "top":    _auto_logo(profile.root / "assets", "logo_top"),
-            "bottom": _auto_logo(profile.root / "assets", "logo_bottom"),
-        }
+        assets = profile.root / "assets"
         return RenderPipeline(
-            profile        = profile,
-            covers_dir     = covers_dir,
-            output_dir     = output_dir,
-            options        = options,
-            logo_paths     = logo_paths,
-            marquees_dir   = marquees_dir or (profile.root / "assets"),
-            no_logos       = no_logos,
-            no_game_logo   = self._no_game_logo_var.get(),
-            no_fixed_logos = no_fixed_logos,
+            profile      = profile,
+            covers_dir   = Path(covers),
+            output_dir   = Path(output),
+            options      = options,
+            logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
+                            for slot in ("top", "bottom") if self._logo_vars[slot].get()},
+            marquees_dir = Path(marquees) if marquees else assets,
+            no_game_logo = not self._logo_vars["game"].get(),
+            only         = only,
         )
 
-    def _start_render(self) -> None:
+    def _start_render(self, only: set[str] | None = None) -> None:
         if self._rendering:
             return
-        if not self._output_var.get().strip():
-            messagebox.showerror("Error", "Output directory cannot be empty.")
-            return
-        pipeline = self._build_pipeline()
-        if pipeline is None:
+        try:
+            pipeline = self._build_pipeline(only)
+        except ValueError as exc:
+            messagebox.showerror("Error", str(exc))
             return
 
         self._current_format  = pipeline.options.output_format
         self._last_output_dir = pipeline.output_dir
         self._set_busy("● RENDERING")
-
+        if only is None:   # a retry keeps the results of the other covers
+            self._covers.clear_results()
+        self._failed = {}
+        self._btn_retry.grid_remove()
+        self._place_actions()
         self._log(f"▶  Profile: {pipeline.profile.name}  |  Covers: {pipeline.covers_dir}")
-        self._log(f"🔧 Warp: {get_backend_label(pipeline.options.warp_kernel)}")
-        self._log("─" * 52)
+        self._log(f"▶  Engine: {get_backend_label(pipeline.options.warp_kernel)}")
 
-        threading.Thread(target=self._run_pipeline, args=(pipeline,), daemon=True).start()
+        threading.Thread(target=self._run_pipeline, args=(pipeline,)).start()
         self._parent.after(100, self._poll_queue)
 
-    def _start_test(self) -> None:
-        """Render one cover with the current options and show it, without saving."""
-        if self._rendering:
-            return
-        pipeline = self._build_pipeline()
-        if pipeline is None:
-            return
-        self._set_busy("● TESTING")
-        self._log("🖼 Testing one cover…")
-        threading.Thread(
-            target=self._run_test, args=(pipeline, self._test_entry.get()), daemon=True,
-        ).start()
-        self._parent.after(100, self._poll_queue)
-
-    def _run_test(self, pipeline: RenderPipeline, name: str) -> None:
-        try:
-            cover, data = pipeline.render_test(name)
-        except Exception as exc:
-            self._queue.put({"type": "fatal", "message": str(exc)})
-            return
-        self._queue.put({"type": "tested", "cover": cover, "data": data})
+    def _retry_failed(self) -> None:
+        self._start_render(only=set(self._failed))
 
     def _run_pipeline(self, pipeline: RenderPipeline) -> None:
-        from core.models import CoverResult
-
-        first_stem: str | None = None
-        _done: int = 0
-        _total: int = 0
-
         def on_progress(done: int, total: int, result: CoverResult) -> None:
-            nonlocal first_stem, _done, _total
-            _done, _total = done, total
-            if result.status == "ok" and first_stem is None:
-                first_stem = result.stem
-            self._queue.put({
-                "type": "progress", "done": done, "total": total,
-                "stem": result.stem, "status": result.status,
-                "elapsed": round(result.elapsed, 3), "error": result.error,
-            })
+            self._queue.put({"type": "progress", "done": done, "total": total, "result": result})
 
         try:
             report = pipeline.run(on_progress=on_progress, stop_event=self._cancel_event)
         except Exception as exc:
             self._queue.put({"type": "fatal", "message": str(exc)})
             return
-
-        if self._cancel_event.is_set():
-            self._queue.put({"type": "cancelled", "done": _done, "total": _total})
-            return
-
-        self._queue.put({
-            "type":            "done",
-            "total":           report.total,
-            "succeeded":       report.succeeded,
-            "skipped":         report.skipped,
-            "failed":          report.failed,
-            "dry":             report.dry,
-            "elapsed_time":    round(report.elapsed_time, 2),
-            "breaker_tripped": report.breaker_tripped,
-            "errors":          report.errors,
-            "first_stem":      first_stem,
-        })
+        self._queue.put({"type": "cancelled" if self._cancel_event.is_set() else "done", "report": report})
 
     def _set_busy(self, status: str) -> None:
-        """Reset the progress panel and turn the render button into CANCEL."""
+        """Reset the progress panel and turn the render button into Cancel."""
         self._rendering = True
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
-        self._btn_test.configure(state="disabled")
+        self._btn_copy.configure(state="disabled")
         self._btn_render.configure(
-            state="normal", text="⏹  CANCEL",
-            border_color=_ERROR, text_color=_ERROR,
-            command=self._cancel_render,
-        )
+            state="normal", text="Cancel", command=self._cancel_render,
+            fg_color=_PANEL2, hover_color=_BORDER, border_color=_ERROR, text_color=_ERROR)
         self._on_status(status, _WARN)
         self._progress_bar.set(0)
-        self._prog_meta_lbl.configure(text="0 / —  ·  0%")
+        self._head_lbl.configure(text="Starting…")
+        self._failed_lbl.configure(text="")
         self._started  = time.monotonic()
         self._progress = (0, 0)
         self._clear_log()
@@ -918,37 +845,34 @@ class ControlTab:
     def _set_idle(self) -> None:
         self._rendering = False
         self._btn_check.configure(state="normal")
-        self._btn_test.configure(state="normal")
-        self._btn_render.configure(
-            state="normal", text="▶  START RENDER",
-            border_color=_ACCENT, text_color=_ACCENT,
-            command=self._start_render,
-        )
+        self._btn_copy.configure(state="normal")
+        self._show_start_button()
+        if self._preview_stale:
+            self._request_preview()
 
-    def _start_check(self) -> None:
+    # ── Check ────────────────────────────────────────────────────────────────
+
+    def _copy_small(self) -> None:
+        if chosen := filedialog.askdirectory(title="Copy the small covers to…"):
+            self._start_check(Path(chosen))
+
+    def _start_check(self, copy_small: Path | None = None) -> None:
         """Report covers that would render badly, without rendering anything."""
         if self._rendering:
             return
-        profile = self._profiles_map.get(self._profile_var.get())
-        if profile is None:
-            messagebox.showerror("Error", f"Profile '{self._profile_var.get()}' not found.")
-            return
-        covers_str = self._covers_var.get().strip()
-        if not covers_str or not Path(covers_str).is_dir():
-            messagebox.showerror("Error", f"Covers directory does not exist:\n{covers_str}")
+        covers = self._covers_var.get().strip()
+        if self._profile is None or not covers or not Path(covers).is_dir():
+            messagebox.showerror("Error", f"Covers directory does not exist:\n{covers}")
             return
 
-        small = self._small_entry.get().strip()
         self._set_busy("● CHECKING")
-        self._log(f"🔍 Checking covers: {covers_str}")
-        self._log("─" * 52)
+        self._log(f"▶  Checking covers: {covers}")
         threading.Thread(
-            target=self._run_check,
-            args=(profile, Path(covers_str), Path(small) if small else None), daemon=True,
+            target=self._run_check, args=(self._profile, Path(covers), copy_small),
         ).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_check(self, profile, covers_dir: Path, copy_small: Path | None) -> None:
+    def _run_check(self, profile: Profile, covers_dir: Path, copy_small: Path | None) -> None:
         try:
             report = check_covers(
                 covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small,
@@ -958,11 +882,13 @@ class ControlTab:
         except Exception as exc:
             self._queue.put({"type": "fatal", "message": str(exc)})
             return
-        self._queue.put({"type": "checked", "clean": report.clean, "lines": report.lines()})
+        self._queue.put({"type": "checked", "report": report})
+
+    # ── Progress ─────────────────────────────────────────────────────────────
 
     @property
     def busy(self) -> bool:
-        """True during a render, a check or a test."""
+        """True during a render or a check."""
         return self._rendering
 
     def stop(self) -> None:
@@ -971,31 +897,39 @@ class ControlTab:
 
     def _cancel_render(self) -> None:
         self.stop()
-        self._btn_render.configure(state="disabled", text="⏹  CANCELLING…")
+        self._btn_render.configure(state="disabled", text="Cancelling…")
         self._on_status("● CANCELLING…", _WARN)
 
     def _poll_queue(self) -> None:
+        latest: str | None = None
         try:
             while True:
-                self._handle_event(self._queue.get_nowait())
+                event = self._queue.get_nowait()
+                if event["type"] == "progress" and event["result"].status == "ok":
+                    latest = event["result"].stem
+                self._handle_event(event)
         except queue.Empty:
             pass
-        self._show_time()
+        # Only the latest: reading every box would hold the window back.  None after the
+        # end, when the preview goes back to the cover chosen in the list.
+        if latest is not None and self._rendering:
+            self._show_finished(latest)
         if self._rendering:
+            self._show_time()
             self._parent.after(100, self._poll_queue)
 
     def _show_time(self) -> None:
-        """Time since the start and, during the work, an estimate of what is left."""
+        """Time since the start and an estimate of what is left."""
         elapsed     = time.monotonic() - self._started
         done, total = self._progress
         text        = _clock(elapsed)
-        if self._rendering and 0 < done < total:
+        if 0 < done < total:
             text += f"  ·  about {_clock(elapsed / done * (total - done))} left"
         self._elapsed_lbl.configure(text=text)
 
     def _set_progress(self, done: int, total: int) -> None:
         self._progress = (done, total)
-        self._prog_meta_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
+        self._head_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
         self._progress_bar.set(done / total)
 
     def _handle_event(self, event: dict) -> None:
@@ -1003,171 +937,76 @@ class ControlTab:
 
         if etype == "check_progress":
             self._set_progress(event["done"], event["total"])
-
-        elif etype == "checked":
-            self._set_idle()
-            self._on_status(
-                "● CHECKED" if event["clean"] else "● CHECKED (SEE LOG)",
-                _OK if event["clean"] else _WARN,
-            )
-            for line in event["lines"]:
-                self._log(line)
-
-        elif etype == "tested":
-            self._set_idle()
-            self._on_status("● TESTED", _OK)
-            self._progress_bar.set(1.0)
-            self._log(f"✔  {event['cover']} — not saved; click the preview to enlarge it")
-            self._show_preview_image(io.BytesIO(event["data"]), event["cover"])
-
         elif etype == "progress":
-            icon  = {"ok": "✔", "skip": "⊘", "dry": "◌"}.get(event["status"], "✘")
-            t     = f"  ({event['elapsed']}s)" if event["elapsed"] > 0 else ""
-            why   = f": {event['error']}" if event["error"] else t
-            self._log(f"{icon}  {event['stem']}{why}")
+            self._show_result(event["result"])
             self._set_progress(event["done"], event["total"])
-            if event["status"] == "ok":
-                self._update_live_preview(event["stem"])
-
-        elif etype == "done":
-            self._set_idle()
-            ok = not event["errors"] and not event["breaker_tripped"]
-            self._on_status(
-                "● DONE" if ok else "● DONE (ERRORS)",
-                _OK if ok else _ERROR,
-            )
-            self._progress_bar.set(1.0)
-            self._log("─" * 52)
-            self._log(
-                f"■  Done — {event['succeeded']} ok  ·  "
-                f"{event['failed']} errors  ·  {event['elapsed_time']}s"
-            )
-            if event["breaker_tripped"]:
-                self._log("⚡ Circuit breaker tripped — batch aborted.")
-            self._show_summary(event)
-
-        elif etype == "cancelled":
-            self._set_idle()
-            self._on_status("● CANCELLED", _WARN)
-            self._log("─" * 52)
-            self._log(f"⏹  Render cancelled after {event['done']}/{event['total']} covers.")
-
+        elif etype == "checked":
+            self._show_check(event["report"])
+        elif etype in ("done", "cancelled"):
+            self._show_summary(event["report"], cancelled=etype == "cancelled")
         elif etype == "fatal":
             self._set_idle()
+            self._head_lbl.configure(text="Stopped")
             self._on_status("● ERROR", _ERROR)
-            self._log(f"✘  Fatal error: {event['message']}")
+            self._log(f"✘  {event['message']}", "error")
 
-    # =========================================================================
-    # Live preview
-    # =========================================================================
+    def _show_result(self, result: CoverResult) -> None:
+        if result.status == "error":
+            self._failed[result.stem] = result.error or ""
+            self._failed_lbl.configure(text=f"{len(self._failed)} failed")
+            self._log(f"✘  {result.stem}: {result.error}", "error")
+        else:
+            icon = {"ok": "✔", "skip": "⊘", "dry": "◌"}[result.status]
+            took = f"  ({result.elapsed:.1f} s)" if result.elapsed else ""
+            self._log(f"{icon}  {result.stem}{took}")
+        for cover in self._stems.get(result.stem, ()):
+            self._covers.set_result(cover, result.status)
 
-    def _update_live_preview(self, stem: str) -> None:
-        if self._last_output_dir is None:
+    def _show_check(self, report) -> None:
+        self._set_idle()
+        self._covers.set_problems({
+            Path(path): found[0].split(" (")[0].split(" for ")[0] for path, found in report.problems.items()})
+        self._head_lbl.configure(text=f"{_covers(report.total)} checked")
+        self._elapsed_lbl.configure(text="")
+        self._on_status("● CHECKED" if report.clean else "● CHECKED (SEE LOG)", _OK if report.clean else _WARN)
+        for line in report.lines():
+            self._log(line, "warn" if line.startswith("⚠") else None)
+
+    def _show_summary(self, report, cancelled: bool) -> None:
+        self._set_idle()
+        parts = [f"{n} {what}" for n, what in [
+            (report.succeeded, "ready"), (report.skipped, "skipped"), (report.dry, "dry run")] if n]
+        self._head_lbl.configure(text=", ".join(parts) or "Nothing rendered")
+        self._elapsed_lbl.configure(
+            text=f"{report.total} in total, {'cancelled' if cancelled else 'finished'} "
+                 f"in {_clock(report.elapsed_time)}")
+        if not report.total:   # the batch could not start: the reasons were not logged yet
+            for problem in report.errors:
+                self._log(f"✘  {problem}", "error")
+        if report.breaker_tripped:
+            self._log("⚡ Too many errors: the batch was stopped.", "error")
+        if self._failed:
+            self._log("Failed:", "error")   # again: the lines above have scrolled away
+            for stem, reason in self._failed.items():
+                self._log(f"✘  {stem}: {reason}", "error")
+            self._btn_retry.configure(text=f"Retry failed ({len(self._failed)})")
+            self._btn_retry.grid()
+            self._bar.update_idletasks()
+            self._place_actions()
+        if cancelled:
+            self._on_status("● CANCELLED", _WARN)
             return
-        for ext in (self._current_format, "webp", "png"):
-            path = self._last_output_dir / f"{stem}.{ext}"
-            if path.is_file():
-                self._show_preview_image(path, stem)
-                return
+        self._progress_bar.set(1.0)
+        ok = not report.errors and not report.breaker_tripped
+        self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
 
-    def _enlarge_preview(self, _event: object = None) -> None:
-        """Open the image in the preview panel in a window as large as the screen allows."""
-        if self._preview_full is None:
-            return
-        win = ctk.CTkToplevel(self._parent)
-        win.title(self._prev_stem_lbl.cget("text") or "Preview")
-        img = self._preview_full.copy()
-        img.thumbnail((int(win.winfo_screenwidth() * .85), int(win.winfo_screenheight() * .85)),
-                      Image.LANCZOS)
-        photo = ImageTk.PhotoImage(img)
-        lbl = tk.Label(win, image=photo, bg=_PANEL2, borderwidth=0)
-        lbl.image = photo  # prevent GC
-        lbl.pack(fill="both", expand=True)
-        for event in ("<Button-1>", "<Escape>"):
-            win.bind(event, lambda _e: win.destroy())
-        win.after(200, win.focus_force)
-
-    def _show_preview_image(self, source: Path | io.BytesIO, stem: str = "") -> None:
+    def _show_finished(self, stem: str) -> None:
+        self._preview_stale = True   # afterwards, back to the cover chosen in the list
+        path = self._last_output_dir / f"{stem}.{self._current_format}"
         try:
-            img     = Image.open(source).convert("RGBA")
-            self._preview_full = img.copy()
-            img.thumbnail((260, 260), Image.LANCZOS)
-            ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
-            self._prev_img_lbl.configure(image=ctk_img)
-            self._prev_img_lbl._ctk_image = ctk_img  # prevent GC
-            self._prev_idle_lbl.grid_remove()
-            self._prev_err_lbl.grid_remove()
-            self._prev_img_lbl.grid()
-            if stem:
-                self._prev_stem_lbl.configure(text=Path(stem).name)
-            self._right.update_idletasks()
-        except Exception as exc:
-            self._log(f"⚠  Preview error: {exc}")
-            self._prev_img_lbl.grid_remove()
-            self._prev_err_lbl.configure(text=f"Preview unavailable:\n{exc}")
-            self._prev_err_lbl.grid()
-            self._right.update_idletasks()
-
-    # =========================================================================
-    # Marquee coverage
-    # =========================================================================
-
-    def _scan_marquee_coverage(self, *_) -> None:
-        """Schedule the check of which covers have a marquee, for when the typing stops."""
-        if self._scan_timer:
-            self._parent.after_cancel(self._scan_timer)
-        self._scan_timer = self._parent.after(400, self._start_scan)
-
-    def _start_scan(self) -> None:
-        """Read the folders in a thread: large or network ones would freeze the window."""
-        self._scan_timer  = None
-        self._scan_result = result = queue.Queue()   # an older scan answers to its own queue
-        covers   = self._covers_var.get().strip()
-        marquees = self._marquees_var.get().strip()
-        profile  = self._profiles_map.get(self._profile_var.get())
-        if profile is None or not covers or not Path(covers).is_dir():
-            self._show_coverage("—  (set covers dir first)")
-            return
-
-        def scan() -> None:
-            try:
-                result.put(missing_marquees(
-                    Path(covers), Path(marquees) if marquees else None, profile))
-            except Exception as exc:
-                result.put(exc)
-
-        self._show_coverage("Checking…")
-        threading.Thread(target=scan, daemon=True).start()
-        self._poll_scan(result)
-
-    def _poll_scan(self, result: queue.Queue) -> None:
-        if result is not self._scan_result:
-            return
-        try:
-            answer = result.get_nowait()
-        except queue.Empty:
-            self._parent.after(100, self._poll_scan, result)
-            return
-        if isinstance(answer, Exception):
-            self._show_coverage(f"Cannot read the folder: {answer}", _ERROR)
-            return
-        total, missing = answer
-        if not total:
-            self._show_coverage("0 covers found")
-            return
-        pct    = int((total - len(missing)) / total * 100)
-        color  = _OK if pct == 100 else (_WARN if pct >= 50 else _ERROR)
-        detail = "\n".join(f"✘ {s}" for s in missing[:20]) or "✔ All covers have marquees"
-        if len(missing) > 20:
-            detail += f"\n… +{len(missing) - 20} more"
-        self._show_coverage(f"{total - len(missing)}/{total} covered ({pct}%)", color, detail)
-
-    def _show_coverage(self, summary: str, color: str = _DIM, detail: str = "") -> None:
-        self._marq_summary_lbl.configure(text=summary, text_color=color)
-        self._marq_detail_box.configure(state="normal")
-        self._marq_detail_box.delete("1.0", "end")
-        self._marq_detail_box.insert("end", detail)
-        self._marq_detail_box.configure(state="disabled")
+            self._preview.show(Image.open(path).convert("RGBA"), Path(stem).name)
+        except OSError as exc:
+            log.warning("Cannot show %s: %s", path, exc)
 
     # =========================================================================
     # Config persistence (issue #27)
@@ -1176,164 +1015,33 @@ class ControlTab:
     def _restore_config(self) -> None:
         """Restore GUI state from the last saved session."""
         cfg = load_config()
-        if not cfg:
-            return
+        self._profile_var.set(cfg.get("last_profile", ""))
+        self._preview.set_background(cfg.get("preview_background", ""))
 
-        last = cfg.get("last_profile", "")
-        if last and last in self._profiles_map:
-            self._profile_var.set(last)
-            self._on_profile_change(last)
-
-        for key, var in [
-            ("covers_dir",        self._covers_var),
-            ("output_dir",        self._output_var),
-            ("marquees_dir",      self._marquees_var),
-            ("title_names",       self._names_var),
-            ("workers",           self._workers_var),
-            ("blur",              self._blur_var),
-            ("spine_darken",      self._darken_var),   # "darken" in old files is just the old default
-            ("template_opacity",  self._template_opacity_var),
-            ("fit",               self._cover_fit_var),   # "cover_fit" in old files is just the old default
-            ("spine_source",      self._spine_source_var),
-            ("output_format",     self._format_var),
-            ("warp_kernel",       self._warp_kernel_var),
-        ]:
-            if (v := cfg.get(key)) is not None:
-                var.set(str(v))
+        # Files up to v3.0.8RC keep what is off, not what is on.
+        old_off = {
+            "spine_art":       cfg.get("no_spine"),
+            "use_logo_game":   cfg.get("no_logos") or cfg.get("no_game_logo"),
+            "use_logo_top":    cfg.get("no_logos") or cfg.get("no_fixed_logos"),
+            "use_logo_bottom": cfg.get("no_logos") or cfg.get("no_fixed_logos"),
+        }
+        for key, var in self._saved.items():
+            value = cfg.get(key, False if old_off.get(key) else None)
+            if value is not None:
+                var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
             self._warp_kernel_var.set(WARP_KERNELS[0])
-
-        for key, var, ch in [
-            ("rgb_r", self._rgb_r, "R"),
-            ("rgb_g", self._rgb_g, "G"),
-            ("rgb_b", self._rgb_b, "B"),
-        ]:
-            if (v := cfg.get(key)) is not None:
-                var.set(float(v))
-                entry = self._rgb_entries[ch]
-                entry.delete(0, "end")
-                entry.insert(0, f"{float(v):.2f}")
-        self._update_rgb_swatch()
-
-        for key, var in [
-            ("skip_existing",   self._skip_var),
-            ("dry_run",         self._dry_var),
-            ("no_logos",        self._no_logos_var),
-            ("no_game_logo",    self._no_game_logo_var),
-            ("no_fixed_logos",  self._no_fixed_logos_var),
-            ("no_spine",        self._no_spine_var),
-            ("shadow",          self._shadow_var),
-            ("reflection",      self._reflection_var),
-            ("spine_title",     self._spine_title_var),
-        ]:
-            if (v := cfg.get(key)) is not None:
-                var.set(bool(v))
+        for channel, var in zip("rgb", self._rgb_vars):
+            try:
+                var.set(f"{min(max(float(cfg[f'rgb_{channel}']), 0), 5):.2f}")
+            except (KeyError, TypeError, ValueError):
+                pass
 
     def save_config(self) -> None:
         """Merge Control settings into the shared config file (preserves Designer keys)."""
         cfg = load_config()
-        cfg.update({
-            "last_profile":  self._profile_var.get(),
-            "covers_dir":    self._covers_var.get(),
-            "output_dir":    self._output_var.get(),
-            "marquees_dir":  self._marquees_var.get(),
-            "title_names":   self._names_var.get(),
-            "workers":       self._workers_var.get(),
-            "blur":              self._blur_var.get(),
-            "spine_darken":      self._darken_var.get(),
-            "template_opacity":  self._template_opacity_var.get(),
-            "fit":           self._cover_fit_var.get(),
-            "spine_source":  self._spine_source_var.get(),
-            "output_format": self._format_var.get(),
-            "warp_kernel":   self._warp_kernel_var.get(),
-            "rgb_r":         self._rgb_r.get(),
-            "rgb_g":         self._rgb_g.get(),
-            "rgb_b":         self._rgb_b.get(),
-            "skip_existing":   self._skip_var.get(),
-            "dry_run":         self._dry_var.get(),
-            "no_logos":        self._no_logos_var.get(),
-            "no_game_logo":    self._no_game_logo_var.get(),
-            "no_fixed_logos":  self._no_fixed_logos_var.get(),
-            "no_spine":        self._no_spine_var.get(),
-            "shadow":          self._shadow_var.get(),
-            "reflection":      self._reflection_var.get(),
-            "spine_title":     self._spine_title_var.get(),
-        })
+        cfg |= {key: var.get() for key, var in self._saved.items()}
+        cfg |= {f"rgb_{c}": v for c, v in zip("rgb", self._rgb_values())}
+        cfg["last_profile"]       = self._profile_var.get()
+        cfg["preview_background"] = self._preview.background
         _save_config_file(cfg)
-
-    # =========================================================================
-    # Summary dialog
-    # =========================================================================
-
-    def _show_summary(self, data: dict) -> None:
-        dlg = ctk.CTkToplevel(self._parent)
-        dlg.title("Render Complete")
-        dlg.geometry("440x340")
-        dlg.configure(fg_color=_PANEL)
-        dlg.resizable(False, False)
-        dlg.grab_set()
-        dlg.focus_set()
-        dlg.lift()
-
-        ok = not data["errors"] and not data["breaker_tripped"]
-
-        ctk.CTkLabel(
-            dlg,
-            text="✔  Render Complete" if ok else "✘  Finished With Errors",
-            font=F(14, "bold"),
-            text_color=_OK if ok else _ERROR,
-        ).pack(pady=(20, 10))
-
-        stats = ctk.CTkFrame(dlg, fg_color=_PANEL2, corner_radius=6)
-        stats.pack(fill="x", padx=20, pady=(0, 10))
-        stats.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
-
-        for col, (label, value, color) in enumerate([
-            ("Total",  data["total"],     _TEXT),
-            ("OK",     data["succeeded"], _OK),
-            ("Skip",   data["skipped"],   _DIM),
-            ("Errors", data["failed"],    _ERROR if data["failed"] else _DIM),
-            ("Dry",    data["dry"],       _DIM),
-        ]):
-            cell = ctk.CTkFrame(stats, fg_color="transparent")
-            cell.grid(row=0, column=col, padx=6, pady=10, sticky="ew")
-            ctk.CTkLabel(cell, text=label, font=F(9), text_color=_DIM).pack()
-            ctk.CTkLabel(
-                cell, text=str(value),
-                font=F(22, "bold"),
-                text_color=color,
-            ).pack()
-
-        ctk.CTkLabel(
-            dlg, text=f"Elapsed: {data['elapsed_time']}s",
-            font=F(11), text_color=_WARN,
-        ).pack(pady=(0, 8))
-
-        if data.get("errors"):
-            err_box = ctk.CTkTextbox(
-                dlg, height=70, fg_color=_BG,
-                text_color=_ERROR, font=F(10),
-            )
-            err_box.pack(fill="x", padx=20, pady=(0, 10))
-            for e in data["errors"]:
-                err_box.insert("end", f"✘  {e}\n")
-            err_box.configure(state="disabled")
-
-        btn_row = ctk.CTkFrame(dlg, fg_color="transparent")
-        btn_row.pack(fill="x", padx=20, pady=(0, 20))
-        btn_row.grid_columnconfigure((0, 1), weight=1)
-
-        ctk.CTkButton(
-            btn_row, text="📂  Open Output",
-            fg_color="transparent", border_color=_BORDER, border_width=1,
-            text_color=_DIM, hover_color=_PANEL2,
-            font=F(11),
-            command=self._open_output_folder,
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 4))
-
-        ctk.CTkButton(
-            btn_row, text="Close",
-            fg_color=_ACCENT, text_color=_BG, hover_color=_ACCENT2,
-            font=F(11, "bold"),
-            command=dlg.destroy,
-        ).grid(row=0, column=1, sticky="ew", padx=(4, 0))

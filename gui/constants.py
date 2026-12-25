@@ -9,15 +9,16 @@ from core.version import __version__ as _VERSION  # noqa: F401  (shown in the he
 _BG      = "#0b0e14"
 _PANEL   = "#12161e"
 _PANEL2  = "#181d28"
-_BORDER  = "#1e2535"
+_BORDER  = "#2a3348"
 _ACCENT  = "#00eaff"
 _ACCENT2 = "#ff2bd6"
 _WARN    = "#ffb347"
 _OK      = "#39ff7a"
 _ERROR   = "#ff4757"
 _TEXT    = "#c8d0e0"
-_DIM     = "#5a6480"
+_DIM     = "#8d97b0"
 
+_FONT_UI   = {"Windows": "Segoe UI", "Darwin": "Helvetica Neue"}.get(platform.system(), "sans-serif")
 _FONT_MONO = "Courier New" if platform.system() == "Windows" else "monospace"
 
 # ── Designer canvas object colours ────────────────────────────────────────────

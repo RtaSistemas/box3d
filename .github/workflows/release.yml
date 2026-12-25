@@ -154,6 +154,7 @@ jobs:
             --add-data "cli/instructions_template.txt:cli" \
             --additional-hooks-dir hooks \
             --runtime-hook hooks/rthook_imagemagick.py \
+            --add-data "gui/sample_cover.webp:gui" \
             --collect-all customtkinter \
             --collect-all PIL \
             --hidden-import tkinter \
@@ -188,6 +189,7 @@ jobs:
             --add-data "cli/instructions_template.txt;cli" `
             --additional-hooks-dir hooks `
             --runtime-hook hooks/rthook_imagemagick.py `
+            --add-data "gui/sample_cover.webp;gui" `
             --collect-all customtkinter `
             --collect-all PIL `
             --hidden-import tkinter `

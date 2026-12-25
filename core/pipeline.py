@@ -17,9 +17,10 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import cached_property
+from contextlib import contextmanager
+from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
 
@@ -112,7 +113,7 @@ def template_problem(profile: Profile) -> str | None:
     """Why ``template.png`` does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
     try:
-        with _safe_open(profile.template_path) as img:
+        with _share_cpu(), _safe_open(profile.template_path) as img:
             size = img.size
     except Exception as exc:
         return f"template.png cannot be read: {exc}"
@@ -143,15 +144,35 @@ def _index_assets(directory: Path) -> dict[str, Path]:
     return index
 
 
-def missing_marquees(
-    covers_dir: Path, marquees_dir: Path | None, profile: Profile,
-) -> tuple[int, list[str]]:
-    """Return the number of covers and the names of those that would get no game logo."""
-    covers = _find_covers(covers_dir)
-    if "logo_game" in _index_assets(profile.root / "assets"):
-        return len(covers), []
+def scan_covers(covers_dir: Path, marquees_dir: Path | None) -> dict[Path, Path | None]:
+    """Every cover, relative to *covers_dir*, with its marquee or ``None``."""
     marquees = _index_assets(marquees_dir) if marquees_dir else {}
-    return len(covers), [c.stem for c in covers if c.stem.lower() not in marquees]
+    return {cover.relative_to(covers_dir): marquees.get(cover.stem.lower())
+            for cover in _find_covers(covers_dir)}
+
+
+def profile_logo(profile: Profile, slot: str) -> Path | None:
+    """The logo saved in the profile for *slot*: ``top``, ``bottom`` or ``game`` (fallback)."""
+    return _index_assets(profile.root / "assets").get(f"logo_{slot}")
+
+
+def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
+    """
+    Save the image *source* as the logo of *slot*, or remove the logo when it is ``None``.
+
+    Raises when *source* cannot be used; the logo in place then stays.
+    """
+    assets = profile.root / "assets"
+    target = assets / f"logo_{slot}.png"
+    if source is not None:
+        with _share_cpu(), _safe_open(source) as img:
+            data = _encode(img, "png")
+        assets.mkdir(exist_ok=True)
+        write_atomic(target, data, f".{target.name}.tmp")
+    for old in list(assets.glob("*")):
+        if old.stem.lower() == f"logo_{slot}" and old.suffix.lower() in VALID_EXT \
+                and (source is None or old != target):
+            old.unlink()
 
 
 def _is_font(path: Path) -> bool:
@@ -159,6 +180,13 @@ def _is_font(path: Path) -> bool:
         return False
     with path.open("rb") as f:
         return f.read(4) in (b"\x00\x01\x00\x00", b"true", b"OTTO", b"ttcf")
+
+
+@lru_cache(maxsize=1)
+def _read_names(path: Path, _modified: int) -> dict[str, str]:
+    """Keep the last list: the preview needs it again and again, and a MAME DAT is large."""
+    with path.open("rb") as f:
+        return read_names(f)
 
 
 def _find_covers(directory: Path) -> list[Path]:
@@ -169,12 +197,32 @@ def _find_covers(directory: Path) -> list[Path]:
     )
 
 
+def _stem(cover: Path, covers_dir: Path) -> str:
+    """Name of a cover in the results: its path in *covers_dir* without the extension."""
+    return str(cover.relative_to(covers_dir).with_suffix(""))
+
+
+def render_thumbnail(profile: Profile, cover: Path, size: int) -> tuple[tuple[int, int], bytes]:
+    """The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``."""
+    from engine.compositor import compose_cover
+
+    with _share_cpu():
+        box = compose_cover(_safe_open(cover), profile, RenderOptions(),
+                            template_img=_safe_open(profile.template_path))
+        box.transform(resize=f"{size}x{size}>")
+        box.depth = 8
+        return box.size, box.make_blob("rgba")
+
+
 def _pick_cover(directory: Path, name: str) -> Path:
     """The cover called *name* (or containing it); the first one when *name* is empty."""
     covers = _find_covers(directory)
     if not covers:
         raise ValueError(f"No cover images found in {directory}")
     wanted = name.strip().lower()
+    for cover in covers:
+        if wanted == cover.relative_to(directory).as_posix().lower():
+            return cover
     for cover in covers:
         if wanted in (cover.stem.lower(), cover.name.lower()):
             return cover
@@ -195,9 +243,29 @@ def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
         raise
 
 
-def _share_cpu(workers: int) -> None:
-    """Split the CPU between our workers and ImageMagick's own OpenMP threads."""
-    limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+_jobs      = 0        # jobs using ImageMagick now
+_jobs_lock = Lock()
+
+
+@contextmanager
+def _share_cpu(workers: int = 1) -> Iterator[None]:
+    """
+    Split the CPU between our workers and ImageMagick's own OpenMP threads.
+
+    Every job that uses ImageMagick runs inside it.  ImageMagick crashes when the number
+    of threads changes during an operation, so a job that starts beside another (the GUI
+    draws a preview and thumbnails together) keeps the number already set.
+    """
+    global _jobs
+    with _jobs_lock:
+        if _jobs == 0:
+            limits["thread"] = max(1, (os.cpu_count() or 1) // workers)
+        _jobs += 1
+    try:
+        yield
+    finally:
+        with _jobs_lock:
+            _jobs -= 1
 
 
 # ---------------------------------------------------------------------------
@@ -229,11 +297,10 @@ def check_covers(
         raise ValueError("The directory for the small covers must be outside the covers directory")
 
     covers = _find_covers(covers_dir)
-    _share_cpu(workers)
     stats:      dict[Path, CoverStats] = {}
     unreadable: dict[Path, str]        = {}
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with _share_cpu(workers), ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(_measure, path): path.relative_to(covers_dir) for path in covers}
         for done, future in enumerate(as_completed(futures), start=1):
             rel = futures[future]
@@ -285,6 +352,7 @@ class RenderPipeline:
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
+        only:           set[str] | None = None,   # CoverResult.stem of the covers to render
         temp_dir:       Path | None = None,   # legacy param — ignored; kept for API compat
     ) -> None:
         self.profile      = profile
@@ -294,6 +362,7 @@ class RenderPipeline:
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
         self._marquees_explicit  = marquees_dir is not None
+        self._only = only
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
         self._skip_game_logo   = no_logos or no_game_logo
         self._skip_fixed_logos = no_logos or no_fixed_logos
@@ -355,8 +424,7 @@ class RenderPipeline:
             return None
 
     def _load_names(self, path: Path, covers: list[Path]) -> None:
-        with path.open("rb") as f:
-            self._names = read_names(f)
+        self._names = _read_names(path, path.stat().st_mtime_ns)
         unknown = [c.stem for c in covers if c.stem.lower() not in self._names]
         log.info("Names list: %d of %d cover(s) found in %s",
                  len(covers) - len(unknown), len(covers), path)
@@ -375,18 +443,28 @@ class RenderPipeline:
         Nothing is written: a test left in the output folder would be taken for a finished
         cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
         """
+        with _share_cpu():
+            cover, image = self._render_one(name)
+            return cover.name, _encode(image, self.options.output_format)
+
+    def render_preview(self, name: str = "") -> tuple[tuple[int, int], bytes]:
+        """Like ``render_test``, but return ``(size, RGBA pixels)``: encoding takes longer."""
+        with _share_cpu():
+            _, image = self._render_one(name)
+            image.depth = 8
+            return image.size, image.make_blob("rgba")
+
+    def _render_one(self, name: str) -> tuple[Path, Image]:
         cover = _pick_cover(self.covers_dir, name)
         if problems := self._validate():
             raise ValueError("; ".join(problems))
         if self.options.spine_title and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
-        _share_cpu(1)
-        image = self._compose(
+        return cover, self._compose(
             cover, _safe_open(self.profile.template_path),
             None if self._skip_fixed_logos else self._load_logo("top"),
             None if self._skip_fixed_logos else self._load_logo("bottom"),
         )
-        return cover.name, _encode(image, self.options.output_format)
 
     # ------------------------------------------------------------------
     # Main run
@@ -468,26 +546,24 @@ class RenderPipeline:
                 )
 
         total = len(covers)
-        _share_cpu(self.options.workers)
-
         log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
 
-        # --- Pre-load shared assets (once) ---
-        log.info("Pre-loading profile template into memory...")
-        template_img = _safe_open(self.profile.template_path)
+        with _share_cpu(self.options.workers), ThreadPoolExecutor(max_workers=self.options.workers) as pool:
+            # --- Pre-load shared assets (once) ---
+            log.info("Pre-loading profile template into memory...")
+            template_img = _safe_open(self.profile.template_path)
 
-        log.info("Pre-loading spine logos into memory...")
-        top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
-        bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
+            log.info("Pre-loading spine logos into memory...")
+            top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
+            bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
 
-        # --- Circuit Breaker state ---
-        consecutive_errors = 0
-        # Minimum of 3 errors before the percentage branch activates, so a
-        # single bad file in a small batch (≤5 covers) doesn't abort the run.
-        error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
-        breaker_tripped    = False
+            # --- Circuit Breaker state ---
+            consecutive_errors = 0
+            # Minimum of 3 errors before the percentage branch activates, so a
+            # single bad file in a small batch (≤5 covers) doesn't abort the run.
+            error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
+            breaker_tripped    = False
 
-        with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             futures = {
                 pool.submit(
                     self._process_one, path, template_img,
@@ -593,7 +669,7 @@ class RenderPipeline:
         Checks stop_event before starting work for cooperative cancellation.
         """
         rel  = cover_path.relative_to(self.covers_dir)
-        stem = str(rel.with_suffix(""))  # relative path used by GUI preview to locate output
+        stem = _stem(cover_path, self.covers_dir)
         t0   = time.perf_counter()
 
         if stop_event is not None and stop_event.is_set():
@@ -656,6 +732,8 @@ class RenderPipeline:
 
     def _collect(self) -> list[Path]:
         files = _find_covers(self.covers_dir)
+        if self._only is not None:
+            files = [f for f in files if _stem(f, self.covers_dir) in self._only]
         log.info("Covers found: %d", len(files))
         return files
 

@@ -1,0 +1,406 @@
+"""
+gui/widgets.py — Building blocks of the Control tab
+=====================================================
+Small widgets with the colours of the application.  None of them knows about
+profiles, folders or rendering; they only show values and report clicks.
+"""
+from __future__ import annotations
+
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import font as tkfont
+from tkinter import ttk
+
+import customtkinter as ctk
+from PIL import Image, ImageOps, ImageTk
+
+from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN
+from .fonts import F, get_scale, on_scale
+
+
+def button(parent: tk.Misc, text: str, command: Callable[[], object], **options) -> ctk.CTkButton:
+    """A button with an outline; *options* override the look."""
+    look = dict(height=28, width=20, corner_radius=6, border_width=1, border_color=_BORDER,
+                fg_color=_PANEL2, hover_color=_BORDER, text_color=_TEXT, font=F(12))
+    return ctk.CTkButton(parent, text=text, command=command, **(look | options))
+
+
+def section(parent: tk.Misc, title: str) -> ctk.CTkFrame:
+    """A title with a card below it.  Returns the card; its ``header`` takes extra buttons."""
+    header = ctk.CTkFrame(parent, fg_color="transparent")
+    header.pack(fill="x", padx=12, pady=(8, 3))
+    ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_DIM, height=20).pack(side="left")
+    card = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=8)
+    card.pack(fill="x", padx=12)
+    card.header = header
+    return card
+
+
+def row(parent: tk.Misc) -> ctk.CTkFrame:
+    """One line of a card."""
+    frame = ctk.CTkFrame(parent, fg_color="transparent")
+    frame.pack(fill="x", padx=10, pady=4)
+    return frame
+
+
+def switches(parent: tk.Misc, *items: tuple[str, ctk.BooleanVar]) -> list[ctk.CTkSwitch]:
+    """On/off switches side by side."""
+    line = row(parent)
+    made = []
+    for column, (text, var) in enumerate(items):
+        line.grid_columnconfigure(column, weight=1, uniform="switch")
+        made.append(switch(line, text, var))
+        made[-1].grid(row=0, column=column, sticky="w")
+    return made
+
+
+def switch(parent: tk.Misc, text: str, var: ctk.BooleanVar) -> ctk.CTkSwitch:
+    return ctk.CTkSwitch(
+        parent, text=text, variable=var, width=30, height=22, switch_width=30, switch_height=16,
+        fg_color=_BORDER, progress_color="#00a9b9", button_color=_TEXT, button_hover_color="#ffffff",
+        text_color=_TEXT, font=F(12),
+    )
+
+
+def dropdown(parent: tk.Misc, label: str, var: ctk.StringVar, values: list[str],
+             editable: bool = False) -> ctk.CTkFrame:
+    """A label and a list of choices; *editable* accepts other values too."""
+    frame = ctk.CTkFrame(parent, fg_color="transparent")
+    ctk.CTkLabel(frame, text=label, font=F(12), text_color=_DIM, width=52, anchor="w").pack(side="left")
+    ctk.CTkComboBox(
+        frame, variable=var, values=values, width=86, height=26,
+        state="normal" if editable else "readonly",
+        fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1,
+        text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
+    ).pack(side="left", fill="x", expand=True)
+    return frame
+
+
+class ValueSlider(ctk.CTkFrame):
+    """
+    A slider with a field for the exact number, both tied to the text in *var*.
+
+    With *default*, *var* can also be ``"auto"``: the widget then shows the number
+    that *default* returns and lights the "auto" button.
+    """
+
+    def __init__(self, parent: tk.Misc, label: str, var: ctk.StringVar, top: float,
+                 decimals: int = 0, default: Callable[[], float] | None = None) -> None:
+        super().__init__(parent, fg_color="transparent")
+        self.pack(fill="x", padx=10, pady=4)
+        self._var, self._top, self._decimals, self._default = var, top, decimals, default
+        self._typing = False
+
+        ctk.CTkLabel(self, text=label, font=F(12), text_color=_TEXT, width=62, anchor="w").pack(side="left")
+        self.entry = ctk.CTkEntry(self, width=48, height=24, justify="center", fg_color=_BG,
+                                  border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+        self.entry.pack(side="right", padx=(8, 0))
+        if default is not None:
+            self._auto = button(self, "auto", lambda: var.set("auto"), height=22, font=F(11))
+            self._auto.pack(side="right", padx=(8, 0))
+        self.slider = ctk.CTkSlider(
+            self, from_=0, to=top, number_of_steps=100 if decimals else int(top), height=14,
+            button_color=_ACCENT, button_hover_color=_TEXT, progress_color=_ACCENT, fg_color=_BORDER,
+            command=self._set,
+        )
+        self.slider.pack(side="left", fill="x", expand=True)
+
+        self.entry.bind("<KeyRelease>", self._typed)
+        for event in ("<Return>", "<FocusOut>"):
+            self.entry.bind(event, self._finish)
+        var.trace_add("write", self.refresh)
+        self.refresh()
+
+    def refresh(self, *_) -> None:
+        """Show what is in the variable."""
+        auto  = self._default is not None and self._var.get() == "auto"
+        value = self._default() if auto else self._number(self._var.get())
+        if self._default is not None:
+            self._auto.configure(border_color=_ACCENT if auto else _BORDER,
+                                 text_color=_ACCENT if auto else _DIM)
+        if value is None:
+            return
+        self.slider.set(min(value, self._top))
+        if not self._typing:
+            self.entry.delete(0, "end")
+            self.entry.insert(0, f"{value:.{self._decimals}f}")
+
+    def _number(self, text: str) -> float | None:
+        try:
+            return float(text.replace(",", "."))
+        except ValueError:
+            return None
+
+    def _set(self, value: float) -> None:
+        text = f"{min(max(value, 0), self._top):.{self._decimals}f}"
+        if text != self._var.get():
+            self._var.set(text)
+
+    def _typed(self, _event: object = None) -> None:
+        """Use the number at once: a click on another button does not leave the field."""
+        value = self._number(self.entry.get())
+        if value is not None and 0 <= value <= self._top:
+            self._typing = True
+            # The number of "auto" is only shown; walking through it must not fix it.
+            if not (self._var.get() == "auto" and value == self._default()):
+                self._set(value)
+            self._typing = False
+
+    def _finish(self, _event: object = None) -> None:
+        self._typed()
+        self.refresh()
+
+
+class CoverList(ctk.CTkFrame):
+    """
+    The covers of a folder, with search, filters and a note beside each name.
+
+    A ``ttk.Treeview`` draws only the visible lines, so thousands of covers are no problem.
+    """
+
+    _FILTERS = ("All", "No marquee", "Small", "Failed")
+    _RESULTS = {"ok": "✓", "skip": "skipped", "dry": "dry run", "error": "failed"}
+
+    def __init__(self, parent: tk.Misc, on_select: Callable[[Path], None]) -> None:
+        super().__init__(parent, fg_color="transparent")
+        self._on_select = on_select
+        self.marquees: dict[Path, Path | None] = {}   # every cover and its marquee
+        self.problems: dict[Path, str]         = {}   # what the check found, in one word
+        self.results:  dict[Path, str]         = {}   # status in the last batch
+        self.selected: Path | None             = None
+        self._filter = "All"
+        self._labels: list[str] = []
+
+        self._search = ctk.StringVar()
+        entry = ctk.CTkEntry(self, height=28, placeholder_text="Search…", fg_color=_BG,
+                             border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+        entry.pack(fill="x", pady=(0, 4))
+        entry.bind("<KeyRelease>", lambda _e: self._search.set(entry.get()))
+        self._search.trace_add("write", lambda *_: self._fill())
+
+        self._chips = ctk.CTkSegmentedButton(
+            self, height=24, font=F(11), fg_color=_PANEL, unselected_color=_PANEL2,
+            unselected_hover_color=_BORDER, selected_color="#0d5563", selected_hover_color="#0d5563",
+            text_color=_TEXT, command=self._choose_filter,
+        )
+        self._chips.pack(anchor="w", pady=(0, 4))
+
+        # The native themes of Windows and macOS ignore the colours.
+        style = ttk.Style(self)
+        style.theme_use("default")
+        style.layout("Covers.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        style.map("Covers.Treeview", background=[("selected", "#0d3a44")])
+        self._style = style
+        self._font  = tkfont.Font(self, family=F(12).cget("family"))
+        self._size  = 0
+
+        self.tree = ttk.Treeview(self, style="Covers.Treeview", show="", selectmode="browse",
+                                 columns=("name", "note"))
+        self.tree.column("name", stretch=True, width=60, minwidth=60)
+        self.tree.column("note", stretch=False, anchor="e")
+        self.tree.tag_configure("error", foreground=_ERROR)
+        self.tree.tag_configure("warn",  foreground=_WARN)
+        bar = ctk.CTkScrollbar(self, command=self.tree.yview, width=14,
+                               button_color=_BORDER, button_hover_color=_DIM)
+        self.tree.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self._picked)
+        self.tree.bind("<Configure>", self.fit_text)
+        on_scale(self.fit_text)
+        self._fill()
+
+    def fit_text(self, _event: object = None) -> None:
+        """Follow the text size (A- / A+) and the display scaling; ttk does neither."""
+        scale = ctk.ScalingTracker.get_widget_scaling(self)
+        size  = round(12 * get_scale() * scale)
+        if size == self._size:
+            return
+        self._size = size
+        self._font.configure(size=-size)
+        self._style.configure(
+            "Covers.Treeview", font=self._font, background=_PANEL, fieldbackground=_PANEL,
+            foreground=_TEXT, borderwidth=0, rowheight=self._font.metrics("linespace") + round(6 * scale))
+        note = self._font.measure("small, marquee") + 8
+        self.tree.column("note", width=note)
+        self.tree.column("name", width=max(60, self.tree.winfo_width() - note))
+
+    def set_covers(self, marquees: dict[Path, Path | None]) -> None:
+        """Show another folder.  Notes about covers that are gone are dropped."""
+        self.marquees = marquees
+        self.problems = {c: p for c, p in self.problems.items() if c in marquees}
+        self.results  = {c: r for c, r in self.results.items() if c in marquees}
+        if self.selected not in marquees:
+            self.selected = next(iter(marquees), None)
+        self._fill()
+
+    def set_problems(self, problems: dict[Path, str]) -> None:
+        self.problems = problems
+        self._fill()
+
+    def clear_results(self) -> None:
+        self.results = {}
+        self._fill()
+
+    def set_result(self, cover: Path, status: str) -> None:
+        self.results[cover] = status
+        if self.tree.exists(iid := cover.as_posix()):
+            self.tree.item(iid, values=self._texts(cover), tags=self._tag(cover))
+        if status == "error":
+            self._show_filters()
+
+    def _matches(self, cover: Path, which: str) -> bool:
+        return {
+            "All":        True,
+            "No marquee": self.marquees[cover] is None,
+            "Small":      self.problems.get(cover) == "small",
+            "Failed":     self.results.get(cover) == "error",
+        }[which]
+
+    def _show_filters(self) -> None:
+        counts = {f: sum(self._matches(c, f) for c in self.marquees) for f in self._FILTERS}
+        if not counts[self._filter]:
+            self._filter = "All"
+        labels = {f: f"{f} {n}" for f, n in counts.items() if n or f == "All"}
+        if list(labels.values()) != self._labels:
+            self._labels = list(labels.values())
+            self._chips.configure(values=self._labels)
+        self._chips.set(labels[self._filter])
+
+    def _choose_filter(self, label: str) -> None:
+        self._filter = label.rsplit(" ", 1)[0]
+        self._fill()
+
+    def _texts(self, cover: Path) -> tuple[str, str]:
+        note = self._RESULTS.get(self.results.get(cover, ""))
+        if note is None:
+            found = [self.problems.get(cover), "marquee" if self.marquees[cover] else None]
+            note  = ", ".join(filter(None, found))
+        return cover.with_suffix("").as_posix(), note
+
+    def _tag(self, cover: Path) -> str:
+        if status := self.results.get(cover):
+            return "error" if status == "error" else ""
+        return "warn" if cover in self.problems else ""
+
+    def _fill(self) -> None:
+        self._show_filters()
+        wanted = self._search.get().strip().lower()
+        self.tree.delete(*self.tree.get_children())
+        for cover in self.marquees:
+            if wanted in cover.with_suffix("").as_posix().lower() and self._matches(cover, self._filter):
+                self.tree.insert("", "end", iid=cover.as_posix(),
+                                 values=self._texts(cover), tags=self._tag(cover))
+        if self.selected and self.tree.exists(iid := self.selected.as_posix()):
+            self.tree.selection_set(iid)
+            self.tree.see(iid)
+
+    def _picked(self, _event: object) -> None:
+        chosen = self.tree.selection()
+        if chosen and Path(chosen[0]) != self.selected:
+            self.selected = Path(chosen[0])
+            self._on_select(self.selected)
+
+
+class PreviewPane(ctk.CTkFrame):
+    """A picture as large as the space allows, over a background that the user can change."""
+
+    BACKGROUNDS = ("#c9ced6", "#ffffff", "#000000")
+
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent, fg_color=self.BACKGROUNDS[0], corner_radius=10)
+        self.image: Image.Image | None = None
+        self._title = ""
+        self._photo: ImageTk.PhotoImage | None = None
+        self._timer: str | None = None
+
+        self._view = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self._view.pack(fill="both", expand=True, padx=8, pady=8)
+        self._view.bind("<Configure>", self._resized)
+        self._view.bind("<Button-1>", self.enlarge)
+
+        self._name_lbl = ctk.CTkLabel(self, text="", font=F(12), fg_color=_PANEL, bg_color="transparent",
+                                  text_color=_TEXT, corner_radius=6, height=26)
+        self._message = ctk.CTkLabel(self, text="", font=F(13), text_color=_TEXT, fg_color=_PANEL,
+                                     corner_radius=8, wraplength=420)
+        tools = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=6)
+        tools.place(relx=1, x=-12, y=12, anchor="ne")
+        ctk.CTkLabel(tools, text="Background", font=F(11), text_color=_DIM, height=26).pack(side="left", padx=(8, 4))
+        self._swatches = {}
+        for color in self.BACKGROUNDS:
+            self._swatches[color] = ctk.CTkButton(
+                tools, text="", width=18, height=18, corner_radius=4, border_width=2,
+                fg_color=color, hover_color=color, command=lambda c=color: self.set_background(c))
+            self._swatches[color].pack(side="left", padx=(0, 6))
+        self._enlarge = button(self, "Enlarge", self.enlarge, fg_color=_PANEL, border_width=0)
+        self.set_background(self.BACKGROUNDS[0])
+
+    @property
+    def background(self) -> str:
+        return self._background
+
+    def set_background(self, color: str) -> None:
+        self._background = color if color in self.BACKGROUNDS else self.BACKGROUNDS[0]
+        self.configure(fg_color=self._background)
+        self._view.configure(bg=self._background)
+        for shade, swatch in self._swatches.items():
+            swatch.configure(border_color=_ACCENT if shade == self._background else _DIM)
+
+    def show(self, image: Image.Image, title: str) -> None:
+        self.image, self._title = image, title
+        self._message.place_forget()
+        self._name_lbl.configure(text=title)
+        self._name_lbl.place(x=12, y=12)
+        self._enlarge.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
+        self._paint()
+
+    def say(self, text: str, keep: bool = False) -> None:
+        """Show a message, over the picture when *keep* is set and in its place otherwise."""
+        if not keep:
+            self.image = None
+            self._view.delete("all")
+            self._name_lbl.place_forget()
+            self._enlarge.place_forget()
+        self._message.configure(text=text)
+        self._message.place(relx=.5, rely=1 if keep else .5, y=-14 if keep else 0,
+                            anchor="s" if keep else "center")
+
+    def _resized(self, _event: object) -> None:
+        if self._timer:
+            self.after_cancel(self._timer)
+        self._timer = self.after(80, self._paint)
+
+    def _paint(self) -> None:
+        self._timer = None
+        w, h = self._view.winfo_width(), self._view.winfo_height()
+        if self.image is None or w < 10 or h < 10:
+            return
+        img = self.image.copy()
+        img.thumbnail((w, h), Image.LANCZOS)
+        self._photo = ImageTk.PhotoImage(img)
+        self._view.delete("all")
+        self._view.create_image(w // 2, h // 2, image=self._photo)
+
+    def enlarge(self, _event: object = None) -> None:
+        """Open the picture in a window as large as the screen allows."""
+        if self.image is None:
+            return
+        win = ctk.CTkToplevel(self)
+        win.title(self._title or "Preview")
+        img = self.image.copy()
+        img.thumbnail((int(win.winfo_screenwidth() * .85), int(win.winfo_screenheight() * .85)),
+                      Image.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        lbl = tk.Label(win, image=photo, bg=self._background, borderwidth=0)
+        lbl.image = photo  # prevent GC
+        lbl.pack(fill="both", expand=True)
+        for event in ("<Button-1>", "<Escape>"):
+            win.bind(event, lambda _e: win.destroy())
+        win.after(200, win.focus_force)
+
+
+def fitted(image: Image.Image, width: int, height: int) -> ctk.CTkImage:
+    """*image* centred in *width* × *height*, for a CustomTkinter widget."""
+    # Twice the size keeps it sharp on screens scaled up to 200 %.
+    return ctk.CTkImage(ImageOps.pad(image, (width * 2, height * 2), Image.LANCZOS), size=(width, height))

@@ -21,9 +21,9 @@ import os
 import sys
 from pathlib import Path
 
-# Every format the pipeline reads or writes, plus "magick": ImageMagick finds
-# the coder directory by looking for that module.
-_CODERS = ("magick", "png", "jpeg", "webp", "bmp", "tiff")
+# Every format the pipeline reads or writes ("rgb" are the pixels for the GUI), plus
+# "magick": ImageMagick finds the coder directory by looking for that module.
+_CODERS = ("magick", "png", "jpeg", "webp", "bmp", "tiff", "rgb")
 
 binaries: list[tuple[str, str]] = []
 datas:    list[tuple[str, str]] = []

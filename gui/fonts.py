@@ -22,15 +22,20 @@ Usage::
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import customtkinter as ctk
 
-from gui.constants import _FONT_MONO
+from gui.constants import _FONT_UI
 
 _SCALE_MIN  = 0.8
 _SCALE_MAX  = 1.5
 _SCALE_STEP = 0.1
+_MIN_SIZE   = 11    # smaller text is hard to read, whatever the caller asks for
 
 _scale: float = 1.0
+
+_listeners: list[Callable[[], None]] = []
 
 # (font_object, base_size, weight, family)
 _registry: list[tuple[ctk.CTkFont, int, str, str]] = []
@@ -42,9 +47,10 @@ def init_scale(scale: float) -> None:
     _scale = max(_SCALE_MIN, min(_SCALE_MAX, float(scale)))
 
 
-def F(size: int, weight: str = "normal", family: str = _FONT_MONO) -> ctk.CTkFont:
+def F(size: int, weight: str = "normal", family: str = _FONT_UI) -> ctk.CTkFont:
     """Create and register a scalable CTkFont."""
-    font = ctk.CTkFont(family=family, size=max(8, int(size * _scale)), weight=weight)
+    size = max(size, _MIN_SIZE)
+    font = ctk.CTkFont(family=family, size=int(size * _scale), weight=weight)
     _registry.append((font, size, weight, family))
     return font
 
@@ -54,7 +60,15 @@ def set_scale(scale: float) -> None:
     global _scale
     _scale = max(_SCALE_MIN, min(_SCALE_MAX, float(scale)))
     for font, base, weight, family in _registry:
-        font.configure(family=family, size=max(8, int(base * _scale)), weight=weight)
+        font.configure(family=family, size=int(base * _scale), weight=weight)
+    for listener in _listeners:
+        listener()
+
+
+def on_scale(listener: Callable[[], None]) -> None:
+    """Call *listener* now and whenever the scale changes, to resize what holds text."""
+    _listeners.append(listener)
+    listener()
 
 
 def get_scale() -> float:
