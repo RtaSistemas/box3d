@@ -38,13 +38,13 @@ def imagemagick_error() -> str | None:
 
 def write_imagemagick_diagnostic(log_dir: Path) -> Path:
     """
-    Write *log_dir*/imagemagick_diagnostic_<ts>.log and return its path.
+    Write *log_dir*/imagemagick_diagnostic.log and return its path.
 
-    Always writes (success and failure) so both states are archived.
+    Each start replaces the file, so the reports do not collect in the folder.
     Never raises on a disk error: diagnostics must not block a render.
     """
     now      = datetime.now()
-    out_path = log_dir / f"imagemagick_diagnostic_{now:%Y%m%d_%H%M%S}.log"
+    out_path = log_dir / "imagemagick_diagnostic.log"
 
     lines = [
         f"box3d ImageMagick diagnostic — {now.isoformat()}",

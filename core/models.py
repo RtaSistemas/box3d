@@ -142,7 +142,7 @@ class ProfileGeometry:
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
         if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
-            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb colour")
+            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb color")
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
 

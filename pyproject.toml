@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name        = "box3d"
 version     = "3.0.8rc1"
-description = "Arcade game 3D box art generator — plugin profiles, rendered with ImageMagick"
+description = "Makes 3D box pictures from flat game covers"
 readme      = "README.md"
 license     = { text = "MIT" }
 requires-python = ">=3.11"
-keywords    = ["arcade", "retrogaming", "box-art", "image-processing", "imagemagick"]
+keywords    = ["retrogaming", "box-art", "3d-box", "emulation", "arcade", "imagemagick"]
 
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -36,9 +36,9 @@ box3d     = "cli.main:main"
 box3d-gui = "gui.app:main"
 
 [project.urls]
-Homepage   = "https://github.com/Rtasistemas/box3d"
-Repository = "https://github.com/Rtasistemas/box3d"
-Issues     = "https://github.com/Rtasistemas/box3d/issues"
+Homepage   = "https://github.com/RtaSistemas/box3d"
+Repository = "https://github.com/RtaSistemas/box3d"
+Issues     = "https://github.com/RtaSistemas/box3d/issues"
 
 [tool.setuptools.packages.find]
 where  = ["."]

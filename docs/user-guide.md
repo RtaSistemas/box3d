@@ -1,0 +1,335 @@
+# User guide
+
+This guide tells you how to make 3D boxes with the window and with the command line.
+
+**Contents**
+
+1. [Words in this guide](#1-words-in-this-guide)
+2. [Prepare your files](#2-prepare-your-files)
+3. [Use the window](#3-use-the-window)
+4. [Use the command line](#4-use-the-command-line)
+5. [Options with pictures](#5-options-with-pictures)
+6. [Examine the covers](#6-examine-the-covers)
+7. [Table of all options](#7-table-of-all-options)
+8. [Find the cause of a problem](#8-find-the-cause-of-a-problem)
+
+---
+
+## 1. Words in this guide
+
+| Word | Meaning |
+|---|---|
+| Cover | The flat picture of the front of the game box |
+| Spine | The narrow side of the box |
+| Marquee | The logo of one game. box3d puts it on the spine |
+| Profile | A box type, for example `dvd` or `snes` |
+| Template | The picture of the empty box in a profile |
+| Render | To make the box pictures |
+
+---
+
+## 2. Prepare your files
+
+On the first start, box3d makes these folders next to the program:
+
+```
+data/
+├── inputs/
+│   ├── covers/       your covers
+│   └── marquees/     your game logos (optional)
+└── output/
+    ├── converted/    the finished boxes
+    └── logs/         reports
+```
+
+1. Put the covers in `data/inputs/covers/`. The folder can contain other folders. The output has the same folders.
+2. If you have game logos, put them in `data/inputs/marquees/`.
+3. Give each logo the file name of its cover. The extension can be different.
+   For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
+
+![The cover, the marquee and the box have the same name](images/files.webp)
+
+box3d reads WebP, PNG, JPG, BMP and TIFF files. It examines the contents of a file, not only its name.
+
+You can also use different folders. Select them in the window, or use `--input`, `--marquees-dir` and `--output`.
+The output folder must be outside the folder with the covers. Thus box3d cannot replace a cover.
+
+---
+
+## 3. Use the window
+
+Start `box3d-gui`. The window has two tabs:
+
+- **Control** makes the boxes.
+- **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
+
+![The Control tab with six numbered areas](images/gui-control.webp)
+
+| Area | Function |
+|---|---|
+| 1. Profile | Shows the box type. Click **Change** to select a different one |
+| 2. Paths | The folders for covers, output and marquees, and the optional names list |
+| 3. Covers | The list of covers, with search and filters |
+| 4. Preview | The finished box of the selected cover |
+| 5. Progress | **Start render**, the progress, the messages and **Open output** |
+| 6. Options | All options of the spine, the effects, the color and the output |
+
+### Make the boxes
+
+1. Click **Change** and select a profile.
+
+   ![The pictures of all profiles](images/gui-profiles.webp)
+
+2. In **Paths**, make sure that the folders are correct. To select a folder, click **…**.
+3. Click a cover in the list. The preview shows its finished box.
+4. Change the options. The preview changes immediately.
+5. Click **Start render**.
+6. When the render is complete, click **Open output**.
+
+If a cover has a problem, box3d continues with the other covers. The log shows the cause.
+Correct the file, then click **Retry failed**. box3d then renders only these covers.
+
+![One cover failed: the log shows the cause and the button Retry failed](images/gui-done.webp)
+
+To stop a render, click **Cancel**. The boxes that are complete stay in the output folder.
+
+### Set the spine logos
+
+The spine has space for three logos. **Spine logos** has one line for each logo:
+
+| Line | Logo | Where box3d keeps it |
+|---|---|---|
+| Top | The same logo on all boxes | In the profile |
+| Game | The marquee of each game | In the marquees folder |
+| Fallback | Used when a game has no marquee | In the profile |
+| Bottom | The same logo on all boxes | In the profile |
+
+Click **Choose…** to put a logo in the profile. Click **Remove** to delete it. Use the switch to hide a logo
+without a deletion.
+
+### More functions
+
+- **Enlarge** shows the preview in the full window.
+- **Background** changes the color behind the preview. The output stays transparent.
+- **A-** and **A+** change the size of the text.
+- **auto** beside **Darken** uses the value from the profile.
+- box3d keeps your options for the next start.
+
+---
+
+## 4. Use the command line
+
+```bash
+box3d render --profile <name>    # make the boxes
+box3d check --profile <name>     # examine the covers
+box3d profiles list              # show the profiles
+box3d profiles validate          # find the profiles that have a problem
+```
+
+`--help` shows the options of a command. For example: `box3d render --help`.
+
+Recommended procedure for a new collection:
+
+```mermaid
+flowchart TD
+    A["box3d check -p dvd"] --> B{Problems?}
+    B -- Yes --> C["Replace or enlarge the covers"] --> A
+    B -- No --> D["box3d render -p dvd --test"]
+    D --> E{Good result?}
+    E -- No --> F["Change the options"] --> D
+    E -- Yes --> G["box3d render -p dvd"]
+    G --> H["Later: add --skip-existing<br/>to make only the new boxes"]
+```
+
+- `--test` renders one cover to `box3d-test.webp` in the output folder, then stops.
+  `--test zelda` uses the cover with "zelda" in its name.
+- `--dry-run` shows the list of covers, but makes no boxes.
+- `--skip-existing` keeps each box that is in the output folder. If you change an option, do not use it.
+- `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
+- The exit code is 0 if all operations were successful. It is 1 if there was a problem.
+
+box3d stops the batch when there are too many errors. This occurs after more than 10 consecutive errors.
+It also occurs when more than 20 % of the covers have an error. The second limit is never less than 3 errors.
+
+---
+
+## 5. Options with pictures
+
+The names in the pictures are command line options. The window has the same options in area 6.
+
+### Spine background
+
+By default, the spine shows a part of the cover. box3d applies a blur and a dark layer to it.
+
+**`--blur-radius`** (0 to 100) sets the blur.
+
+![Blur 0, 8, 20 and 60](images/blur.webp)
+
+**`--darken`** (0 to 255) sets the dark layer. Each profile has its own default value.
+
+![Darken 0, 60, 180 and 230](images/darken.webp)
+
+**`--spine-source`** selects the part of the cover.
+
+![The left, center and right parts of the cover](images/source.webp)
+
+Some profiles have a spine with a plain color, for example `snes`, `switch` and `wii`.
+These three options do not change such a spine.
+
+### Cover fit
+
+**`--cover-fit`** is important when the cover does not have the shape of the box.
+
+![A wide cover with stretch, fit and crop](images/fit.webp)
+
+### Logos on the spine
+
+![The effect of the six logo options](images/logos.webp)
+
+- `--top-logo` and `--bottom-logo` use a different file for this render. The profile does not change.
+- `--no-rotate` keeps the logos upright.
+- `--no-spine` shows the box without the spine artwork. The template keeps its own edges and colors.
+
+### Game title
+
+**`--spine-title`** writes the title on a spine that has no marquee and no fallback logo.
+
+![A short title, a long title, a dark spine and a light spine](images/title.webp)
+
+The text comes from the file name. box3d removes the parts in brackets:
+`Iron Lion, The (USA) [!].webp` becomes "The Iron Lion".
+
+If your files have short names, for example `ironlion.webp`, use a names list:
+
+```bash
+box3d render -p mvs --title-names gamelist.xml
+```
+
+The list can be an EmulationStation `gamelist.xml` file. It can also be a MAME or FinalBurn Neo DAT file in XML format.
+
+The default font does not have all characters, for example Japanese characters.
+To use a different font, add `--title-font my-font.ttf`.
+
+### Shadow and reflection
+
+**`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
+
+![No effect, shadow, reflection and the two effects](images/ground.webp)
+
+### Color and light of the box
+
+**`--rgb`** multiplies the red, green and blue values of the template. It does not change the cover.
+**`--template-opacity`** decreases the light and the edges of the template.
+
+![Three RGB values and a weak template](images/rgb.webp)
+
+### Sharpness
+
+**`--warp-kernel`** selects the filter for the perspective. The default filter is the nearest to the initial artwork.
+
+![The four filters, enlarged](images/kernel.webp)
+
+---
+
+## 6. Examine the covers
+
+`box3d check` finds covers that can give a bad result. It changes nothing.
+
+![Examples of the problems](images/check.webp)
+
+| Message | Meaning | Solution |
+|---|---|---|
+| small | The cover has too few pixels for this box | Get a larger picture, or enlarge it |
+| wrong shape | The proportions are not those of the box | Use `--cover-fit crop`, or a different profile |
+| blurry | The picture has no sharp edges | Get a better picture |
+| blank | The picture has only one color | Replace the file |
+| unreadable | The file is damaged, or it is not a picture | Replace the file |
+| look alike | Two or more covers are almost the same | Make sure that the names are correct |
+| same output file | Two covers differ only in the extension | Remove one of them |
+
+In the window, click **Check covers**. The list then shows the problem of each cover.
+
+<img src="images/gui-check.webp" alt="The list of covers after a check" width="316">
+
+To enlarge small covers, use a different program:
+
+1. Enter `box3d check -p dvd --copy-small small-covers`, or click **Copy small to…** in the window.
+2. Enlarge the files in the folder `small-covers` with your program.
+3. Copy the files back to the covers folder.
+4. Do the check again.
+
+---
+
+## 7. Table of all options
+
+Put these options **before** the command:
+
+| Option | Function | Default |
+|---|---|---|
+| `--profiles-dir <dir>` | Folder with the profiles | `profiles/` next to the program |
+| `-v`, `--verbose` | Show more messages | Off |
+| `--log-file <file>` | Also write the messages to a file. `""` = `data/output/logs/box3d.log` | Off |
+
+Example: `box3d --verbose render -p mvs`.
+
+### `box3d render`
+
+| Option | Function | Default |
+|---|---|---|
+| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `-o`, `--output <dir>` | Folder for the boxes | `data/output/converted` |
+| `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
+| `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
+| `-b`, `--blur-radius <n>` | Blur of the spine background, 0 to 100 | 20 |
+| `-d`, `--darken <n>` | Dark layer on the spine background, 0 to 255 | Set by the profile, usually 180 |
+| `--spine-source <side>` | `left`, `center` or `right` part of the cover | Set by the profile |
+| `--no-spine` | No spine artwork | Off |
+| `--top-logo <file>` | Different top logo | Logo of the profile |
+| `--bottom-logo <file>` | Different bottom logo | Logo of the profile |
+| `-r`, `--no-rotate` | Do not rotate the logos | Off |
+| `-l`, `--no-logos` | No logos | Off |
+| `--no-game-logo` | No game logo and no title | Off |
+| `--no-fixed-logos` | No top and bottom logos | Off |
+| `--spine-title` | Write the game title when there is no game logo | Off |
+| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
+| `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
+| `--shadow` | Soft shadow on the ground | Off |
+| `--reflection` | Reflection below the box | Off |
+| `-R`, `--rgb <R,G,B>` | Color of the template, 0 to 5 for each value | `1,1,1` |
+| `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
+| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `-s`, `--skip-existing` | Skip the covers that have a box | Off |
+| `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
+| `--dry-run` | Show the list, make no boxes | Off |
+| `--test [GAME]` | Render one cover, then stop | Off |
+
+### `box3d check`
+
+| Option | Function | Default |
+|---|---|---|
+| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
+| `--copy-small <dir>` | Copy the small covers to this folder | Off |
+
+---
+
+## 8. Find the cause of a problem
+
+| Problem | Cause and solution |
+|---|---|
+| "ImageMagick is not available" | You use the source code and ImageMagick is missing. [Install it](../README.md#installation-from-the-source-code) |
+| "Profile … not found" | Enter `box3d profiles list`. Use a name from this list |
+| A profile is not in the list | Enter `box3d profiles validate`. The message shows the cause |
+| "The output directory must be outside the covers directory" | Select a different output folder |
+| The game logo is not on the spine | The file names are different. The logo and the cover must have the same name |
+| The title is not on the spine | The game has a logo, or the font does not have the characters. Use `--title-font` |
+| The cover looks too wide or too narrow | Use `--cover-fit crop` |
+| The boxes did not change after a new option | Remove `--skip-existing`, or set **Skip existing** to off |
+| "Too many errors: the batch was stopped" | Many covers have an error. Read the log and correct the first one |
+
+Each start writes `data/output/logs/imagemagick_diagnostic.log`. It contains the versions of the program parts.
+If you [report a problem](https://github.com/RtaSistemas/box3d/issues), include this file.
+It contains names of folders on your computer. Read it before you send it.

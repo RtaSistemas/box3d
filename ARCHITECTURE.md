@@ -1,504 +1,405 @@
-# box3d — Arquitetura e Fluxos de Execução
+# Architecture
 
-## Visão Geral
+This document shows how the code of box3d operates.
 
-box3d é estruturado em três camadas rígidas. Nenhuma camada pode importar de uma camada superior:
+**Contents**
 
-```
-cli/ | gui/          ←  entrypoints (independentes)
-         ↓
-      core/           ←  domínio: tipos imutáveis + orquestração
-         ↓
-      engine/         ←  renderização pura (sem I/O, sem estado)
-```
-
----
-
-## 1. Mapa de Módulos
-
-```mermaid
-graph TD
-    subgraph Entrypoints
-        CLI["cli/main.py<br/>argparse + handlers"]
-        GUI["gui/app.py<br/>CTk window"]
-    end
-
-    subgraph Core
-        BOOT["cli/bootstrap.py<br/>path resolution"]
-        REG["core/registry.py<br/>ProfileRegistry"]
-        PIPE["core/pipeline.py<br/>RenderPipeline"]
-        TIT["core/titles.py<br/>title_from_stem() · read_names()"]
-        TRI["core/triage.py<br/>build_report()"]
-        MOD["core/models.py<br/>Profile · RenderOptions<br/>RenderSummary · CoverResult"]
-    end
-
-    subgraph Engine ["Engine (pure functions, no I/O)"]
-        COMP["engine/compositor.py<br/>compose_cover()"]
-        SPIN["engine/spine_builder.py<br/>build_spine()"]
-        PERSP["engine/perspective.py<br/>warp()"]
-        MEAS["engine/measure.py<br/>measure()"]
-        TITLE["engine/title.py<br/>render_title()"]
-        GROUND["engine/ground.py<br/>add_ground()"]
-        BLEND["engine/blending.py<br/>screen_over · color matrix · alpha"]
-    end
-
-    subgraph GUI_Tabs ["GUI Tabs"]
-        CTRL["gui/control_tab.py<br/>ControlTab"]
-        PICK["gui/profile_picker.py<br/>ProfilePicker"]
-        WID["gui/widgets.py<br/>CoverList · PreviewPane · ValueSlider · SaveQuestion"]
-        DSN["gui/designer_tab.py<br/>DesignerTab"]
-        DSN_ENG["gui/designer_engine.py<br/>zoom · pan · hit-test · logo spaces"]
-        FONTS["gui/fonts.py<br/>font registry"]
-    end
-
-    CLI --> BOOT
-    CLI --> REG
-    CLI --> PIPE
-    GUI --> BOOT
-    GUI --> CTRL
-    GUI --> DSN
-    DSN --> WID
-    DSN --> PIPE
-    DSN --> REG
-    CTRL --> PICK
-    CTRL --> WID
-    CTRL --> PIPE
-    CTRL --> REG
-    CTRL --> FONTS
-    DSN --> DSN_ENG
-    PIPE --> COMP
-    PIPE --> MOD
-    REG --> MOD
-    PIPE --> TRI
-    PIPE --> TIT
-    PIPE --> MEAS
-    COMP --> SPIN
-    COMP --> PERSP
-    COMP --> BLEND
-    COMP --> GROUND
-    COMP --> TITLE
-    SPIN --> PERSP
-    SPIN --> BLEND
-```
+1. [Layers](#1-layers)
+2. [Modules](#2-modules)
+3. [From the cover to the box](#3-from-the-cover-to-the-box)
+4. [A batch from the command line](#4-a-batch-from-the-command-line)
+5. [Work on one cover](#5-work-on-one-cover)
+6. [Errors and the circuit breaker](#6-errors-and-the-circuit-breaker)
+7. [Threads](#7-threads)
+8. [Security and memory](#8-security-and-memory)
+9. [Profiles](#9-profiles)
+10. [Cover check](#10-cover-check)
+11. [Start of the program](#11-start-of-the-program)
+12. [Window](#12-window)
 
 ---
 
-## 2. Fluxo CLI — Comando `render`
-
-Sequência completa desde o terminal até o arquivo salvo em disco.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant User as Terminal
-    participant Main as cli/main.py
-    participant Boot as cli/bootstrap.py
-    participant Reg as core/registry.py
-    participant Pipe as core/pipeline.py
-    participant Comp as engine/compositor.py
-    participant FS as Disco
-
-    User->>Main: box3d render --profile mvs
-    Main->>Boot: _bootstrap_data_dir()
-    Boot->>FS: mkdir data/inputs/covers, data/output/...
-    Main->>Reg: ProfileRegistry(profiles_dir).load()
-    Reg->>FS: lê profile.json de cada subdir
-    Reg-->>Main: Registry {name → Profile}
-    Main->>Main: build RenderOptions (blur, darken, rgb, workers…)
-    Main->>Pipe: RenderPipeline(profile, covers_dir, output_dir, options, logo_paths)
-    Main->>Pipe: pipeline.run(on_progress=print_cb)
-
-    Pipe->>Pipe: _validate() — template, covers_dir, logos
-    Pipe->>FS: rglob covers_dir → list[Path]
-    Pipe->>FS: _safe_open(template.png) → Image RGBA
-    Pipe->>FS: _load_logo("top"), _load_logo("bottom")
-
-    Note over Pipe: ThreadPoolExecutor(max_workers=N)<br/>cada cover em paralelo
-
-    loop Para cada cover (paralelo)
-        Pipe->>FS: _safe_open(cover.webp) → Image RGBA
-        Pipe->>FS: _load_game_logo(stem) → Image RGBA | None
-        Pipe->>Comp: compose_cover(cover, profile, options, logos, template)
-        Comp-->>Pipe: result_img (RGBA)
-        Pipe->>FS: result_img.save(output/cover.webp)
-        Pipe->>Main: on_progress(done, total, CoverResult)
-    end
-
-    Pipe-->>Main: RenderSummary(total, succeeded, failed, elapsed…)
-    Main->>User: imprime sumário no terminal
-```
-
----
-
-## 3. Pipeline Internos — Controle de Fluxo
+## 1. Layers
 
 ```mermaid
 flowchart TD
-    A([run]) --> B{_validate OK?}
-    B -- Não --> Z1([RenderSummary vazia])
-    B -- Sim --> C[_collect: rglob covers_dir]
-    C --> D{covers encontrados?}
-    D -- Nenhum --> Z2([RenderSummary total=0])
-    D -- Sim --> E[_safe_open template + logos<br/>pré-carregamento compartilhado]
-    E --> F[ThreadPoolExecutor N workers]
-
-    F --> G[as_completed loop]
-    G --> H[future.result → CoverResult]
-    H --> I[_stats update com Lock]
-    I --> J[on_progress callback<br/>antes do breaker — BUG-04]
-    J --> K{stop_event?}
-    K -- Sim --> L[cancel pending futures]
-    L --> Z3([RenderSummary com parcial])
-    K -- Não --> M{Circuit Breaker?}
-    M -- consecutive > 10<br/>ou total > 20% --> N[log.critical<br/>cancel pending]
-    N --> Z4([RenderSummary breaker_tripped=True])
-    M -- OK --> G
-
-    subgraph _process_one [_process_one — em thread worker]
-        P1{stop_event?} -->|Sim| R1([CoverResult skip])
-        P1 -->|Não| P2{dry_run?}
-        P2 -->|Sim| R2([CoverResult dry])
-        P2 -->|Não| P3{skip_existing?}
-        P3 -->|Sim| R3([CoverResult skip])
-        P3 -->|Não| P4[_safe_open cover<br/>_load_game_logo stem]
-        P4 --> P5[compose_cover]
-        P5 --> P6[result_img.save]
-        P6 --> R4([CoverResult ok])
-        P4 -->|exception| R5([CoverResult error msg])
+    U1([Command line]) --> CLI
+    U2([Window]) --> GUI
+    subgraph entry [Entry points]
+        CLI["cli/<br/>options, messages, first start"]
+        GUI["gui/<br/>Control and Designer tabs"]
     end
+    CLI --> CORE
+    GUI --> CORE
+    CORE["core/<br/>data types, profiles, batch, files"] --> ENGINE
+    ENGINE["engine/<br/>pure image functions"] --> IM[(ImageMagick)]
 ```
+
+Each layer has one task:
+
+- **`cli/` and `gui/`** read the options and show the results. They do not draw boxes.
+- **`core/`** knows the profiles and controls the batch. Only `core/pipeline.py` reads and writes image files.
+- **`engine/`** draws. Its functions receive images and return new images. They do not change their arguments,
+  and they do not know files.
+
+A layer does not import a layer above it. The GUI uses three small modules of `cli/`, because the first start
+and the search for ImageMagick are the same for the two programs.
 
 ---
 
-## 4. Engine — Pipeline de Composição por Cover
-
-`compose_cover()` é o único ponto de entrada no engine. Orquestra 3 etapas sequenciais, todas em memória (imagens ImageMagick RGBA, via Wand).
+## 2. Modules
 
 ```mermaid
 flowchart LR
-    IN["cover_img · profile · options\nlogos · template_img\n(todos RGBA)"]
-
-    subgraph STEP1 ["① Spine"]
-        S1A["build_spine(cover, geom, layout, logos)\n→ spine_strip RGBA"]
-        S1B["warp(spine_strip, canvas, spine_quad)"]
-        S1C["composite over"]
-        S1A --> S1B --> S1C
+    subgraph cli
+        main[main.py]
+        boot[bootstrap.py]
+        im[imagemagick.py]
+        diag[diagnostics.py]
     end
-
-    subgraph STEP2 ["② Cover"]
-        S2A["fit_box(cover, face, fit_mode)\n→ região da capa original"]
-        S2B["warp(cover_img, canvas, cover_quad, região)\numa única reamostragem"]
-        S2C["composite over"]
-        S2A --> S2B --> S2C
+    subgraph gui
+        app[app.py]
+        control[control_tab.py]
+        designer[designer_tab.py]
+        canvas[designer_engine.py]
+        picker[profile_picker.py]
+        widgets[widgets.py]
+        jobs[jobs.py]
     end
-
-    subgraph STEP3 ["③ Template"]
-        S3A["apply_color_matrix(template, rgb_matrix)\n→ colored_template RGBA"]
-        S3B["scale_alpha(template, opacity)"]
-        S3C["screen_over(canvas, template)\nScreen em sRGB ponderado pelo alpha\nalpha final = união das camadas"]
-        S3A --> S3B --> S3C
+    subgraph core
+        pipeline[pipeline.py]
+        registry[registry.py]
+        triage[triage.py]
+        titles[titles.py]
+        models[models.py]
     end
-
-    OUT["result_img RGBA\n(template_w × template_h)"]
-
-    IN --> STEP1 --> STEP2 --> STEP3 --> OUT
+    subgraph engine
+        compositor[compositor.py]
+        spine[spine_builder.py]
+        persp[perspective.py]
+        blend[blending.py]
+        title[title.py]
+        ground[ground.py]
+        meas[measure.py]
+    end
+    main --> boot & im & diag
+    main --> registry & pipeline
+    app --> control & designer
+    control --> picker & widgets & jobs
+    designer --> canvas & widgets & jobs
+    control --> registry & pipeline
+    designer --> registry & pipeline
+    registry --> models
+    pipeline --> models & triage & titles
+    pipeline --> compositor & meas
+    compositor --> spine & persp & blend & title & ground
+    spine --> blend
+    ground --> blend
 ```
 
----
-
-## 5. Spine Builder — Construção da Lombada
-
-```mermaid
-flowchart TD
-    IN["cover_img · geom · layout · logos\nblur_radius · darken_alpha"]
-
-    A["Calcular região de amostragem\nsource_frac × cover_w\n(left | right | center)"]
-    B["cover.crop(x0,0,x1,ch)\n→ strip"]
-    C["strip.resize(spine_w, spine_h, lanczos)\n→ scaled"]
-    D["GaussianBlur(scaled, radius=blur_radius)\n→ blurred"]
-    E["canvas RGBA"]
-    F["overlay preto com alpha = darken_alpha\ncomposite over"]
-    G["_paste_logo(canvas, top_logo, slot_top)\n→ rotate · scale-down · opacity · center"]
-    H["_paste_logo(canvas, game_logo, slot_game)"]
-    I["_paste_logo(canvas, bottom_logo, slot_bottom)"]
-    OUT["spine_strip RGBA\n(spine_w × spine_h)"]
-
-    IN --> A --> B --> C --> D --> E --> F --> G --> H --> I --> OUT
-
-    note1["Logos: nunca upscale\nscale = min(max_w/lw, max_h/lh, 1.0)\nopacity via evaluate multiply no canal alpha"]
-    G -.-> note1
-```
-
----
-
-## 6. Perspective Warp — ImageMagick
-
-O ImageMagick é o único motor de imagem: não há backend alternativo nem fallback (ADR-010).
-
-```mermaid
-flowchart TD
-    IN["src RGBA · canvas_w · canvas_h\ndst_pts · região · kernel"]
-    A["crop da região\n(modos crop / fit)"]
-    B["virtual_pixel = transparent\ndistort:viewport = canvas\nfilter:b · filter:c = kernel"]
-    C["distort Perspective (EWA)\nborda anti-aliased no próprio distort"]
-    OUT["warped RGBA\n(canvas_w × canvas_h)"]
-    IN --> A --> B --> C --> OUT
-```
-
-| Kernel | Uso |
+| Module | Task |
 |---|---|
-| `robidoux` (padrão) | mais fiel ao original |
-| `mitchell` | muito próximo, levemente mais nítido |
-| `robidoux-sharp` | nitidez acentuada |
-| `catrom` | nitidez máxima; pode gerar halos |
+| `core/models.py` | Data types: `Profile`, `RenderOptions`, `CoverResult`, `RenderSummary` |
+| `core/registry.py` | Finds the profiles and examines each `profile.json` |
+| `core/pipeline.py` | Batch, preview, cover check, and all reads and writes of images |
+| `core/titles.py` | Makes titles from file names and from names lists |
+| `core/triage.py` | Contains the limits of the cover check |
+| `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
+| `engine/spine_builder.py` | `build_spine()` draws the flat spine |
+| `engine/perspective.py` | `warp()` puts a flat image on four points |
+| `engine/blending.py` | `screen_over()` puts the template on the box |
+| `engine/title.py` | `render_title()` draws the game title |
+| `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
+| `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |
 
 ---
 
-## 7. Fluxo GUI — Desktop
+## 3. From the cover to the box
 
-### 7a. Inicialização
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Entry as gui/app.py::main()
-    participant Boot as cli/bootstrap.py
-    participant Config as gui/config.py
-    participant FontReg as gui/fonts.py
-    participant App as App.__init__
-    participant Ctrl as ControlTab.__init__
-    participant Dsn as DesignerTab.__init__
-    participant Reg as core/registry.py
-
-    Entry->>Boot: _bootstrap_data_dir()
-    Entry->>Config: load_config()
-    Config-->>Entry: {font_scale, last_profile, covers_dir, …}
-    Entry->>FontReg: init_scale(cfg["font_scale"])
-    Entry->>App: App()
-    App->>App: _build_header() — logo + tabs + A-/A+ + status
-    App->>App: _build_content()
-    App->>Ctrl: ControlTab(ctrl_frame)
-    Ctrl->>Ctrl: _build_left() + _build_centre() + _build_right()
-    Ctrl->>Config: load_config() → _restore_config()
-    Ctrl->>Reg: ProfileRegistry(_PROFILES).load()
-    Reg-->>Ctrl: profiles_map
-    Ctrl->>Ctrl: _run_startup_diagnostic() → write ImageMagick log
-    Ctrl->>Ctrl: _start_scan() → lista de capas → primeira prévia (threads)
-    App->>Dsn: DesignerTab(dsgn_frame)
-    Dsn->>Dsn: _build_left() + _build_centre() + _build_right()
-    App->>App: mainloop()
-```
-
-### 7b. Fluxo de Render no GUI
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant User as Usuário
-    participant UI as ControlTab (main thread)
-    participant Q as queue.Queue
-    participant Worker as Thread Worker
-    participant Pipe as RenderPipeline
-    participant CTk as CTk.after scheduler
-
-    User->>UI: clica START RENDER
-    UI->>UI: _start_render() — valida campos
-    UI->>UI: _cancel_event.clear()
-    UI->>Worker: Thread(_run_pipeline).start()
-    UI->>CTk: after(100ms, _poll_queue)
-
-    Worker->>Pipe: RenderPipeline(…)
-    Worker->>Pipe: pipeline.run(on_progress, stop_event)
-
-    loop Para cada cover processada
-        Pipe->>Worker: on_progress(done, total, CoverResult)
-        Worker->>Q: queue.put({"type":"progress", …})
-    end
-
-    loop CTk.after(100ms) — main thread
-        CTk->>UI: _poll_queue()
-        UI->>Q: get_nowait() até Empty
-        UI->>UI: _handle_event(event)
-        Note over UI: atualiza progress bar<br/>log box · lista de capas
-        UI->>CTk: after(100ms, _poll_queue)
-    end
-
-    Pipe-->>Worker: RenderSummary
-    Worker->>Q: queue.put({"type":"done", summary…})
-    Note over CTk,UI: próximo poll detecta "done"
-    UI->>UI: _show_summary(…)
-    UI->>UI: reset botão → START RENDER
-
-    Note over User,UI: Cancelamento:<br/>User clica CANCEL<br/>→ _cancel_event.set()<br/>→ pipeline verifica stop_event<br/>→ cancela futures pendentes<br/>→ Worker envia {"type":"cancelled"}
-```
-
-### 7c. Escala de Fonte — Live Update
-
-```mermaid
-sequenceDiagram
-    participant User as Usuário
-    participant App as App (header)
-    participant FontReg as gui/fonts.py
-    participant Widgets as Todos os Widgets
-    participant Config as gui/config.py
-
-    User->>App: clica A+ ou A-
-    App->>FontReg: step_up() | step_down() → new_scale
-    App->>FontReg: set_scale(new_scale)
-    FontReg->>FontReg: itera _registry [(font, base_size, weight, family)]
-    FontReg->>Widgets: font.configure(size=int(base_size × new_scale))<br/>para cada CTkFont registrado
-    Note over Widgets: CustomTkinter propaga automaticamente<br/>para todos os widgets que usam esse font object
-    App->>App: _scale_label.configure(text="120%")
-    App->>Config: load_config() → cfg["font_scale"] = 1.2 → save_config()
-```
-
----
-
-## 8. Modelo de Dados — Tipos e Transformações
-
-```mermaid
-graph LR
-    subgraph "Disco (leitura)"
-        PJ["profile.json\n{name, template_size,\nspine_quad, cover_quad,\nspine_layout, …}"]
-        IMG_T["template.png\nRGBA"]
-        IMG_C["cover.webp/.png\nRGBA"]
-        IMG_L["logo_top/bottom/game.*\nRGBA"]
-    end
-
-    subgraph "core/models.py (frozen dataclasses)"
-        PROF["Profile\nname: str\nroot: Path\ngeometry: ProfileGeometry\nlayout: SpineLayout\ntemplate_path: Path"]
-        GEOM["ProfileGeometry\ntemplate_w/h\nspine_w/h, cover_w/h\nspine_quad: Quad\ncover_quad: Quad\nspine_source_frac\nspine_source, cover_fit"]
-        LAY["SpineLayout\ngame: LogoSlot\ntop: LogoSlot\nbottom: LogoSlot\nlogo_alpha: float"]
-        OPT["RenderOptions\nblur_radius: int\ndarken_alpha: int or None\nrgb_matrix: str\ncover_fit: str\nspine_source: str\noutput_format: str\nworkers: int\nskip_existing: bool\ndry_run: bool"]
-        RES["CoverResult\nstem: str\nstatus: ok|skip|error|dry\nelapsed: float\nerror: str|None"]
-        SUM["RenderSummary\ntotal, succeeded\nskipped, failed, dry\nelapsed_time: float\nerrors: list[str]\nbreaker_tripped: bool"]
-    end
-
-    subgraph "engine/ (ImageMagick RGBA)"
-        SPINE["spine_strip\n(spine_w × spine_h)"]
-        WARP_S["spine_warped\n(template_w × template_h)"]
-        WARP_C["cover_warped\n(template_w × template_h)"]
-        RESULT["result_img\n(template_w × template_h)"]
-    end
-
-    subgraph "Disco (escrita)"
-        OUT["output/cover.webp\nWebP quality=95 | PNG"]
-    end
-
-    PJ --> PROF
-    PROF --> GEOM
-    PROF --> LAY
-    IMG_T --> RESULT
-    IMG_C --> SPINE
-    IMG_C --> WARP_C
-    IMG_L --> SPINE
-    GEOM --> SPINE
-    GEOM --> WARP_S
-    GEOM --> WARP_C
-    LAY --> SPINE
-    OPT --> WARP_S
-    OPT --> WARP_C
-    SPINE --> WARP_S
-    WARP_S --> RESULT
-    WARP_C --> RESULT
-    RESULT --> RES
-    RES --> SUM
-    RESULT --> OUT
-```
-
----
-
-## 9. Mapa de I/O e Threading
-
-```mermaid
-graph TD
-    subgraph "Main Thread"
-        MT1["Leitura de profile.json\n(registry.load)"]
-        MT2["_safe_open(template)\npré-carregamento compartilhado"]
-        MT3["_load_logo top/bottom\npré-carregamento compartilhado"]
-    end
-
-    subgraph "Worker Threads (N paralelos)"
-        WT1["_safe_open(cover)\nleitura exclusiva por cover"]
-        WT2["_load_game_logo(stem)\nleitura exclusiva por cover"]
-        WT3["compose_cover\n100% em memória RAM"]
-        WT4["_encode + write .tmp + rename\nescrita exclusiva por output"]
-    end
-
-    subgraph "Proteções"
-        LOCK["_lock: threading.Lock\nprotege _stats dict"]
-        OOM["OOM Hardening\nperfil → limite 8192px\n_safe_open → reduz para 8192px"]
-        CB["Circuit Breaker\n>10 consecutive errors\nou >20% total errors"]
-        STOP["stop_event: threading.Event\ncancelamento cooperativo"]
-    end
-
-    subgraph "Regra de Ouro"
-        RULE["engine/* = zero I/O\nzero global state\nthread-safe por construção"]
-    end
-
-    MT1 --> MT2 --> MT3
-    MT3 --> WT1
-    WT1 --> WT2 --> WT3 --> WT4
-    WT3 -.-> LOCK
-    WT1 -.-> OOM
-    WT3 -.-> OOM
-    WT4 -.-> CB
-    STOP -.-> WT1
-```
-
----
-
-## 10. Bootstrap e Resolução de Paths
+![The layers of one box](docs/images/steps.webp)
 
 ```mermaid
 flowchart TD
-    START([Startup])
-    FR{sys.frozen?}
-
-    START --> FR
-
-    subgraph FROZEN ["PyInstaller --onefile / --onedir"]
-        F1["_BUNDLE = sys._MEIPASS\n(assets read-only extraídos)"]
-        F2["_DATA = Path(sys.executable).parent / 'data'\n(diretório persistente, próximo ao exe)"]
-        F3["_PROFILES = exe.parent / 'profiles'\n(copiado de _MEIPASS na primeira execução)"]
-    end
-
-    subgraph DEV ["Dev / pip install"]
-        D1["_BUNDLE = Path(__file__).parent.parent\n(raiz do projeto)"]
-        D2["_DATA = _BUNDLE / 'data'"]
-        D3["_PROFILES = _BUNDLE / 'profiles'"]
-    end
-
-    FR -- Sim --> FROZEN
-    FR -- Não --> DEV
-
-    FROZEN --> DIRS
-    DEV --> DIRS
-
-    subgraph DIRS ["_bootstrap_data_dir()"]
-        DIR1["data/inputs/covers/"]
-        DIR2["data/inputs/marquees/"]
-        DIR3["data/output/converted/"]
-        DIR4["data/output/logs/"]
-    end
-
-    DIRS --> INST["_bootstrap_instructions()\nescreve instructions.txt\nna primeira execução"]
-    INST --> HOOK["hooks/hook-wand.py + rthook_imagemagick.py\nPyInstaller: embute o ImageMagick e faz\no executável usar só a cópia embutida"]
+    COVER[/Cover/] --> STRIP["Cut a part of the cover<br/>resize, blur, darken"]
+    COLOR[/spine_color/] -. in place of the cover .-> SPINE
+    STRIP --> SPINE["Flat spine<br/>build_spine()"]
+    LOGOS[/"Top, game and bottom logos"/] --> SPINE
+    TITLE["Title, if there is no game logo<br/>render_title()"] --> SPINE
+    SPINE --> W1["Perspective<br/>warp()"]
+    COVER --> FIT["Stretch, fit or crop<br/>fit_box()"] --> W2["Perspective<br/>warp()"]
+    W1 --> CANVAS[Transparent canvas]
+    W2 --> CANVAS
+    TEMPLATE[/template.png/] --> TINT["Color and opacity<br/>--rgb, --template-opacity"] --> SCREEN
+    CANVAS --> SCREEN["Screen blend<br/>screen_over()"]
+    SCREEN --> GROUND["Shadow and reflection (optional)<br/>add_ground()"]
+    GROUND --> BOX[/Finished box/]
 ```
+
+**Perspective.** ImageMagick reads the pixels of the initial cover one time only. box3d does not resize the
+cover first, because a second resize removes details.
+
+**Screen blend.** The template makes the box lighter where it has light, and keeps the cover where it is
+transparent. The formula for each channel is:
+
+```
+result = below × (1 − alpha) + screen(below, template) × alpha
+screen(a, b) = 1 − (1 − a) × (1 − b)
+```
+
+The calculation uses sRGB values. Refer to [ADR-009](docs/adr_log.md).
+The result is visible where the spine, the cover or the template is visible.
+
+**Ground.** `add_ground()` finds the lowest visible pixel in each column. Thus the shadow follows the base of
+any box, and a profile does not need more data.
 
 ---
 
-## Resumo — Princípios de Design
+## 4. A batch from the command line
 
-| Princípio | Onde | Como |
-|---|---|---|
-| **I/O exclusivo no pipeline** | `core/pipeline.py` | engine/* não tem acesso a disco |
-| **Engine pure functions** | `engine/*` | sem estado global, thread-safe por construção |
-| **OOM Hardening** | `registry.py` + `_safe_open()` | clamp 8192px em duas camadas independentes |
-| **Circuit Breaker** | `pipeline.run()` | aborta batch com >10 erros consecutivos ou >20% |
-| **Cancelamento cooperativo** | `threading.Event` | verificado em `_process_one` antes de cada cover |
-| **on_progress antes do breaker** | `pipeline.run()` | o item que dispara o breaker é sempre reportado (BUG-04) |
-| **Imutabilidade** | `core/models.py` | `@dataclass(frozen=True)` em todos os tipos de domínio |
-| **Path traversal protection** | `core/registry.py` | `^[a-zA-Z0-9_-]+$` antes de qualquer acesso a disco |
-| **Fonte live-scalable** | `gui/fonts.py` | `CTkFont.configure()` via registry centralizado |
-| **Simplicity first** | todos os módulos | solução canônica preferida; complexidade só quando necessária |
+```mermaid
+sequenceDiagram
+    actor User
+    participant Main as cli/main.py
+    participant Reg as core/registry.py
+    participant Pipe as core/pipeline.py
+    participant Eng as engine/
+    participant Disk
+
+    User->>Main: box3d render -p mvs
+    Main->>Main: make data/ and profiles/, find ImageMagick
+    Main->>Reg: ProfileRegistry.load()
+    Reg->>Disk: read each profile.json
+    Reg-->>Main: profiles
+    Main->>Pipe: RenderPipeline(...).run()
+    Pipe->>Pipe: _validate()
+    Pipe->>Disk: read the template and the fixed logos
+    par For each cover, in N threads
+        Pipe->>Disk: read the cover and the game logo
+        Pipe->>Eng: compose_cover()
+        Eng-->>Pipe: finished box
+        Pipe->>Disk: write name.tmp, then rename
+        Pipe-->>Main: on_progress()
+    end
+    Pipe-->>Main: RenderSummary
+    Main-->>User: summary and exit code
+```
+
+- `_validate()` stops the batch before the first cover if a file or a folder is not correct.
+- All images between these steps stay in memory. There are no temporary images on the disk.
+- box3d writes the result to a `.tmp` file and then renames it. Thus a crash cannot leave a damaged box.
+- The window uses the same class. `render_preview()` returns the pixels of one box and writes nothing.
+
+---
+
+## 5. Work on one cover
+
+```mermaid
+flowchart TD
+    A([Cover]) --> B{Stop<br/>requested?}
+    B -- Yes --> SKIP([skip])
+    B -- No --> C{--dry-run?}
+    C -- Yes --> DRY([dry])
+    C -- No --> D{"--skip-existing and<br/>the box exists?"}
+    D -- Yes --> SKIP
+    D -- No --> E["Open the cover<br/>_safe_open()"]
+    E --> F["Find the game logo or the title"]
+    F --> G["compose_cover()"]
+    G --> H["Encode and write"]
+    H --> OK([ok])
+    E & F & G & H -. exception .-> ERR(["error, with the cause"])
+```
+
+An error in one cover does not stop the batch. The result contains the cause.
+
+---
+
+## 6. Errors and the circuit breaker
+
+If many covers fail, the cause is usually the same for all of them. The circuit breaker stops such a batch.
+
+```mermaid
+flowchart TD
+    A[Result of one cover] --> B["Tell the caller<br/>on_progress()"]
+    B --> C{Error?}
+    C -- No --> D[Set consecutive errors to 0] --> G
+    C -- Yes --> E["Add 1 to consecutive errors<br/>and to total errors"] --> G
+    G{"Consecutive errors > 10<br/>or total errors > limit?"}
+    G -- No --> H([Next result])
+    G -- Yes --> I(["Cancel the covers that did not start"])
+```
+
+- The limit is 20 % of all covers in the batch, but not less than 3. Thus a small batch stops at the 4th error.
+- The caller always receives the result before the breaker stops the batch. Thus the user sees the last error.
+
+---
+
+## 7. Threads
+
+```mermaid
+flowchart LR
+    subgraph shared [Shared: read only]
+        T[Template]
+        L[Top and bottom logos]
+        M[Index of the marquees]
+    end
+    subgraph pool [ThreadPoolExecutor]
+        W1[Worker 1]
+        W2[Worker 2]
+        WN[Worker N]
+    end
+    shared --> W1 & W2 & WN
+    W1 & W2 & WN --> R[Results, one after the other]
+```
+
+- The workers share the template and the logos. They never change them.
+- ImageMagick also has its own threads. `_share_cpu()` divides the CPU cores between the workers and ImageMagick.
+- ImageMagick crashes if the number of its threads changes during an operation. Thus each job runs in
+  `_share_cpu()`, and a second job keeps the number that is set.
+
+---
+
+## 8. Security and memory
+
+```mermaid
+flowchart TD
+    F[/Image file/] --> S{"First bytes are PNG, JPEG,<br/>WebP, BMP or TIFF?"}
+    S -- No --> X([Error])
+    S -- Yes --> D["Read the size<br/>with the named decoder"]
+    D --> B{"A side is larger<br/>than 8192 px?"}
+    B -- No --> R[Decode]
+    B -- Yes, JPEG --> J[Decode at a smaller scale] --> K
+    B -- Yes, other --> R2[Decode] --> K[Resize to 8192 px]
+    R --> I([RGBA image])
+    K --> I
+```
+
+- **Formats.** ImageMagick can also read script formats, and these can run commands. Thus box3d finds the
+  format from the contents and starts only one of five decoders.
+- **Memory.** The limit of 8192 pixels applies to images and to profiles. These are two independent checks.
+- **Names.** The name of a profile can contain only letters, numbers, `-` and `_`. Thus a name cannot point to
+  a different folder.
+- **Download.** On Linux, box3d can download ImageMagick. It compares the SHA-256 value before it uses the file.
+
+---
+
+## 9. Profiles
+
+```mermaid
+classDiagram
+    class Profile {
+        name
+        root
+        template_path
+    }
+    class ProfileGeometry {
+        template_w, template_h
+        spine_w, spine_h
+        cover_w, cover_h
+        cover_aspect
+        cover_fit
+        spine_source, spine_source_frac
+        spine_color, spine_darken
+    }
+    class Quad {
+        tl, tr, br, bl
+    }
+    class SpineLayout {
+        logo_alpha
+    }
+    class LogoSlot {
+        max_w, max_h
+        center_y
+        rotate
+    }
+    Profile *-- ProfileGeometry
+    Profile *-- SpineLayout
+    ProfileGeometry *-- "2" Quad : spine_quad, cover_quad
+    SpineLayout *-- "3" LogoSlot : top, game, bottom
+```
+
+`ProfileRegistry.load()` examines each folder in `profiles/`. If a profile has an error, box3d continues with the
+other profiles. `registry.skipped` contains the cause, and `box3d profiles validate` shows it.
+
+The [profile guide](docs/profiles.md) describes each value.
+
+---
+
+## 10. Cover check
+
+```mermaid
+flowchart LR
+    A[/Covers/] --> B["measure()<br/>contrast, sharpness, fingerprint"]
+    B --> C["build_report()<br/>compares with the limits"]
+    P[/Profile/] --> C
+    C --> D["Problems: small, wrong shape,<br/>blurry, blank, unreadable"]
+    C --> E["Groups: look alike,<br/>same output file"]
+    D -- "--copy-small" --> F[/Folder with the small covers/]
+```
+
+`engine/measure.py` makes the measurements. `core/triage.py` contains the limits. Thus you can change a limit
+without a change to the image code.
+
+---
+
+## 11. Start of the program
+
+```mermaid
+flowchart TD
+    A([Start]) --> B["Make data/<br/>and instructions.txt"]
+    B --> C{Executable?}
+    C -- No --> D[Use profiles/ of the project]
+    C -- Yes --> E["Copy new profiles.<br/>Update the profiles that the user did not change"]
+    D --> F{ImageMagick<br/>available?}
+    E --> F
+    F -- Yes --> OK([Continue])
+    F -- No --> G{64-bit Linux,<br/>source code?}
+    G -- Yes --> H["Download it to data/tools/<br/>Compare the SHA-256 value"] --> OK
+    G -- No --> X([Error message and report])
+```
+
+The executables contain ImageMagick. `hooks/hook-wand.py` adds only the necessary parts to them.
+box3d keeps the hash of each profile that it copies. Thus it knows if the user changed a profile.
+
+---
+
+## 12. Window
+
+```mermaid
+flowchart TD
+    APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py"]
+    APP --> DT["designer_tab.py"]
+    CT --> CL["CoverList"]
+    CT --> PP["PreviewPane"]
+    CT --> PI["ProfilePicker"]
+    DT --> PP
+    DT --> PI
+    DT --> DE["designer_engine.py<br/>drag, zoom, hit test"]
+    CT & DT --> J["jobs.py<br/>in_background()"]
+    J --> PL["core/pipeline.py"]
+```
+
+Work with images never runs in the thread of the window:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Tab as control_tab.py
+    participant Job as jobs.py (thread)
+    participant Pipe as core/pipeline.py
+
+    User->>Tab: moves a slider
+    Tab->>Tab: waits 300 ms for more changes
+    Tab->>Job: in_background(render_preview)
+    Job->>Pipe: render_preview(cover)
+    Pipe-->>Job: size and pixels
+    Job-->>Tab: answer, in the thread of the window
+    Tab->>User: shows the box
+    Note over Tab: If an option changed during the work,<br/>the tab draws the box again.
+```
+
+- The batch runs in its own thread. It sends each result through a queue, and the window reads the queue every 100 ms.
+- A thread that uses ImageMagick is not a daemon thread. Python would stop a daemon thread during an operation,
+  and that crashed the program.
+- The Designer keeps all values that you can change in one state. Undo, redo and the "not saved" mark compare states.
+- `designer_engine.py` contains no CustomTkinter widgets. Thus the tests can use it without the full window.
+- Pillow only shows images in the window. Tk cannot show ImageMagick images directly.

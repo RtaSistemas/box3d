@@ -996,7 +996,7 @@ class ControlTab:
             log.warning("Cannot show %s: %s", path, exc)
 
     # =========================================================================
-    # Config persistence (issue #27)
+    # Config persistence
     # =========================================================================
 
     def _restore_config(self) -> None:

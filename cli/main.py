@@ -49,7 +49,7 @@ def _workers_type(value: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="box3d",
-        description=f"box3d — Arcade game 3D box art generator (v{__version__})",
+        description=f"box3d v{__version__} — makes 3D box pictures from flat game covers",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -59,102 +59,103 @@ Examples:
   box3d check -p mvs
   box3d profiles list
 
-Desktop interface, with the visual profile editor: box3d-gui
+Put --profiles-dir, --verbose and --log-file before the command.
+The program with windows is box3d-gui. It also has the profile editor.
 """
     )
 
     parser.add_argument(
         "--profiles-dir", default=str(_PROFILES),
-        help="Path to profiles directory (default: profiles/ next to the executable)",
+        help="Folder with the profiles (default: profiles/ next to the program)",
     )
     parser.add_argument("--verbose", "-v", action="store_true",
-                        help="Enable debug logging")
+                        help="Show more messages")
     parser.add_argument("--log-file", type=str, default=None,
-                        help="Path to write log file (pass '' for default location)")
+                        help="Also write the messages to this file ('' = data/output/logs/box3d.log)")
 
-    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+    subparsers = parser.add_subparsers(dest="command", help="Commands")
 
     # --- Render ---
-    render_p = subparsers.add_parser("render", help="Render covers using a profile")
+    render_p = subparsers.add_parser("render", help="Make a 3D box from each cover")
     render_p.add_argument("--profile", "-p", required=True,
-                          help="Profile name (e.g. mvs, arcade, dvd)")
+                          help="Profile name, for example mvs, dvd or snes (see: box3d profiles list)")
     render_p.add_argument("--input", "-i", type=str,
-                          help="Input directory containing covers (default: <data>/inputs/covers)")
+                          help="Folder with the covers (default: data/inputs/covers)")
     render_p.add_argument("--output", "-o", type=str,
-                          help="Output directory (default: <data>/output/converted)")
+                          help="Folder for the boxes (default: data/output/converted)")
     render_p.add_argument("--blur-radius", "-b", type=int, default=20,
-                          help="Spine background blur radius (0-100)")
+                          help="Blur of the spine background, 0-100 (default: 20)")
     render_p.add_argument("--darken", "-d", type=int,
-                          help="Spine dark overlay alpha 0-255 (default: set by the profile, usually 180)")
+                          help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
-                          help="RGB multiplier matrix, e.g. '1.1,1.0,0.9'")
+                          help="Color of the box template, R,G,B from 0 to 5, for example 1.1,1.0,0.9 (default: 1,1,1)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
-                          help="Spine background source edge")
+                          help="Part of the cover that makes the spine background (default: set by the profile)")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
-                          help="Cover fit mode")
+                          help="How the cover fills the front face (default: set by the profile)")
     render_p.add_argument("--warp-kernel", choices=WARP_KERNELS,
                           default=WARP_KERNELS[0],
-                          help="ImageMagick warp filter (default: robidoux = most faithful; "
-                               "robidoux-sharp / catrom = progressively sharper)")
+                          help="Filter for the perspective (default: robidoux, the most accurate; "
+                               "catrom is the sharpest)")
     render_p.add_argument("--template-opacity", type=float, default=1.0,
-                          help="Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)")
+                          help="Strength of the box template, 0.0-1.0 (default: 1.0)")
     render_p.add_argument("--no-rotate", "-r", action="store_true",
-                          help="Force all logo rotations to 0 degrees")
+                          help="Do not rotate the logos on the spine")
     render_p.add_argument("--no-spine", action="store_true",
-                          help="Render cover only — skip spine strip entirely")
+                          help="Draw the box without the spine artwork")
     render_p.add_argument("--shadow", action="store_true",
-                          help="Add a soft shadow where the box touches the ground (enlarges the canvas)")
+                          help="Add a soft shadow on the ground (the picture becomes larger)")
     render_p.add_argument("--reflection", action="store_true",
-                          help="Add a fading reflection below the box (enlarges the canvas)")
+                          help="Add a reflection below the box (the picture becomes larger)")
     render_p.add_argument("--no-logos", "-l", action="store_true",
-                          help="Disable all logo overlays (game marquee + fixed top/bottom)")
+                          help="Do not draw logos on the spine")
     render_p.add_argument("--no-game-logo", action="store_true",
-                          help="Disable per-game marquee logo only (keeps fixed logos)")
+                          help="Do not draw the game logo; keep the top and bottom logos")
     render_p.add_argument("--no-fixed-logos", action="store_true",
-                          help="Disable fixed top/bottom system logos only (keeps game marquee)")
+                          help="Do not draw the top and bottom logos; keep the game logo")
     render_p.add_argument("--spine-title", action="store_true",
-                          help="Write the game title (from the file name) on spines without a game logo")
+                          help="Write the game title on a spine that has no game logo")
     render_p.add_argument("--title-names", type=str,
-                          help="gamelist.xml or MAME DAT (XML) with the full game names "
-                               "(implies --spine-title)")
+                          help="gamelist.xml or MAME DAT (XML) file with the full game names "
+                               "(also sets --spine-title)")
     render_p.add_argument("--title-font", type=str,
-                          help="TTF/OTF font for the spine title (implies --spine-title)")
+                          help="TTF or OTF font file for the title (also sets --spine-title)")
     render_p.add_argument("--top-logo",    type=str,
-                          help="Path to top spine logo override")
+                          help="Picture for the top logo, in place of the logo from the profile")
     render_p.add_argument("--bottom-logo", type=str,
-                          help="Path to bottom spine logo override")
+                          help="Picture for the bottom logo, in place of the logo from the profile")
     render_p.add_argument("--marquees-dir", type=str,
-                          help="Directory containing game marquees (default: <data>/inputs/marquees)")
+                          help="Folder with the game logos (default: data/inputs/marquees)")
     render_p.add_argument("--output-format", "-f", choices=["webp", "png"],
-                          default="webp", help="Output format")
+                          default="webp", help="File format of the boxes (default: webp)")
     render_p.add_argument("--skip-existing", "-s", action="store_true",
-                          help="Skip already rendered covers")
+                          help="Skip each cover that already has a box in the output folder")
     render_p.add_argument("--workers", "-w", type=_workers_type, default=4,
-                          help="Number of parallel workers, or 'auto' to use os.cpu_count()")
+                          help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
     render_p.add_argument("--dry-run", action="store_true",
-                          help="Simulate pipeline without rendering")
+                          help="List the covers, but do not make boxes")
     render_p.add_argument("--test", nargs="?", const="", metavar="GAME",
-                          help="Render one cover to box3d-test.* in the output directory and stop: "
-                               "the first, or the one whose file name contains GAME")
+                          help="Render one cover to box3d-test.* in the output folder, then stop. Without GAME: "
+                               "the first cover. With GAME: the cover with GAME in its file name")
 
     # --- Check ---
     check_p = subparsers.add_parser(
-        "check", help="Report small, wrong-shape, blurry, blank, unreadable or duplicate covers")
+        "check", help="Find covers that give a bad result: small, wrong shape, blurry, blank, "
+                      "unreadable or duplicate")
     check_p.add_argument("--profile", "-p", required=True,
-                         help="Profile the covers are meant for (sets the size they need)")
+                         help="Profile for the covers (sets the size that they need)")
     check_p.add_argument("--input", "-i", type=str,
-                         help="Input directory containing covers (default: <data>/inputs/covers)")
+                         help="Folder with the covers (default: data/inputs/covers)")
     check_p.add_argument("--workers", "-w", type=_workers_type, default=4,
-                         help="Number of parallel workers, or 'auto' to use os.cpu_count()")
-
+                         help="Number of covers to read at the same time, or 'auto' for one per CPU core (default: 4)")
     check_p.add_argument("--copy-small", type=Path, metavar="DIR",
-                         help="Copy the small covers to DIR, to enlarge them with another program; "
-                              "covers already in DIR are kept")
+                         help="Copy the small covers to DIR. Then you can enlarge them with a different program. "
+                              "Files that are already in DIR do not change")
 
     # --- Profiles ---
-    prof_p = subparsers.add_parser("profiles", help="Manage profiles")
+    prof_p = subparsers.add_parser("profiles", help="List or examine the profiles")
     prof_p.add_argument("profiles_cmd", choices=["list", "validate"],
-                        help="Profile action")
+                        help="list: show the profiles. validate: find the profiles that have a problem")
 
     return parser
 
@@ -192,7 +193,7 @@ def _setup_logging(verbose: bool, log_file: str | None) -> None:
 # ---------------------------------------------------------------------------
 
 def print_summary(report: RenderSummary, output_dir: Path) -> None:
-    """Print the render summary to the terminal, keeping the same format as before."""
+    """Print the render summary to the terminal."""
     processed = report.succeeded + report.failed
     log.info("-" * 62)
     log.info("SUMMARY")
@@ -202,7 +203,7 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
     log.info("  Errors    : %d", report.failed)
     log.info("  Dry-run   : %d", report.dry)
     if report.breaker_tripped:
-        log.info("  Breaker   : TRIPPED — execution was aborted")
+        log.info("  Stopped   : too many errors")
     log.info("  Time      : %.2fs  (~%.2fs/image processed)",
              report.elapsed_time, report.elapsed_time / max(processed, 1))
     log.info("  Output    : %s", output_dir)
@@ -223,7 +224,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
     if not covers_dir.exists():
         log.error("Input directory not found: %s", covers_dir)
-        log.error("Drop your cover images there, or pass --input to specify a different path.")
+        log.error("Put your covers in this folder, or set a different folder with --input.")
         return 1
 
     if args.darken is not None and not (0 <= args.darken <= 255):

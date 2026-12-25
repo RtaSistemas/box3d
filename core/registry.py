@@ -5,7 +5,7 @@ Discovers, loads, and caches profiles from the ``profiles/`` directory.
 
 Each profile lives in its own subdirectory and must contain:
 
-    profiles/<n>/
+    profiles/<name>/
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
 """
@@ -17,7 +17,6 @@ import logging
 import re
 from pathlib import Path
 
-# Fix: Importação relativa para garantir portabilidade do pacote
 from .models import (
     LogoSlot, Profile, ProfileGeometry, Quad,
     SpineLayout,
@@ -34,8 +33,7 @@ class ProfileRegistry:
     """
     Auto-discovers profiles from a root directory.
 
-    Profiles are loaded lazily on first access or eagerly via
-    :meth:`load`.  After loading, the registry is immutable.
+    Call :meth:`load` once; the registry does not change after that.
     """
 
     def __init__(self, profiles_dir: str | Path) -> None:
@@ -53,16 +51,19 @@ class ProfileRegistry:
                 continue
             json_path     = entry / "profile.json"
             template_path = entry / "template.png"
-            
+
             if not json_path.exists():
                 log.debug("Skipping %s — no profile.json", entry.name)
                 continue
             if not template_path.exists():
                 self._skip(entry.name, "no template.png")
                 continue
-                
+
             try:
                 profile = _load_profile(entry, json_path)
+                if profile.name in self._profiles:
+                    raise ProfileError(f"The profile folder {self._profiles[profile.name].root.name} "
+                                       f"already has the name {profile.name!r}")
                 self._profiles[profile.name] = profile
                 log.info("Loaded profile: %s (%dx%d)",
                          profile.name,
@@ -121,9 +122,9 @@ def parse_profile(data: object, directory: Path) -> Profile:
         raise ProfileError(f"{json_path} must contain a JSON object")
 
     raw_name = data.get("name", directory.name)
-    
-    # Path Traversal Mitigation: Sanitização rigorosa via Regex
-    if not isinstance(raw_name, str) or not re.match(r"^[a-zA-Z0-9_-]+$", raw_name):
+
+    # Path traversal protection: only safe characters.
+    if not isinstance(raw_name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", raw_name):
         raise ProfileError(f"Invalid profile name '{raw_name}' in {json_path}. Name must match ^[a-zA-Z0-9_-]+$")
     name = raw_name
 
@@ -151,7 +152,7 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
             bl=tuple(int(x) for x in d["bl"]),
         )
 
-    # A validação OOM (8192px) ocorrerá automaticamente no __post_init__
+    # ProfileGeometry checks the 8192 px limit in __post_init__
     return ProfileGeometry(
         template_w = int(tmpl["width"]),
         template_h = int(tmpl["height"]),
@@ -193,12 +194,10 @@ def _parse_layout(data: dict, spine_h: int) -> SpineLayout:
         )
 
     sl = data.get("spine_layout")
-    
-    # Validação Zero-Trust (ADR-001)
     if sl is None:
         sl = {}
     elif not isinstance(sl, dict):
-        raise TypeError(f"A chave 'spine_layout' deve ser um objecto/dicionário, recebido: {type(sl).__name__}")
+        raise TypeError(f"spine_layout must be a JSON object, not {type(sl).__name__}")
 
     def _y(fraction: float) -> int:
         return round(spine_h * fraction)

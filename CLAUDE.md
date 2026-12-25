@@ -44,9 +44,9 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, copying of new profiles and update of the unedited ones |
-| `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report |
+| `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
-| `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
+| `cli/utils.py` | `auto_logo()` finds a logo of a profile; `parse_rgb_str()` converts "R,G,B" to a color matrix |
 | `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
@@ -81,7 +81,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
    - Profile load time: geometry validation (8192px hard ceiling)
    - Image load time: `_safe_open()` reads the dimensions from the header first, decodes oversized JPEGs at reduced scale and downscales every other format to 8192px right after decode.
 
-4. **Circuit breaker in pipeline:** Aborts batch if consecutive errors exceed `_CB_MAX_CONSECUTIVE = 10` OR total errors exceed `_CB_PCT_THRESHOLD = 20%` of processed files. The percentage branch requires a minimum of 3 errors before it can activate (prevents single bad files in small batches from aborting the run).
+4. **Circuit breaker in pipeline:** Aborts the batch if consecutive errors exceed `_CB_MAX_CONSECUTIVE = 10` OR total errors exceed `max(3, 20% of all covers)` (`_CB_PCT_THRESHOLD`). A small batch therefore stops at the 4th error; single bad files do not abort the run.
 
 5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, robidoux-sharp, mitchell, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
 
@@ -91,7 +91,7 @@ New profiles require **zero code changes** — drop a directory in `profiles/` a
 
 8. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()` and `screen_over()` validate RGBA mode, dimension bounds and parameter ranges at call sites; fail fast on invalid state.
 
-9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py` and `gui/control_tab.py` resolves logo files by checking `.png` then `.webp` extensions. The GUI must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
+9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py` and `gui/control_tab.py` (`auto_logo` in `cli/utils.py`) resolves logo files by checking every input format, `.png` and `.webp` first. The GUI must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
 
 10. **Simplicity is the preferred path.** Before implementing a solution, ask: does the platform, framework, or language already provide a canonical mechanism for this problem? If yes, use it. Custom workarounds layered on top of other workarounds are a signal that the wrong direction was chosen — stop, step back, and find the direct route. Complexity is permitted when simplicity genuinely cannot meet the requirement, not as a default.
 
@@ -139,6 +139,9 @@ python -m cli.main render --profile mvs
 # Unit + integration tests — always run this
 pytest tests/test_v2.py -v
 
+# Documents: every option is described, links and pictures exist
+pytest tests/test_docs.py -v
+
 # GUI tests: need the [gui] extra and a display (skipped without them)
 xvfb-run -a pytest tests/test_gui.py -v
 
@@ -154,6 +157,22 @@ python tests/run_visual_tests.py --covers <dir>   # own covers: <dir>/<profile>/
 # CLI structural validation
 ./test_cli_variations.sh
 ```
+
+### Documents
+
+| File | Contents |
+|---|---|
+| `README.md` | Public front page: download, quick start, profiles |
+| `docs/user-guide.md` | The window, all commands and options, with pictures |
+| `docs/profiles.md` | How to make a profile, `profile.json` reference |
+| `ARCHITECTURE.md` | Layers, flows and mermaid diagrams |
+| `CONTRIBUTING.md` | Tests, rules, how to make a release |
+| `docs/adr_log.md`, `docs/dev_diary.md`, `docs/sprint_log.md`, `docs/ideas.md` | Decisions, lessons, history, ideas |
+| `cli/instructions_template.txt` | `instructions.txt` for the users of the executables |
+
+A new option must be in the user guide, in the instructions template and in the CLI help.
+`python tools/make_doc_images.py` renders the example pictures in `docs/images/`; the `gui-*.webp`
+screenshots are taken by hand. Use only the project's own artwork in pictures and tests.
 
 ### Data Directory Structure
 
@@ -218,7 +237,8 @@ xvfb-run -a pytest tests/ -v --tb=short
 - **Logging:** `log = logging.getLogger(__name__)` per module; use appropriate levels
 - **No linter config files** in repo — follow existing style conventions
 - **Test classes:** `Test*`; test methods: `test_*`; fixtures live in `tests/assets/`
-- **Comments:** Mix of English and Portuguese found in existing code — either is acceptable
+- **Language:** English everywhere: comments, messages, scripts and documents. American spelling in the texts that users see
+- **Documents:** Simplified Technical English (ASD-STE100) as the guide, about 80 % compliance. See "Rules for the documents" in `CONTRIBUTING.md`
 
 ---
 
@@ -264,6 +284,8 @@ All pixel coordinates are within the `template_size` canvas. No dimension may ex
 ## Common CLI Options Reference
 
 ```bash
+box3d [--profiles-dir <dir>] [--verbose] [--log-file <path>] <command>   # these three go before the command
+
 box3d render --profile <name>
   --input <dir>           Source directory (default: data/inputs/covers)
   --output <dir>          Output directory (default: data/output/converted)
@@ -292,8 +314,6 @@ box3d render --profile <name>
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)
-  --verbose               DEBUG-level logging
-  --log-file <path>       Write log to file
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
@@ -313,7 +333,7 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
-- **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, min 3 errors) are regression-tested — change only with justification
+- **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, never below 3 errors) are regression-tested — change only with justification
 - **Profile path traversal checks in `registry.py`** — do not weaken the `^[a-zA-Z0-9_-]+$` validation
 - **BUG-04 ordering:** `on_progress` is called *before* circuit breaker evaluation so the triggering item is always reported to the UI — preserve this ordering
 - **ImageMagick work runs inside `_share_cpu()`** (`core/pipeline.py`) — changing the number of ImageMagick threads beside another job crashes the program

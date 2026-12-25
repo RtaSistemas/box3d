@@ -46,7 +46,7 @@ _CB_PCT_THRESHOLD   = 0.20
 # OOM-safe asset loader
 # ---------------------------------------------------------------------------
 
-_MAX_DIM = 8192   # Lei de Ferro: hard ceiling for any decoded image axis
+_MAX_DIM = 8192   # hard limit for each side of a decoded image
 
 # Accepted formats, detected from content.  The decoder is always named
 # explicitly: left to itself ImageMagick would also run its script, document
@@ -391,7 +391,6 @@ class RenderPipeline:
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
         only:           set[str] | None = None,   # CoverResult.stem of the covers to render
-        temp_dir:       Path | None = None,   # legacy param — ignored; kept for API compat
     ) -> None:
         self.profile      = profile
         self.covers_dir   = covers_dir

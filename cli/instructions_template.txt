@@ -1,187 +1,144 @@
 box3d v{{VERSION}} — Quick-Start Guide
 ====================================================
 
-Generated automatically on first run. Edit freely — this file is never
-overwritten by the application.
+box3d makes 3D box pictures from flat game covers.
 
-FOLDER STRUCTURE
-----------------
+box3d makes this file on the first start. You can change this file or delete
+it. box3d does not replace a file that is here.
+
+The full user guide, with pictures, is at:
+https://github.com/RtaSistemas/box3d/blob/main/docs/user-guide.md
+
+QUICK START
+-----------
+
+  1. Put your covers in data/inputs/covers/.
+  2. If you have game logos, put them in data/inputs/marquees/.
+     Give each logo the file name of its cover.
+     Example: the logo of sf2.webp is sf2.png.
+  3. Start the program with one of these two methods:
+       - Window:        open box3d-gui, select a profile, click "Start render".
+       - Command line:  box3d render --profile mvs
+  4. Find the boxes in data/output/converted/.
+
+FOLDERS
+-------
 
   <this folder>/
   ├── box3d-linux-x64   (or box3d-windows-x64.exe)
-  ├── instructions.txt  ← this file
-  ├── profiles/         ← plugin profiles (edit freely, never overwritten)
-  │   ├── mvs/
-  │   │   ├── profile.json      geometry + spine layout
-  │   │   ├── template.png      RGBA box art template
-  │   │   └── assets/
-  │   │       ├── logo_top.png       system logo — top of spine
-  │   │       ├── logo_bottom.png    system logo — bottom of spine
-  │   │       └── logo_game.png      fallback game logo (optional)
-  │   ├── arcade/  (same structure)
-  │   └── ...      (one folder per profile)
+  ├── instructions.txt  this file
+  ├── profiles/         one folder for each box type
+  │   └── mvs/
+  │       ├── profile.json      position of the cover, the spine and the logos
+  │       ├── template.png      picture of the empty box
+  │       └── assets/           logos for all games of this profile (optional)
+  │           ├── logo_top.png      logo at the top of the spine
+  │           ├── logo_bottom.png   logo at the bottom of the spine
+  │           └── logo_game.png     used when a game has no logo
   └── data/
       ├── inputs/
-      │   ├── covers/       ← PUT YOUR COVER IMAGES HERE
-      │   └── marquees/     ← per-game logos (matched by filename stem)
+      │   ├── covers/       your covers (WebP, PNG, JPG, BMP or TIFF)
+      │   └── marquees/     your game logos
       └── output/
-          ├── converted/    ← rendered 3-D box art appears here
-          └── logs/         ← log files (use --log-file "")
+          ├── converted/    the boxes
+          └── logs/         reports and log files
 
-FILE NAMING CONVENTIONS
------------------------
+  A new version of box3d adds new profiles and updates the profiles that you
+  did not change. It does not replace a profile that you changed.
 
-  Cover images:   any name, any supported format
-                  (WebP, PNG, JPG, JPEG, BMP, TIFF)
+COMMANDS
+--------
 
-  Marquees:       <cover-stem>.<ext>
-                  Example: cover sf2.webp → marquee sf2.png
+  box3d render -p <profile>   Make a 3D box from each cover
+  box3d check  -p <profile>   Find covers that give a bad result
+  box3d profiles list         Show the profiles
+  box3d profiles validate     Find the profiles that have a problem
+  box3d <command> --help      Show the options of a command
 
-  Game logo fallback (inside profile assets/):
-                  logo_game.<ext>
-                  Used when no matching marquee is found in data/inputs/marquees/
+OPTIONS BEFORE THE COMMAND
+--------------------------
 
-  System logos (inside profile assets/):
-                  logo_top.<ext>
-                  logo_bottom.<ext>
+      --profiles-dir <dir>    Folder with the profiles
+                              Default: profiles/ next to the program
+  -v, --verbose               Show more messages
+      --log-file <file>       Also write the messages to this file
+                              "" = data/output/logs/box3d.log
 
-GLOBAL OPTIONS
---------------
+  Example: box3d --profiles-dir ~/my-profiles render -p ps2
 
-  These flags apply to ALL commands and must be placed BEFORE the subcommand.
+OPTIONS OF "RENDER"
+-------------------
 
-  box3d [global options] <command> [command options]
+  Files
+    -p, --profile <name>       Box type (necessary)
+    -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
+    -o, --output <dir>         Folder for the boxes (default: data/output/converted)
+        --marquees-dir <dir>   Folder with the game logos (default: data/inputs/marquees)
+    -f, --output-format <fmt>  webp or png (default: webp)
+    -s, --skip-existing        Skip each cover that already has a box
 
-      --profiles-dir <dir>   Profiles directory to load from
-                             Default: profiles/ next to the executable
-                             Use this to load profiles from any external path.
-                             Example: box3d --profiles-dir ~/my-profiles render -p ps2
+  Cover and box
+    -c, --cover-fit <mode>     stretch, fit or crop (default: set by the profile)
+    -R, --rgb <R,G,B>          Color of the box template, 0 to 5 (default: 1,1,1)
+        --template-opacity <n> Strength of the box template, 0.0 to 1.0 (default: 1.0)
+        --warp-kernel <name>   robidoux, robidoux-sharp, mitchell or catrom
+                               (default: robidoux; catrom is the sharpest)
+        --shadow               Add a soft shadow on the ground
+        --reflection           Add a reflection below the box
 
-      --verbose / -v         Enable DEBUG-level logging
-      --log-file  <path>     Write log to file (pass "" for default location)
+  Spine
+    -b, --blur-radius <n>      Blur of the background, 0 to 100 (default: 20)
+    -d, --darken <n>           Dark layer, 0 to 255 (default: set by the profile)
+        --spine-source <side>  Part of the cover: left, right or center
+        --no-spine             Draw the box without the spine artwork
 
-RENDER COMMAND — ALL OPTIONS
------------------------------
+  Logos and title
+        --top-logo <file>      Use this logo at the top of the spine
+        --bottom-logo <file>   Use this logo at the bottom of the spine
+    -r, --no-rotate            Do not rotate the logos
+    -l, --no-logos             Do not draw logos
+        --no-game-logo         Do not draw the game logo
+        --no-fixed-logos       Do not draw the top and bottom logos
+        --spine-title          Write the game title when there is no game logo
+        --title-names <file>   gamelist.xml or MAME DAT file with the full names
+        --title-font <file>    TTF or OTF font for the title
 
-  box3d render --profile <name> [options]
+  Operation
+        --test [GAME]          Render one cover to box3d-test.*, then stop
+        --dry-run              List the covers, but do not make boxes
+    -w, --workers <n>          Covers at the same time, or "auto" (default: 4)
 
-  REQUIRED
-    -p, --profile <name>       Profile to use (see: box3d profiles list)
+OPTIONS OF "CHECK"
+------------------
 
-  INPUT / OUTPUT
-    -i, --input   <dir>        Cover images directory
-                               Default: data/inputs/covers/
-    -o, --output  <dir>        Output directory
-                               Default: data/output/converted/
-    -f, --output-format <fmt>  Output format: webp (default) | png
+    -p, --profile <name>       Box type (necessary)
+    -i, --input <dir>          Folder with the covers
+    -w, --workers <n>          Covers at the same time, or "auto" (default: 4)
+        --copy-small <dir>     Copy the small covers to this folder
 
-  SPINE APPEARANCE
-    -b, --blur-radius <n>      Gaussian blur on spine background  (default: 20, must be >= 0)
-    -d, --darken      <n>      Dark overlay intensity 0–255       (default: set by the profile)
-        --rgb <R,G,B>          RGB channel multipliers, comma-separated (default: 1.0,1.0,1.0)
-                               Example: --rgb 1.1,1.0,0.9  (warm tone)
-                               Values > 1 brighten, < 1 darken. Must be >= 0.
-        --spine-source <edge>  Cover edge to sample: left | right | center
-        --cover-fit    <mode>  Cover scaling: stretch | fit | crop
+EXAMPLES
+--------
 
-  GROUND
-        --shadow               Soft shadow under the box (enlarges the canvas)
-        --reflection           Fading reflection below the box (enlarges the canvas)
+  # Look at one box before you make all boxes
+  box3d render -p mvs --test
 
-  LOGOS
-        --spine-title          Write the game title on spines without a game logo
-        --title-names <file>   gamelist.xml or MAME DAT with full names (implies --spine-title)
-        --title-font  <file>   TTF/OTF font for the title (implies --spine-title)
-        --no-logos             Disable all logo overlays
-        --no-rotate            Force all logo rotations to 0°
-        --top-logo    <file>   Override top spine logo
-        --bottom-logo <file>   Override bottom spine logo
-        --marquees-dir <dir>   Override marquees directory
-
-  EXECUTION
-    -w, --workers  <n>         Parallel render threads  (default: 4)
-    -s, --skip-existing        Skip covers already rendered
-        --dry-run              Validate inputs without writing output
-    -v, --verbose              Enable DEBUG-level logging
-        --log-file  <path>     Write log to file (pass "" for default location)
-
-QUICK EXAMPLES
---------------
-
-  # Render all covers with the MVS profile
-  box3d render -p mvs
-
-  # Arcade profile, 8 workers, PNG output, warm colour tone
-  box3d render -p arcade -w 8 --output-format png --rgb 1.1,1.0,0.9
-
-  # Preview run — no files written
-  box3d render -p dvd --dry-run --verbose
-
-  # Only process covers not yet rendered
+  # Make only the boxes that do not exist
   box3d render -p mvs --skip-existing
 
-  # Custom spine: strong dark overlay, cool colour shift, crop-fit cover
-  box3d render -p arcade --darken 220 --rgb 0.85,0.9,1.15 --cover-fit crop
+  # Shadow, reflection and game title
+  box3d render -p dvd --shadow --reflection --spine-title
 
-OTHER COMMANDS
---------------
+  # Warm color, PNG files, 8 covers at the same time
+  box3d render -p arcade --rgb 1.1,1.0,0.9 -f png -w 8
 
-  box3d check -p mvs        Report small, blurry, blank, unreadable or duplicate covers
-                            (--copy-small DIR copies the small ones, to enlarge them)
-  box3d profiles list       List all available profiles with geometry info
-  box3d profiles validate   Report the profiles that cannot be used and why
+NEW PROFILES
+------------
 
-DESKTOP INTERFACE
------------------
+  1. Copy a folder in profiles/ and give the copy a new name.
+  2. In profile.json, change "name" to the new name.
+  3. Replace template.png with the picture of your empty box.
+  4. Open the Designer tab of box3d-gui. Put the cover, the spine and the logos
+     in position. Then save the profile.
+  5. Make a test: box3d render -p <new name> --test
 
-  box3d-gui (a separate download: box3d-gui-windows-x64 / box3d-gui-linux-x64)
-  offers the same rendering in a window:
-
-    - Control tab:  profile, folders, options, list and check of the covers,
-                    live preview, progress
-    - Designer tab: visual editor for profiles, with the finished box
-
-ADDING A NEW PROFILE
---------------------
-
-  1. Create a directory inside profiles/:
-       profiles/myprofile/
-
-  2. Add the required files:
-       profile.json    — geometry and spine layout (see built-in examples)
-       template.png    — RGBA box art template (max 8192 × 8192 px)
-
-  3. Optionally add to profiles/myprofile/assets/:
-       logo_top.png        system logo top of spine
-       logo_bottom.png     system logo bottom of spine
-       logo_game.png       fallback game logo
-
-  4. Use the Designer tab of box3d-gui to put the cover, the spine and the logos in place
-
-  5. Test the new profile:
-       box3d render -p myprofile --dry-run --verbose
-
-The profile is available immediately — no restart required.
-
-EXTERNAL / CUSTOM PROFILES
----------------------------
-
-  You can store profiles anywhere on your system and point box3d to them
-  using the --profiles-dir global flag:
-
-    box3d --profiles-dir /path/to/my-profiles render -p myprofile
-
-  This is useful when:
-  - You want profiles on a shared or network drive
-  - You are using the standalone executable and prefer to keep profiles
-    in a separate folder that survives updates
-  - You maintain multiple profile sets for different systems
-
-  Copy a built-in profile as a starting point:
-
-    cp -r profiles/mvs /path/to/my-profiles/ps2
-    # edit /path/to/my-profiles/ps2/profile.json and template.png
-    box3d --profiles-dir /path/to/my-profiles render -p ps2
-
-  Windows example:
-    box3d-windows-x64.exe --profiles-dir C:\MyProfiles render -p ps2
+  A template must not be larger than 8192 × 8192 pixels.

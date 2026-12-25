@@ -12,11 +12,11 @@ Usage::
     python tests/run_visual_tests.py --open
     python tests/run_visual_tests.py --workers 8
     python tests/run_visual_tests.py --groups 1_profiles 4_rgb
-    python tests/run_visual_tests.py --covers ~/capas
+    python tests/run_visual_tests.py --covers ~/covers
     python tests/run_visual_tests.py --out /tmp/visual_out
 
 ``--covers`` holds one folder per profile with the cover to use in the profile
-groups, e.g. ``capas/gba/F-Zero.png``; the file name becomes the spine title.
+groups, e.g. ``covers/gba/F-Zero.png``; the file name becomes the spine title.
 Profiles without a folder use the test cover, cropped to their proportions.
 """
 
@@ -65,26 +65,26 @@ class Variant:
 
 
 GROUP_LABELS = {
-    "1_profiles":      "Profiles — título na lateral",
-    "1_profiles_logo": "Profiles — logos na lateral",
-    "2_blur":          "Desfoque da lateral",
-    "3_darken":        "Escurecimento da lateral",
-    "4_rgb":           "Cor (RGB)",
-    "5_rotate":        "Rotação dos logos",
-    "6_spine_source":  "Origem da lateral",
-    "7_cover_fit":     "Encaixe da capa",
+    "1_profiles":      "Profiles with a title",
+    "1_profiles_logo": "Profiles with logos",
+    "2_blur":          "Spine blur",
+    "3_darken":        "Spine darkness",
+    "4_rgb":           "Color (RGB)",
+    "5_rotate":        "Logo rotation",
+    "6_spine_source":  "Spine source",
+    "7_cover_fit":     "Cover fit",
     "8_logos":         "Logos",
-    "9_format":        "Formato de saída",
-    "10_title":        "Título na lateral",
-    "11_ground":       "Sombra e reflexo",
-    "12_light":        "Luz do template",
-    "13_kernel":       "Filtro da perspectiva",
-    "14_no_spine":     "Sem lateral",
-    "15_combos":       "Combinações",
+    "9_format":        "Output format",
+    "10_title":        "Spine title",
+    "11_ground":       "Shadow and reflection",
+    "12_light":        "Template light",
+    "13_kernel":       "Perspective filter",
+    "14_no_spine":     "No spine",
+    "15_combos":       "Combinations",
 }
 
 _IMAGE_SUFFIXES = {".webp", ".png", ".jpg", ".jpeg"}
-_SAMPLE_TITLE   = "Título de Exemplo"
+_SAMPLE_TITLE   = "Sample Title"
 
 
 def _rgb(r: float, g: float, b: float) -> str:
@@ -99,7 +99,7 @@ def profile_variants(registry: ProfileRegistry, covers_dir: Path | None = None) 
         cover  = next((f for f in sorted(folder.iterdir()) if f.suffix.lower() in _IMAGE_SUFFIXES),
                       None) if folder and folder.is_dir() else None
         options = {} if cover else {"cover_fit": "crop"}
-        text    = title_from_stem(cover.stem) if cover else "Capa de teste, cortada na proporção da caixa"
+        text    = title_from_stem(cover.stem) if cover else "Test cover, cut to the shape of the box"
         out.append(Variant(f"1_{profile.name}_title", "1_profiles", profile.name, text,
                            profile.name, options, with_logos=False, cover=cover,
                            spine_title=text if cover else _SAMPLE_TITLE))
@@ -109,64 +109,64 @@ def profile_variants(registry: ProfileRegistry, covers_dir: Path | None = None) 
 
 
 OPTION_VARIANTS: list[Variant] = [
-    *(Variant(f"2_blur_{n}", "2_blur", f"Desfoque {n}", text, options={"blur_radius": n})
-      for n, text in ((0, "Sem desfoque"), (8, "Leve: dá para ver a arte"), (20, "Padrão"),
-                      (40, "Forte: quase cor lisa"))),
-    *(Variant(f"3_darken_{n}", "3_darken", f"Escurecimento {n}", text, options={"darken_alpha": n})
-      for n, text in ((0, "Cor original da capa"), (60, "Claro, como no gba"),
-                      (180, "Padrão"), (230, "Quase preto"))),
+    *(Variant(f"2_blur_{n}", "2_blur", f"Blur {n}", text, options={"blur_radius": n})
+      for n, text in ((0, "No blur"), (8, "Light: you can see the artwork"), (20, "Default"),
+                      (40, "Strong: almost a plain color"))),
+    *(Variant(f"3_darken_{n}", "3_darken", f"Darken {n}", text, options={"darken_alpha": n})
+      for n, text in ((0, "Initial color of the cover"), (60, "Light"),
+                      (180, "Default"), (230, "Almost black"))),
 
-    Variant("4_rgb_neutral",     "4_rgb", "Neutro",       "Sem alteração", options={"rgb_matrix": _rgb(1, 1, 1)}),
-    Variant("4_rgb_warm_light",  "4_rgb", "Quente leve",  "Bom para arte antiga", options={"rgb_matrix": _rgb(1.15, 1, .85)}),
-    Variant("4_rgb_warm_strong", "4_rgb", "Quente forte", "Tom quente forte", options={"rgb_matrix": _rgb(1.3, 1, .7)}),
-    Variant("4_rgb_cool_light",  "4_rgb", "Frio leve",    "Leve tom azul", options={"rgb_matrix": _rgb(.9, 1, 1.1)}),
-    Variant("4_rgb_cool_strong", "4_rgb", "Frio forte",   "Tom azul forte", options={"rgb_matrix": _rgb(.75, .9, 1.2)}),
-    Variant("4_rgb_brighter",    "4_rgb", "Mais claro",   "Os três canais em 1,2", options={"rgb_matrix": _rgb(1.2, 1.2, 1.2)}),
-    Variant("4_rgb_darker",      "4_rgb", "Mais escuro",  "Os três canais em 0,8", options={"rgb_matrix": _rgb(.8, .8, .8)}),
+    Variant("4_rgb_neutral",     "4_rgb", "Neutral",      "No change", options={"rgb_matrix": _rgb(1, 1, 1)}),
+    Variant("4_rgb_warm_light",  "4_rgb", "Light warm",  "Good for old artwork", options={"rgb_matrix": _rgb(1.15, 1, .85)}),
+    Variant("4_rgb_warm_strong", "4_rgb", "Strong warm", "Strong warm color", options={"rgb_matrix": _rgb(1.3, 1, .7)}),
+    Variant("4_rgb_cool_light",  "4_rgb", "Light cool",    "Light blue color", options={"rgb_matrix": _rgb(.9, 1, 1.1)}),
+    Variant("4_rgb_cool_strong", "4_rgb", "Strong cool",   "Strong blue color", options={"rgb_matrix": _rgb(.75, .9, 1.2)}),
+    Variant("4_rgb_brighter",    "4_rgb", "Brighter",   "The three channels at 1.2", options={"rgb_matrix": _rgb(1.2, 1.2, 1.2)}),
+    Variant("4_rgb_darker",      "4_rgb", "Darker",  "The three channels at 0.8", options={"rgb_matrix": _rgb(.8, .8, .8)}),
 
-    Variant("5_rotate_on",  "5_rotate", "Logos girados", "Padrão: rotação definida no profile", "arcade"),
-    Variant("5_rotate_off", "5_rotate", "Logos sem rotação", "Todos em 0°", "arcade", {"no_rotate": True}),
+    Variant("5_rotate_on",  "5_rotate", "Rotated logos", "Default: angle from the profile", "arcade"),
+    Variant("5_rotate_off", "5_rotate", "Upright logos", "All logos at 0°", "arcade", {"no_rotate": True}),
 
-    *(Variant(f"6_source_{side}", "6_spine_source", text, "Parte da capa usada na lateral",
+    *(Variant(f"6_source_{side}", "6_spine_source", text, "Part of the cover on the spine",
               options={"spine_source": side})
-      for side, text in (("left", "Lado esquerdo"), ("right", "Lado direito"), ("center", "Centro"))),
+      for side, text in (("left", "Left side"), ("right", "Right side"), ("center", "Center"))),
 
     *(Variant(f"7_fit_{mode}", "7_cover_fit", f"{mode}", text, "wii", {"cover_fit": mode}, cover=ASSETS / "marquee.webp")
-      for mode, text in (("stretch", "Estica até preencher"), ("fit", "Inteira, com sobras"),
-                         ("crop", "Preenche e corta o excesso"))),
+      for mode, text in (("stretch", "Stretched to fill the face"), ("fit", "Full cover, with empty areas"),
+                         ("crop", "Fills the face, edges cut"))),
 
-    Variant("8_logos_all",  "8_logos", "Com logos", "Logo do jogo, de cima e de baixo"),
-    Variant("8_logos_none", "8_logos", "Sem logos", "Só o fundo da lateral", with_logos=False),
+    Variant("8_logos_all",  "8_logos", "Logos", "Game, top and bottom logos"),
+    Variant("8_logos_none", "8_logos", "No logos", "Only the spine background", with_logos=False),
 
-    Variant("9_fmt_webp", "9_format", "WebP", "Qualidade 92"),
-    Variant("9_fmt_png",  "9_format", "PNG",  "Sem perda", fmt="png"),
+    Variant("9_fmt_webp", "9_format", "WebP", "Quality 95"),
+    Variant("9_fmt_png",  "9_format", "PNG",  "No quality loss", fmt="png"),
 
-    Variant("10_title_short", "10_title", "Título curto", "Uma linha", with_logos=False, spine_title="Doom"),
-    Variant("10_title_long",  "10_title", "Título longo", "Quebra em duas linhas", with_logos=False,
+    Variant("10_title_short", "10_title", "Short title", "One line", with_logos=False, spine_title="Doom"),
+    Variant("10_title_long",  "10_title", "Long title", "Two lines", with_logos=False,
             spine_title="The King of Fighters 98 - The Slugfest"),
-    Variant("10_title_dark",  "10_title", "Lateral lisa escura", "Branco, sem contorno", "snes",
+    Variant("10_title_dark",  "10_title", "Dark plain spine", "White, no outline", "snes",
             {"cover_fit": "crop"}, with_logos=False, spine_title=_SAMPLE_TITLE),
-    Variant("10_title_light", "10_title", "Lateral lisa clara", "Cinza, sem contorno", "wii",
+    Variant("10_title_light", "10_title", "Light plain spine", "Gray, no outline", "wii",
             {"cover_fit": "crop"}, with_logos=False, spine_title=_SAMPLE_TITLE),
 
-    Variant("11_shadow",     "11_ground", "Sombra",  "Sombra suave no chão", options={"shadow": True}),
-    Variant("11_reflection", "11_ground", "Reflexo", "Reflexo que some", options={"reflection": True}),
-    Variant("11_both",       "11_ground", "Sombra e reflexo", "Os dois juntos",
+    Variant("11_shadow",     "11_ground", "Shadow",  "Soft shadow on the ground", options={"shadow": True}),
+    Variant("11_reflection", "11_ground", "Reflection", "Reflection that fades", options={"reflection": True}),
+    Variant("11_both",       "11_ground", "Shadow and reflection", "The two effects",
             options={"shadow": True, "reflection": True}),
 
-    *(Variant(f"12_light_{n}", "12_light", f"Luz {n}%", text, options={"template_opacity": n / 100})
-      for n, text in ((0, "Sem luz do template"), (50, "Metade"), (100, "Padrão"))),
+    *(Variant(f"12_light_{n}", "12_light", f"Light {n}%", text, options={"template_opacity": n / 100})
+      for n, text in ((0, "No template light"), (50, "Half"), (100, "Default"))),
 
-    *(Variant(f"13_kernel_{k}", "13_kernel", k, "Padrão: o mais fiel" if k == WARP_KERNELS[0] else
-              "Compare a nitidez com zoom", options={"warp_kernel": k}) for k in WARP_KERNELS),
+    *(Variant(f"13_kernel_{k}", "13_kernel", k, "Default: the most accurate" if k == WARP_KERNELS[0] else
+              "Zoom in to compare the sharpness", options={"warp_kernel": k}) for k in WARP_KERNELS),
 
-    Variant("14_no_spine", "14_no_spine", "Sem lateral", "Só a frente da caixa", options={"no_spine": True}),
+    Variant("14_no_spine", "14_no_spine", "No spine", "Box without the spine artwork", options={"no_spine": True}),
 
-    Variant("15_warm_arcade", "15_combos", "Arcade quente", "Tom quente, lateral com textura", "arcade",
+    Variant("15_warm_arcade", "15_combos", "Warm arcade", "Warm color, spine with texture", "arcade",
             {"blur_radius": 15, "darken_alpha": 160, "rgb_matrix": _rgb(1.1, 1, .9)}),
-    Variant("15_cold_dvd", "15_combos", "DVD frio", "Tom frio, lateral escura", "dvd",
+    Variant("15_cold_dvd", "15_combos", "Cool DVD", "Cool color, dark spine", "dvd",
             {"blur_radius": 40, "darken_alpha": 210, "rgb_matrix": _rgb(.9, .95, 1.15)}),
-    Variant("15_showcase", "15_combos", "Vitrine", "Título, lateral clara, sombra e reflexo",
+    Variant("15_showcase", "15_combos", "Showcase", "Title, light spine, shadow and reflection",
             options={"darken_alpha": 60, "shadow": True, "reflection": True},
             with_logos=False, spine_title=_SAMPLE_TITLE),
 ]
@@ -214,14 +214,14 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
 def _badges(v: Variant, profile: Profile) -> list[str]:
     """Values in effect: the option when given, else the one from the profile."""
     geom, opt = profile.geometry, RenderOptions(**v.options)
-    out = [v.profile, f"encaixe {opt.cover_fit or geom.cover_fit}"]
+    out = [v.profile, f"fit {opt.cover_fit or geom.cover_fit}"]
     if opt.no_spine:
         pass
     elif geom.spine_color:
-        out.append(f"lateral {geom.spine_color}")
+        out.append(f"spine {geom.spine_color}")
     else:
         darken = geom.spine_darken if opt.darken_alpha is None else opt.darken_alpha
-        out += [f"desfoque {opt.blur_radius}", f"escuro {darken}", f"origem {opt.spine_source or geom.spine_source}"]
+        out += [f"blur {opt.blur_radius}", f"darken {darken}", f"source {opt.spine_source or geom.spine_source}"]
     if opt.rgb_matrix:
         out.append("RGB " + " ".join(opt.rgb_matrix.split()[::4]))
     return out
@@ -231,7 +231,7 @@ def _card(r: VariantResult, profile: Profile) -> str:
     v = r.variant
     if r.path:
         data  = base64.b64encode(r.path.read_bytes()).decode()
-        image = (f'<button class="card-img" aria-label="Ampliar {escape(v.title)}">'
+        image = (f'<button class="card-img" aria-label="Enlarge {escape(v.title)}">'
                  f'<img src="data:image/{v.fmt};base64,{data}" alt="{escape(v.title)}" '
                  f'width="{r.size[0]}" height="{r.size[1]}"></button>')
         meta  = f"{r.size[0]} × {r.size[1]} px · {r.elapsed:.2f}s · {r.path.stat().st_size / 1024:.0f} KB"
@@ -263,7 +263,7 @@ def build_report(results: list[VariantResult], registry: ProfileRegistry, output
     html = _PAGE.read_text(encoding="utf-8")
     for key, value in {
         "TOTAL": str(len(results)), "OK": str(len(results) - failed), "FAILED": str(failed),
-        "DATE": datetime.now().strftime("%d/%m/%Y %H:%M"), "NAV": nav, "SECTIONS": sections,
+        "DATE": datetime.now().strftime("%Y-%m-%d %H:%M"), "NAV": nav, "SECTIONS": sections,
     }.items():
         html = html.replace("{{" + key + "}}", value)
 
