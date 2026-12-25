@@ -2587,8 +2587,10 @@ class TestReviewFixes:
         for name in ("a", "b"):
             shutil.copy(covers / "game.webp", covers / f"{name}.webp")
         profile = ProfileRegistry(PROFILES).load().get("mvs")
-        assert cp.missing_marquees(covers, marquees, profile) == (3, ["a", "b"])
-        assert cp.missing_marquees(covers, None, profile) == (3, ["a", "b", "game"])
+        names = [Path(f"{n}.webp") for n in ("a", "b", "game")]
+        assert cp.scan_covers(covers, marquees) == {
+            names[0]: None, names[1]: None, names[2]: marquees / "GAME.webp"}
+        assert cp.scan_covers(covers, None) == dict.fromkeys(names)
 
         listed, index = [], cp._index_assets
         monkeypatch.setattr(cp, "_index_assets", lambda d: listed.append(d) or index(d))

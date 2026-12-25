@@ -57,7 +57,7 @@ class App(ctk.CTk):
 
         self.title(f"BOX3D v{_VERSION} — Desktop")
         self._restore_size()
-        self.minsize(980, 640)
+        self.minsize(1120, 640)
         self.configure(fg_color=_BG)
 
         self.grid_rowconfigure(0, weight=0)   # header
@@ -102,11 +102,11 @@ class App(ctk.CTk):
         # ── Tab nav buttons ───────────────────────────────────────────────────
         # Store the two font objects so _switch_tab can reuse them without
         # creating new CTkFont instances on every tab switch (avoids registry growth).
-        self._font_nav_active = F(11, "bold")
-        self._font_nav_dim    = F(11)
+        self._font_nav_active = F(13, "bold")
+        self._font_nav_dim    = F(13)
 
         self._btn_ctrl = ctk.CTkButton(
-            hdr, text="CONTROL",
+            hdr, text="Control",
             width=96, height=52, corner_radius=0,
             fg_color="transparent", hover_color=_PANEL2,
             border_width=0,
@@ -117,7 +117,7 @@ class App(ctk.CTk):
         self._btn_ctrl.grid(row=0, column=3)
 
         self._btn_dsgn = ctk.CTkButton(
-            hdr, text="DESIGNER PRO",
+            hdr, text="Designer",
             width=118, height=52, corner_radius=0,
             fg_color="transparent", hover_color=_PANEL2,
             border_width=0,
@@ -187,6 +187,7 @@ class App(ctk.CTk):
 
         self._control_tab  = ControlTab(
             self._ctrl_frame, on_status_change=self._update_status,
+            on_edit_profile=self.edit_profile,
         )
         self._designer_tab = DesignerTab(
             self._dsgn_frame, on_install_cb=self.reload_and_select_profile,
@@ -258,6 +259,15 @@ class App(ctk.CTk):
 
     def _update_status(self, text: str, color: str) -> None:
         self._status_label.configure(text=text, text_color=color)
+
+    def edit_profile(self, path: Path) -> None:
+        """Called by the profile picker: open the profile in the Designer."""
+        if self._designer_tab.in_use and not messagebox.askyesno(
+                "Designer", "Replace what is open in the Designer?"):
+            return
+        self._switch_tab("Designer")
+        self.update_idletasks()   # the drawing is fitted to the size of the canvas
+        self._designer_tab.load_profile(path)
 
     def reload_and_select_profile(self, name: str) -> None:
         """Called by DesignerTab after installing a profile: reload + switch tab."""

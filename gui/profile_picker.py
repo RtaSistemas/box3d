@@ -1,0 +1,79 @@
+"""
+gui/profile_picker.py — Choose a profile by its picture
+=========================================================
+Covers the Control tab while it is open.
+"""
+from __future__ import annotations
+
+import tkinter as tk
+from collections.abc import Callable
+
+import customtkinter as ctk
+from PIL import Image
+
+from core.models import Profile
+
+from .constants import _ACCENT, _BG, _BORDER, _PANEL2, _TEXT, _WARN
+from .fonts import F
+from .widgets import button, fitted
+
+_TILE = 172   # width of the picture area
+
+
+class ProfilePicker(ctk.CTkFrame):
+
+    def __init__(
+        self, parent: tk.Misc, profiles: dict[str, Profile], skipped: dict[str, str], current: str,
+        on_choose: Callable[[str], None], on_edit: Callable[[], None], on_reload: Callable[[], None],
+    ) -> None:
+        super().__init__(parent, fg_color=_BG, corner_radius=0)
+        self._tiles: dict[str, ctk.CTkButton] = {}
+        self._columns = 0
+
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.pack(fill="x", padx=24, pady=(16, 8))
+        ctk.CTkLabel(head, text="Choose the profile", font=F(17, "bold"), text_color=_TEXT).pack(side="left")
+        button(head, "Close", self.close).pack(side="right")
+        button(head, "Edit in Designer", on_edit).pack(side="right", padx=8)
+        button(head, "↻ Reload", on_reload).pack(side="right")
+
+        for name, reason in skipped.items():
+            ctk.CTkLabel(self, text=f"⚠  {name} cannot be used: {reason}", font=F(12),
+                         text_color=_WARN).pack(anchor="w", padx=24)
+
+        self._grid = ctk.CTkScrollableFrame(self, fg_color=_BG, corner_radius=0)
+        self._grid.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        for name, profile in profiles.items():
+            geom = profile.geometry
+            self._tiles[name] = ctk.CTkButton(
+                self._grid, text=f"{name}\n{geom.template_w} × {geom.template_h} px",
+                compound="top", width=_TILE + 20, height=_TILE + 50, corner_radius=8,
+                fg_color=_PANEL2, hover_color=_BORDER, text_color=_TEXT, font=F(12), border_width=2,
+                border_color=_ACCENT if name == current else _PANEL2,
+                command=lambda n=name: (self.close(), on_choose(n)),
+            )
+        self._grid.bind("<Configure>", self._arrange)
+        self._escape = self.winfo_toplevel().bind("<Escape>", lambda _e: self.close(), add="+")
+
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lift()
+
+    def _arrange(self, event: tk.Event) -> None:
+        tile    = (_TILE + 32) * ctk.ScalingTracker.get_widget_scaling(self)
+        columns = max(1, int(event.width // tile))
+        if columns == self._columns:
+            return
+        for column in range(max(columns, self._columns)):
+            self._grid.grid_columnconfigure(column, weight=1 if column < columns else 0)
+        self._columns = columns
+        for i, tile_button in enumerate(self._tiles.values()):
+            tile_button.grid(row=i // columns, column=i % columns, padx=6, pady=6, sticky="nsew")
+
+    def set_picture(self, name: str, image: Image.Image) -> None:
+        if name in self._tiles:
+            self._tiles[name].configure(image=fitted(image, _TILE, _TILE))
+
+    def close(self) -> None:
+        if self.winfo_exists():
+            self.winfo_toplevel().unbind("<Escape>", self._escape)
+            self.destroy()

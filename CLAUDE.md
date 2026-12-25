@@ -49,9 +49,11 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `cli/utils.py` | `parse_rgb_str()` for "R,G,B" → color matrix conversion |
 | `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
-| `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory |
+| `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
-| `gui/control_tab.py` | Control Center tab: batch-render UI, profile selector, live preview |
+| `gui/control_tab.py` | Control Center tab: options, live preview, batch. Work runs in threads through `_in_background()`; one that uses ImageMagick must not be a daemon |
+| `gui/profile_picker.py` | `ProfilePicker` — pictures of all profiles, to choose one |
+| `gui/widgets.py` | Widgets of the Control tab: `CoverList`, `PreviewPane`, `ValueSlider` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: visual profile editor with canvas, quad editing, JSON export |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing) |
 
@@ -182,7 +184,7 @@ Two-tab interface. Entry point: `gui/app.py:main`.
 
 | Tab | Module | Description |
 |---|---|---|
-| **Control** | `gui/control_tab.py` | Profile selector, paths, render options, RGB tint, live preview, summary dialog |
+| **Control** | `gui/control_tab.py` | Profile pictures, paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
 | **Designer** | `gui/designer_tab.py` | Visual profile geometry editor: load template, drag spine/cover/logo/marquee objects, edit quad corners, configure spine layout slots, import/export `profile.json`, live JSON preview |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
@@ -313,4 +315,5 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, min 3 errors) are regression-tested — change only with justification
 - **Profile path traversal checks in `registry.py`** — do not weaken the `^[a-zA-Z0-9_-]+$` validation
 - **BUG-04 ordering:** `on_progress` is called *before* circuit breaker evaluation so the triggering item is always reported to the UI — preserve this ordering
+- **ImageMagick work runs inside `_share_cpu()`** (`core/pipeline.py`) — changing the number of ImageMagick threads beside another job crashes the program
 - **Logo paths in the GUI** — always call `_auto_logo(profile.root / "assets", stem)` when building `logo_paths` for `RenderPipeline`; never hardcode `None`

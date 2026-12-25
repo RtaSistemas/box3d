@@ -144,15 +144,11 @@ def _index_assets(directory: Path) -> dict[str, Path]:
     return index
 
 
-def missing_marquees(
-    covers_dir: Path, marquees_dir: Path | None, profile: Profile,
-) -> tuple[int, list[str]]:
-    """Return the number of covers and the names of those that would get no game logo."""
-    covers = _find_covers(covers_dir)
-    if "logo_game" in _index_assets(profile.root / "assets"):
-        return len(covers), []
+def scan_covers(covers_dir: Path, marquees_dir: Path | None) -> dict[Path, Path | None]:
+    """Every cover, relative to *covers_dir*, with its marquee or ``None``."""
     marquees = _index_assets(marquees_dir) if marquees_dir else {}
-    return len(covers), [c.stem for c in covers if c.stem.lower() not in marquees]
+    return {cover.relative_to(covers_dir): marquees.get(cover.stem.lower())
+            for cover in _find_covers(covers_dir)}
 
 
 def profile_logo(profile: Profile, slot: str) -> Path | None:

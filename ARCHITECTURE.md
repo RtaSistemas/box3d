@@ -44,6 +44,8 @@ graph TD
 
     subgraph GUI_Tabs ["GUI Tabs"]
         CTRL["gui/control_tab.py<br/>ControlTab"]
+        PICK["gui/profile_picker.py<br/>ProfilePicker"]
+        WID["gui/widgets.py<br/>CoverList · PreviewPane · ValueSlider"]
         DSN["gui/designer_tab.py<br/>DesignerTab"]
         DSN_ENG["gui/designer_engine.py<br/>zoom · pan · hit-test"]
         FONTS["gui/fonts.py<br/>font registry"]
@@ -55,6 +57,8 @@ graph TD
     GUI --> BOOT
     GUI --> CTRL
     GUI --> DSN
+    CTRL --> PICK
+    CTRL --> WID
     CTRL --> PIPE
     CTRL --> REG
     CTRL --> FONTS
@@ -271,13 +275,12 @@ sequenceDiagram
     App->>App: _build_header() — logo + tabs + A-/A+ + status
     App->>App: _build_content()
     App->>Ctrl: ControlTab(ctrl_frame)
-    Ctrl->>Ctrl: _build_config_panel()
-    Ctrl->>Ctrl: _build_progress_panel()
-    Ctrl->>Ctrl: _build_preview_panel()
+    Ctrl->>Ctrl: _build_left() + _build_centre() + _build_right()
+    Ctrl->>Config: load_config() → _restore_config()
     Ctrl->>Reg: ProfileRegistry(_PROFILES).load()
     Reg-->>Ctrl: profiles_map
-    Ctrl->>Config: load_config() → _restore_config()
     Ctrl->>Ctrl: _run_startup_diagnostic() → write ImageMagick log
+    Ctrl->>Ctrl: _start_scan() → lista de capas → primeira prévia (threads)
     App->>Dsn: DesignerTab(dsgn_frame)
     Dsn->>Dsn: _build_left_panel() + _build_canvas() + _build_right_panel()
     App->>App: mainloop()
@@ -313,14 +316,14 @@ sequenceDiagram
         CTk->>UI: _poll_queue()
         UI->>Q: get_nowait() até Empty
         UI->>UI: _handle_event(event)
-        Note over UI: atualiza progress bar<br/>log box · preview image
+        Note over UI: atualiza progress bar<br/>log box · lista de capas
         UI->>CTk: after(100ms, _poll_queue)
     end
 
     Pipe-->>Worker: RenderSummary
     Worker->>Q: queue.put({"type":"done", summary…})
     Note over CTk,UI: próximo poll detecta "done"
-    UI->>UI: _show_summary(data)
+    UI->>UI: _show_summary(…)
     UI->>UI: reset botão → START RENDER
 
     Note over User,UI: Cancelamento:<br/>User clica CANCEL<br/>→ _cancel_event.set()<br/>→ pipeline verifica stop_event<br/>→ cancela futures pendentes<br/>→ Worker envia {"type":"cancelled"}

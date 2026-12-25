@@ -154,7 +154,7 @@ box3d-gui
 ```
 
 The GUI has two tabs:
-- **Control** — profile selector, paths, render options, live preview
+- **Control** — choose the profile, folders and options, see the finished box at once, render the batch
 - **Designer** — visual profile editor (drag quads, edit spine slots, import/export `profile.json`)
 
 
@@ -289,12 +289,13 @@ box3d profiles validate   # Report profiles that cannot be used and why
 
 | Control tab | What it does |
 |---|---|
-| **Profile** | List of the profiles in `profiles/`; `↻` reads them again |
-| **Paths** | Covers, output, marquees and names list, each with a folder picker |
-| **Options** | Workers, blur, darken, opacity, cover fit, spine source, format, warp filter, RGB tint and the on/off options |
-| **Check covers** | The report of `box3d check`; can copy the small covers to a folder |
-| **Test one cover** | Shows one finished box without saving it; click the preview to enlarge it |
-| **Start render** | Progress, log and live preview; the same button cancels |
+| **Profile** | "Change" shows a picture of every profile in `profiles/`; from there, reload them or open one in the Designer |
+| **Paths** | Covers, output, marquees and names list, each with a file picker |
+| **Covers** | The list of covers, with search and the filters *No marquee*, *Small* and *Failed*. "Check covers" runs `box3d check`; "Copy small to…" also copies the small covers to a folder |
+| **Preview** | The finished box of the cover chosen in the list, drawn again whenever an option changes. Nothing is saved |
+| **Spine, Effects, RGB tint, Output** | Every option of `box3d render`. *auto* uses the value of the profile |
+| **Spine logos** | Choose or remove the top, bottom and fallback logos: they are saved in `profiles/<name>/assets/`. The switches only turn them off for the render |
+| **Start render** | Progress, time left and log; the same button cancels. "Retry failed" renders only the covers that failed |
 
 The settings are remembered. The **Designer** tab is described in [Box3D Designer Pro](#box3d-designer-pro).
 
@@ -463,7 +464,9 @@ box3d/
 ├── gui/                 ← Optional desktop GUI (pip install .[gui], CustomTkinter)
 │   ├── app.py           ← Thin entry point: window, header and tab navigation
 │   ├── constants.py     ← Shared colour palette and font constants
-│   ├── control_tab.py   ← Control Center tab (render pipeline, live preview)
+│   ├── control_tab.py   ← Control Center tab (options, live preview, batch)
+│   ├── profile_picker.py ← Pictures of all profiles, to choose one
+│   ├── widgets.py       ← Widgets of the Control tab (cover list, preview, sliders)
 │   ├── designer_tab.py  ← Designer Pro tab (canvas UI, profile I/O)
 │   └── designer_engine.py ← Pure canvas engine (zoom/pan, quad editing, hit-testing)
 │
