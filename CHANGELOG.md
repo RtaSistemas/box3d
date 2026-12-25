@@ -1,194 +1,100 @@
 # Changelog
 
-All notable changes to box3d are documented here.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versioning follows [Semantic Versioning](https://semver.org/).
+This file shows the changes in each version. The newest version is at the top.
+The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
 ## [Unreleased]
 
+These are all the changes after version 3.0.7RC. Version 3.0.8RC was not released, so its changes are also here.
+
+### Before you update
+
+- **The web interface does not exist now.** `box3d serve`, `box3d designer`, the `[web]` extra and the Designer
+  for the browser are gone. Use the desktop window, `box3d-gui`. It has more functions.
+- **ImageMagick makes all images.** Pillow, NumPy and pyvips do not. The executables include ImageMagick.
+  64-bit Linux downloads it. On other systems you must install it for the source code. The `[quality]` extra is gone.
+- **`--warp-kernel` has new values:** `robidoux`, `robidoux-sharp`, `mitchell` and `catrom`.
+- **The `dvd` profile has a new drawing.** Its size is 1109 × 2000 px. Before, it was 633 × 907 px.
+
 ### Added
 
-- **New Designer tab** in the desktop GUI:
-  - the finished box beside the drawing, drawn again after every change, with a cover of your choice;
-  - the top, game and bottom logo spaces drawn on the spine in perspective, to drag and resize;
-  - undo and redo (Ctrl+Z, Ctrl+Y);
-  - "Open…" with pictures of all profiles, "New", and "Save", which writes to `profiles/` and stays there;
-  - a question before changes that were not saved are lost;
-  - zoom buttons, and the JSON always up to date.
+- **Twelve box drawings:** `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`,
+  `ds` and `3ds` are new. `dvd` has a new drawing.
+- **New Control tab:**
+  - A preview shows the finished box and changes with each option.
+  - The list of covers has a search, notes and filters.
+  - You select a profile from its picture.
+  - You select and remove the top, bottom and fallback logos in the window. Each logo has its own switch.
+  - **Retry failed** renders only the covers that failed.
+  - The window shows the remaining time.
+- **New Designer tab:**
+  - The finished box is beside the drawing.
+  - You can drag the three logo spaces on the spine.
+  - There are undo, redo and zoom buttons.
+  - The window asks a question before you lose changes.
+- **Shadow and reflection:** `--shadow` and `--reflection`.
+- **Game title on the spine:** `--spine-title`, `--title-font` and `--title-names`. The names list can be a
+  `gamelist.xml` file or a MAME DAT file.
+- **Cover check:** `box3d check` finds small, blurry, blank, unreadable and duplicate covers, and covers with a
+  wrong shape. `--copy-small` copies the small covers to a folder.
+- **Test of one cover:** `render --test [GAME]`.
+- **More control of the spine:** `--no-spine`, `--no-game-logo` and `--no-fixed-logos`.
+- **New values in `profile.json`:** `spine_color`, `spine_darken` and `cover_aspect`.
+- **Documentation:** a user guide and a profile guide with pictures, and an architecture document with diagrams.
+- **Visual report:** `tests/run_visual_tests.py` makes a page with all profiles and options.
 
 ### Changed
 
-- "Fix alpha" no longer writes to the template file: the change is kept when you save.
-- A profile saved under another name keeps its logos.
-
-### Removed
-
-- The `Logo` and `Marquee` objects of the Designer. They were drawn but never saved; the three logo spaces
-  take their place.
+- The covers have more details. ImageMagick applies the perspective to the initial cover in one step.
+- The value of **Darken** comes from the profile (`auto`), until you set a different value.
+- The executables update the included profiles that you did not change. They do not change your own work.
+- The window shows the result of a batch in the window, not in a dialog. The text is easier to read.
+- A box with a shadow renders approximately five times faster for the large profiles.
+- **Fix alpha** does not write to the template. The change is in the file after you save the profile.
+- All texts of the window, the command line, the scripts and the visual report are in simple English.
+- Each start replaces `imagemagick_diagnostic.log`. Before, each start added a file.
 
 ### Fixed
 
-- A large profile opened in the Designer was drawn cut.
+**Pictures**
 
-## [3.0.8RC] — 2026-12
+- The `arcade` and `dvd` covers had low contrast.
+- Bright lines were visible at the edges of the artwork.
+- `--cover-fit crop` and `fit` removed too much of the cover.
+- On the `mvs` profile, the cover was visible outside the case at one corner.
+- Photographs from a telephone were on their side.
 
-### Removed
+**Files**
 
-- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
-  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
-  shows the help.
+- The output folder could be the folder with the covers. A box could then replace a cover.
+- After a crash, a damaged box could stay in the output folder.
+- One incorrect `profile.json` stopped the program.
+- Two profiles with the same name: the second one replaced the first one without a message.
+- The window showed a JPG, BMP or TIFF logo in a profile, but the box did not have it.
+
+**Command line**
+
+- `--no-logos` did not remove the game logos.
+- `box3d render` returned 0 when the batch could not start. Now it returns 1.
+- `box3d check > report.txt` stopped on Windows.
+
+**Window**
+
+- The program could crash when two operations used images at the same time, or when you closed the window.
+- The batch continued after you closed the window.
+- The window stopped for some time while it read a large folder.
+- **Import** and **Export** in the Designer changed the size of the spine and of the cover.
+- The window did not use the cover fit of the profile.
 
 ### Security
 
-- Input images are identified by content and limited to PNG, JPEG, WebP, BMP and TIFF.
+- box3d finds the format of an image from its contents. It reads only PNG, JPEG, WebP, BMP and TIFF.
 
-### Added
+### Removed
 
-- **New Control tab** in the desktop GUI:
-  - the finished box of the chosen cover is always on screen and follows every option;
-  - the list of covers, with search, notes and filters (no marquee, small, failed);
-  - pictures of all profiles to choose from, and "Edit in Designer";
-  - top, bottom and fallback logos chosen and removed in the window, saved in the profile;
-  - each logo can be turned off on its own;
-  - "Retry failed" renders only the covers that failed; time left during the batch;
-  - gray, white or black behind the preview.
-- **Copy the small covers** — `check --copy-small DIR`, and "Copy small to…" in the GUI:
-  copies the covers that are small for the profile to a directory, to enlarge them with another program.
-- **Test one cover** — `render --test [GAME]`: the finished box of one cover before the batch. In the GUI,
-  click the cover in the list.
-- **Wrong-shape warning** — `box3d check` (CLI, GUI) reports covers whose proportions do not
-  match the box of the profile and would be stretched.
-- **Visual report rebuilt** (`tests/run_visual_tests.py`) — covers every profile in `profiles/` and
-  every current option, with full-screen zoom that also works on phones. `--covers` uses your covers.
-- **Spine darkness per profile** — `spine_darken` in `profile.json`, editable in the Designer.
-  `gba`, `superfamicom` and `ds` use a light spine (60), the others keep 180. `--darken`, `darken_alpha` and
-  the "Darken" fields are now unset by default (`auto` in the GUI) and override the profile. The GUI forgets the
-  darken value saved by earlier versions.
-- **Plain coloured spine** — `spine_color` in `profile.json`, editable in the Designer. The
-  title then has no outline: white on a dark colour, grey on a light one.
-- **Eleven new profiles** — `bluray`, `switch`, `wii` (white), `wii-red`, `superfamicom`,
-  `snes`, `gba`, `cd`, `saturn`, `ds` and `3ds`: original drawings, 1600 to 2000 px high. The three cardboard
-  boxes show the curved top flap above the spine.
-- **Full names for MAME sets** (`core/titles.py`) — `--title-names` in the CLI and the
-  GUI reads the spine titles from a `gamelist.xml` or a MAME / FinalBurn Neo DAT in XML format.
-- **Spine title** (`engine/title.py`) — `--spine-title` in the CLI and the GUI writes
-  the game title on spines without a game logo. The text comes from the file name, the size is
-  automatic. Bundled font: Barlow Condensed Bold (OFL); `--title-font` selects another.
-- **Cover check** (`box3d check -p <profile>`, "Check covers" button in the GUI) — reports covers that are small for the profile, blurry, blank, unreadable, look
-  alike or would write the same output file. It only reports; nothing is changed or skipped.
-- **Shadow and reflection** (`engine/ground.py`) — `--shadow` and `--reflection` in the CLI
-  and the GUI. Both are off by default and follow the slanted base of any profile. The
-  canvas grows to make room for them.
-- **Automatic ImageMagick installation on Linux x86-64** (`cli/imagemagick.py`) — when the library
-  is missing, the first render downloads the official AppImage, checks its SHA-256 and extracts it
-  to `data/tools/`. The system package is preferred when present.
-- **`--no-spine` flag** (`cli/main.py`, `gui/control_tab.py`,
-  `RenderOptions.no_spine`) — Skips spine strip generation and warp entirely.
-  Renders only the perspective-warped cover face with template compositing.
-  Cover-only renders differ visibly from the default; `no_spine` is guarded by
-  a `test_no_spine_skips_build_spine` regression test.
-- **Granular logo flags** (`RenderPipeline`):
-  - `--no-game-logo` / `no_game_logo=True` — Suppresses per-game marquee lookup
-    only; fixed top/bottom logos are still loaded and composited.
-  - `--no-fixed-logos` / `no_fixed_logos=True` — Suppresses fixed top/bottom
-    system logos only; game marquee is still auto-discovered and composited.
-  Both flags exposed in CLI and GUI (switches).
-  `--no-logos` keeps its existing semantics (disables all three).
-- **12 new regression tests** (`TestAuditFixes`) — cover every critical finding
-  from BOX3D-AUDIT.md: blending RGBA mode assertions, cache race with 17
-  geometries, atomic delivery, OOM guard ordering, DecompressionBombError
-  suppression, engine I/O purity, and spine logo alpha correctness.
-
-### Changed
-
-- GUI: normal letters instead of typewriter ones, and lighter grey text, which was hard to read.
-- GUI: the summary of a batch appears in the window, not in a dialog. Settings saved by earlier
-  versions are kept.
-- The shadow of the large profiles renders about five times faster and looks the same.
-- Batches with thousands of marquees no longer list the marquees folder again for every cover.
-- **BREAKING — ImageMagick is now the only image engine** (ADR-010). The standalone executables
-  bundle it and Linux x86-64 downloads it; elsewhere it must be installed. Pillow, NumPy and pyvips no longer render
-  anything and there is no fallback. The `[quality]` extra is gone.
-- **BREAKING — `--warp-kernel` values**: `robidoux` (default), `robidoux-sharp`, `mitchell`,
-  `catrom` replace `lbb`, `nohalo`, `bicubic`, `bilinear` in the CLI and GUI. The GUI
-  resets an old saved value to the default.
-- **`dvd` profile redrawn** in 1109 × 2000 px (was 633 × 907 px); files rendered with it are larger.
-- The cover is warped straight from the original pixels instead of being resized first.
-- The startup report is now `imagemagick_diagnostic_*.log`; `render` stops with a clear
-  message when ImageMagick is missing.
-
-### Fixed
-
-- Closing the window while a box was being drawn could crash the program.
-- Two jobs at the same time in the desktop window (a preview during a batch, for example) could crash
-  the program: each changed the number of ImageMagick threads under the other.
-- The output directory can no longer be the covers directory or inside it: a box with the same name and
-  format replaced the original cover, and the next batch made boxes of boxes.
-- Covers photographed with a phone are no longer rendered lying down (JPEG rotation tag).
-- One invalid `profile.json` no longer stops the program, and `profiles validate` reports every profile that
-  cannot be used and why: wrong values, logo slots outside the spine, a template of another size.
-- A profile without `spine_layout` and with a spine shorter than 780 px failed on every cover.
-- `box3d check > report.txt` no longer stops on Windows because of the symbols in the report.
-- The standalone executables update the built-in profiles that were never edited. Until now a folder used with
-  an older version kept the old `mvs`, `arcade` and `dvd`. Edited profiles are still never touched.
-- **Designer** — importing and exporting a profile changed the size of the spine and of the cover, and could
-  cut the title. The W and H fields are now the flat size, X and Y move the object, the template beside
-  `profile.json` is opened too, and the author is kept.
-- Typing a path in the GUI no longer freezes the window while the folder is read.
-- The GUI follows the cover fit of the profile (`auto`) instead of always using `stretch`.
-- All the texts of the GUI are in English.
-- The GUI looks for marquees in `data/inputs/marquees` by default, as the CLI does.
-- The background showed as a thin line between the art and the frame on most drawn profiles.
-- **`mvs` cover spilled over the case** at the bottom-left corner, where the template border also had
-  a gap; the jagged edge of the tray is smooth too.
-- **`--cover-fit crop` and `fit` used the wrong proportions** — they took the on-screen size of the
-  face, which perspective narrows, so a correct DVD cover lost 21 % of its width. Profiles now have
-  `cover_aspect`, which both Designers can edit; a profile without it logs a warning.
-- **Exit code** — `box3d render` returned 0 when the batch could not start because of an invalid
-  input; it now returns 1 and shows the reason. The GUI no longer reports it as done.
-- **Washed-out arcade and dvd covers** — the template is blended in sRGB again (ADR-009).
-- **Halos around artwork edges** — removed the unsharp mask and the extra blur of the outline.
-- **GUI thumbnail error** — a template that failed to load raised `NameError` in the Control tab.
-- **`--no-logos` in CLI now also suppresses game marquees** — Previously the
-  `no_logos=True` flag was not forwarded from `cmd_render()` to `RenderPipeline`,
-  so `--no-logos` only prevented fixed logo path resolution but game marquees were
-  still loaded per-cover. `no_logos` is now passed explicitly to the pipeline.
-- **OOM guard ordering in `_safe_open`** (`core/pipeline.py`) — `thumbnail()` now
-  runs on the lazy `Image.open()` object *before* `convert("RGBA")` forces a full
-  pixel decode. For JPEG/WebP inputs >8192px this eliminates the ~324 MB RAM peak;
-  the decoder uses native subsampling to produce a reduced-resolution buffer.
-- **PIL `DecompressionBombError` suppressed** (`core/pipeline.py`) — Set
-  `Image.MAX_IMAGE_PIXELS = None` so inputs >89 Mpx are transparently handled by
-  our own 8192px guard instead of raising a confusing PIL error.
-- **Atomic output delivery** (`core/pipeline.py`) — `_process_one` now writes to
-  a `.tmp` sibling then calls `Path.replace()` for an atomic rename. A SIGKILL
-  during encode no longer leaves a corrupt file that `--skip-existing` silently
-  accepts on the next run.
-- **`_COORD_CACHE` race condition** (`engine/perspective.py`) — Added
-  `_COORD_CACHE_LOCK` (threading.Lock) around all compound read-modify-write
-  sequences. The numpy computation runs outside the lock so cache misses for
-  different geometries proceed in parallel.
-- **Blending RGBA mode assertions** (`engine/blending.py`) — `alpha_weighted_screen`
-  and `linear_alpha_composite` now assert `dst.mode == "RGBA"` at entry. Passing an
-  RGB image as dst previously caused a latent `IndexError` on `result[:,:,3]`.
-- **Narrow exception handling** — Three broad `except Exception: pass` clauses
-  replaced with specific types: `except ValueError` in `cli/utils.py:parse_rgb_str`;
-  `except (ImportError, OSError, AttributeError)` in pyvips import fallback;
-  `except Exception as exc: log.warning(...)` in GUI thumbnail load and config save.
-- **`import dataclasses` moved to module top** (`engine/compositor.py`) — Was
-  inside `_effective_geometry` and `_effective_layout`, running at every render call.
-- **`os.environ` removed from engine** (`engine/perspective.py`) — `BOX3D_WARP_BACKEND`
-  env var was read at import time, violating the engine purity contract. Kernel
-  selection now goes exclusively through the `kernel=` parameter on `warp()`.
-- **Spine logo alpha via PIL.point()** (`engine/spine_builder.py`) — Replaced a
-  NumPy `array→clip→fromarray` round-trip with `split()/point()/merge()`, saving
-  ~0.3 ms per logo (~0.9 s per 1000-cover batch with 3 logos each).
-- The log of the GUI says why a cover failed; before, only the final summary did.
-- Closing the GUI during a render asks first and then stops it. The batch went on to the end without a window.
-- The GUI shows the time elapsed and an estimate of the time left. The place for it was always empty.
-- The GUI remembers the size of its window, and the warp filter names are no longer cut.
+- The `Logo` and `Marquee` objects of the Designer. box3d never saved them. The logo spaces replace them.
 
 ---
 
@@ -238,13 +144,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
-
-### Removed
-
-- **BREAKING — the web interface** (ADR-011): `box3d serve`, `box3d designer`, the `[web]` extra and the
-  browser Designer. The desktop GUI, `box3d-gui`, does the same and more. `box3d` without a command now
-  shows the help.
+## [3.0.0RC to 3.0.7RC] — changes between these versions
 
 ### Added
 
@@ -652,8 +552,9 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]:  https://github.com/RtaSistemas/box3d/compare/v3.0.0RC...HEAD
-[3.0.0RC]:     https://github.com/RtaSistemas/box3d/compare/v2.1.0...v3.0.0RC
-[2.1.0]:       https://github.com/RtaSistemas/box3d/compare/v2.0.0...v2.1.0
-[2.0.0]:       https://github.com/RtaSistemas/box3d/compare/v2.0.0-rc1...v2.0.0
-[2.0.0-rc1]:   https://github.com/RtaSistemas/box3d/releases/tag/v2.0.0-rc1
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...HEAD
+[3.0.7RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.0RC_box3d...v3.0.7RC_box3d
+[3.0.0RC]:    https://github.com/RtaSistemas/box3d/compare/v2.1.0RC_box3d...v3.0.0RC_box3d
+[2.1.0]:      https://github.com/RtaSistemas/box3d/compare/v2.0.0RC_box3d...v2.1.0RC_box3d
+[2.0.0]:      https://github.com/RtaSistemas/box3d/releases/tag/v2.0.0RC_box3d
+[2.0.0-rc1]:  https://github.com/RtaSistemas/box3d/releases/tag/box3d_RC2.0.0
