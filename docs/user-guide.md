@@ -71,7 +71,7 @@ Start `box3d-gui`. The window has two tabs:
 | 2. Paths | The folders for covers, output and marquees, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
 | 4. Preview | The finished box of the selected cover |
-| 5. Progress | **Start render**, the progress, the messages and **Open output** |
+| 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
 | 6. Options | All options of the spine, the effects, the color and the output |
 
 ### Make the boxes
@@ -111,6 +111,7 @@ without a deletion.
 
 - **Enlarge** shows the preview in the full window.
 - **Background** changes the color behind the preview. The output stays transparent.
+- **Save log…** writes the messages of the window to a text file. The next render removes them from the window.
 - **A-** and **A+** change the size of the text.
 - **auto** beside **Darken** uses the value from the profile.
 - box3d keeps your options for the next start.
@@ -332,4 +333,5 @@ Example: `box3d --verbose render -p mvs`.
 
 Each start writes `data/output/logs/imagemagick_diagnostic.log`. It contains the versions of the program parts.
 If you [report a problem](https://github.com/RtaSistemas/box3d/issues), include this file.
-It contains names of folders on your computer. Read it before you send it.
+If you use the window, click **Save log…** and also include that file.
+The files contain names of folders on your computer. Read them before you send them.

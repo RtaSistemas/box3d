@@ -220,7 +220,7 @@ class DesignerTab:
         self._help = ctk.CTkLabel(
             mid, fg_color=_PANEL, corner_radius=10, text_color=_DIM, font=F(11), height=28,
             text="Drag a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
-                 "Space + drag moves the view   ·   Ctrl+Z / Ctrl+Y",
+                 "Space + drag moves the view   ·   Delete removes   ·   Ctrl+Z / Ctrl+Y",
         )
         self._help.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         bar.bind("<Configure>", self._fit_centre)

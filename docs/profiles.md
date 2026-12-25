@@ -90,6 +90,7 @@ You need a picture of an empty box:
 | Move the selected piece 10 pixels | Shift + arrow keys |
 | Zoom | Mouse wheel, or **Fit**, **50%**, **100%**, **200%** |
 | Move the view | Space + drag |
+| Remove the selected cover or spine | Delete |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 
 If the template has rough edges, click **Fix alpha**. This function makes the edges smooth.

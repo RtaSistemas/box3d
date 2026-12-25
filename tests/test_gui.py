@@ -29,6 +29,7 @@ except tkinter.TclError:
     pytest.skip("no display", allow_module_level=True)
 
 from core.registry import ProfileRegistry, parse_profile   # noqa: E402
+from core.version import __version__ as version             # noqa: E402
 
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
@@ -799,6 +800,20 @@ class TestControl:
         tab._start_preview()
         drawing = [t for t in threading.enumerate() if "run" in t.name]
         assert drawing and not any(t.daemon for t in drawing)
+
+    def test_the_log_is_saved(self, app, tab, tmp_path, monkeypatch, dialogs):
+        from tkinter import filedialog
+        self.render(app, tab)
+        before, asked = self.log(tab), []
+        for answer in ("", str(tmp_path / "log.txt"), str(tmp_path / "missing" / "log.txt")):
+            monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **kw: asked.append(kw) or answer)
+            tab._save_log()
+            if not answer:
+                assert self.log(tab) == before   # the user closed the dialog
+        saved = (tmp_path / "log.txt").read_text(encoding="utf-8")
+        assert saved.startswith(f"box3d v{version}") and before.strip() in saved
+        assert "Log saved" in self.log(tab) and len(dialogs) == 1
+        assert asked[0]["initialfile"].endswith(".txt")
 
     def test_time_elapsed_and_left(self, app, tab, monkeypatch):
         import gui.control_tab as ct
