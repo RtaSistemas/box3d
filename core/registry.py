@@ -111,6 +111,12 @@ def _load_profile(directory: Path, json_path: Path) -> Profile:
     except json.JSONDecodeError as exc:
         raise ProfileError(f"Invalid JSON in {json_path}: {exc}") from exc
 
+    return parse_profile(data, directory)
+
+
+def parse_profile(data: object, directory: Path) -> Profile:
+    """The profile described by the contents of its ``profile.json``, kept in *directory*."""
+    json_path = directory / "profile.json"
     if not isinstance(data, dict):
         raise ProfileError(f"{json_path} must contain a JSON object")
 
