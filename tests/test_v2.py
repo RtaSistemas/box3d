@@ -2775,3 +2775,16 @@ class TestRegistryNames:
         data = json.loads((PROFILES / "mvs" / "profile.json").read_text(encoding="utf-8"))
         with pytest.raises(ProfileError, match="Invalid profile name"):
             parse_profile(data | {"name": "mvs\n"}, tmp_path)
+
+class TestLogoFormats:
+    def test_the_box_shows_every_logo_that_the_gui_shows(self, tmp_path):
+        """The GUI showed logo_top.jpg as "saved in the profile", but no box had it."""
+        from cli.utils import auto_logo
+        from core.pipeline import VALID_EXT, profile_logo
+        profile = dataclasses.replace(ProfileRegistry(PROFILES).load().get("mvs"), root=tmp_path)
+        (tmp_path / "assets").mkdir()
+        for ext in VALID_EXT:
+            logo = tmp_path / "assets" / f"logo_top{ext}"
+            logo.touch()
+            assert auto_logo(tmp_path / "assets", "logo_top") == profile_logo(profile, "top") == logo
+            logo.unlink()

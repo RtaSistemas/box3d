@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""
+tools/make_doc_images.py — Pictures for the documentation
+===========================================================
+Renders the example boxes in ``docs/images/`` with the current program and
+profiles.  Start it again after a change to the output or to a profile::
+
+    python tools/make_doc_images.py                 # all pictures
+    python tools/make_doc_images.py blur profiles   # some pictures
+
+The screenshots (``gui-*.webp``) are not made here.
+"""
+
+from __future__ import annotations
+
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(ROOT))
+
+from wand.color import Color
+from wand.drawing import Drawing
+from wand.image import Image
+
+from core.models import RenderOptions
+from core.registry import ProfileRegistry
+from engine.compositor import compose_cover
+from engine.spine_builder import build_spine
+from engine.perspective import fit_box, warp
+from engine.title import DEFAULT_FONT, render_title
+from tests.helpers import load
+
+ASSETS   = ROOT / "tests" / "assets"
+OUT      = ROOT / "docs" / "images"
+REGISTRY = ProfileRegistry(ROOT / "profiles").load()
+
+_PAPER, _INK, _DIM, _ACCENT = "#eceff3", "#1d2530", "#5b6675", "#c2185b"
+_GAP = 24
+
+
+def art() -> Image:
+    """The sample artwork: the test cover without its frame."""
+    cover = load(ASSETS / "cover.webp")
+    cover.crop(62, 193, width=726, height=935)
+    cover.reset_coords()
+    return cover
+
+
+def recolored(hue: float) -> Image:
+    cover = art()
+    cover.modulate(100, 100, hue)
+    return cover
+
+
+def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
+        title: str | None = None, **options) -> Image:
+    """One finished box.  *logos* names the logos to draw: top, game, bottom."""
+    prof  = REGISTRY.get(profile)
+    names = ("top", "game", "bottom") if logos is True else logos or ()
+    files = {"top": "logo_top.png", "game": "marquee.webp", "bottom": "logo_bottom.png"}
+    logo  = {n: load(ASSETS / files[n]) if n in names else None for n in files}
+    options.setdefault("cover_fit", "crop")
+    return compose_cover(
+        cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
+        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load(prof.template_path), title=title)
+
+
+def write(img: Image, x: float, y: float, text: str, size: int, color: str = _INK,
+          align: str = "center", font: str | None = str(DEFAULT_FONT)) -> None:
+    with Drawing() as draw:
+        draw.font, draw.font_size, draw.text_alignment = font, size, align
+        draw.fill_color = Color(color)
+        draw.text(round(x), round(y), text)
+        draw(img)
+
+
+def fitted(img: Image, width: int, height: int) -> Image:
+    scale = min(width / img.width, height / img.height, 1)
+    img.resize(max(1, round(img.width * scale)), max(1, round(img.height * scale)), filter="lanczos")
+    return img
+
+
+def sheet(items: list[tuple[str, str, Image]], width: int = 260, height: int = 370, columns: int = 4) -> Image:
+    """Pictures in rows, each with a name and a note below it."""
+    columns = min(columns, len(items))
+    rows    = -(-len(items) // columns)
+    cell_w, cell_h = width + _GAP, height + 66 + _GAP
+    page = Image(width=columns * cell_w + _GAP, height=rows * cell_h + _GAP, background=Color(_PAPER))
+    for i, (name, note, img) in enumerate(items):
+        x, y = _GAP + i % columns * cell_w, _GAP + i // columns * cell_h
+        fitted(img, width, height)
+        page.composite(img, left=x + (width - img.width) // 2, top=y + height - img.height)
+        write(page, x + width / 2, y + height + 34, name, 27)
+        write(page, x + width / 2, y + height + 59, note, 20, _DIM)
+    return page
+
+
+def variants(cases: list[tuple[str, str, dict]], **kwargs) -> Image:
+    with ThreadPoolExecutor(4) as pool:
+        images = list(pool.map(lambda case: box(**case[2]), cases))
+    return sheet([(name, note, img) for (name, note, _), img in zip(cases, images)], **kwargs)
+
+
+def line(draw: Drawing, color: str, points: list[tuple[float, float]], width: int = 3) -> None:
+    draw.stroke_color, draw.stroke_width, draw.fill_color = Color(color), width, Color("transparent")
+    draw.polyline(points)
+
+
+# ---------------------------------------------------------------------------
+# The pictures
+# ---------------------------------------------------------------------------
+
+def hero() -> Image:
+    page  = Image(width=1400, height=620, background=Color(_PAPER))
+    cover = fitted(art(), 330, 430)
+    page.composite(cover, left=50, top=60)
+    write(page, 50 + cover.width / 2, 602, "Flat cover", 34)
+    with Drawing() as draw:
+        draw.fill_color = Color(_ACCENT)
+        draw.polygon([(400, 250), (450, 250), (450, 220), (500, 275), (450, 330), (450, 300), (400, 300)])
+        draw(page)
+    for name, hue, x, height in (("mvs", 100, 520, 480), ("snes", 60, 815, 325), ("switch", 150, 1155, 480)):
+        img = fitted(box(name, recolored(hue), logos=("game",), shadow=True, reflection=True), 400, height)
+        page.composite(img, left=x, top=475 - round(img.height * .8))
+    write(page, 950, 602, "3D boxes", 34)
+    return page
+
+
+def profiles() -> Image:
+    order = ["mvs", "arcade", "snes", "superfamicom", "gba", "dvd", "bluray",
+             "switch", "wii", "wii-red", "cd", "saturn", "ds", "3ds"]
+    cases = [(n, "{} × {} px".format(*load(REGISTRY.get(n).template_path).size),
+              dict(profile=n, cover=recolored((100, 60, 140, 20, 170, 120, 80)[i % 7]), logos=(), title="Iron Lion"))
+             for i, n in enumerate(order)]
+    return variants(cases, width=190, height=270, columns=7)
+
+
+def options_blur() -> Image:
+    return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
+                     ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
+
+
+def options_darken() -> Image:
+    return variants([(f"--darken {n}", note, dict(darken_alpha=n, logos=False)) for n, note in
+                     ((0, "Colors of the cover"), (60, "Light"), (180, "Usual default"), (230, "Almost black"))])
+
+
+def options_source() -> Image:
+    return variants([(f"--spine-source {side}", f"From the {side} of the cover",
+                      dict(spine_source=side, blur_radius=6, darken_alpha=30, logos=False))
+                     for side in ("left", "center", "right")])
+
+
+def options_fit() -> Image:
+    wide = art()
+    wide.crop(0, 180, width=726, height=560)
+    wide.reset_coords()
+    items = variants([(f"--cover-fit {mode}", note, dict(profile="dvd", cover=wide.clone(), cover_fit=mode, logos=False))
+                      for mode, note in (("stretch", "Changes the shape"), ("fit", "Shows the full cover"),
+                                         ("crop", "Cuts the edges"))])
+    page = Image(width=items.width + 284, height=items.height, background=Color(_PAPER))
+    page.composite(items, left=284, top=0)
+    fitted(wide, 240, 300)
+    page.composite(wide, left=34, top=_GAP + 370 - wide.height)
+    write(page, 34 + wide.width / 2, _GAP + 404, "Wide cover", 27)
+    write(page, 34 + wide.width / 2, _GAP + 429, "The input", 20, _DIM)
+    return page
+
+
+def options_logos() -> Image:
+    spine = dict(profile="arcade")
+    return variants([
+        ("All logos", "Default", spine),
+        ("--no-game-logo", "Top and bottom logos stay", spine | dict(logos=("top", "bottom"))),
+        ("--no-fixed-logos", "Game logo stays", spine | dict(logos=("game",))),
+        ("--no-logos", "No logos", spine | dict(logos=False)),
+        ("--no-rotate", "Logos stay upright", spine | dict(no_rotate=True)),
+        ("--no-spine", "No spine artwork", spine | dict(no_spine=True)),
+    ], columns=6, width=215, height=300)
+
+
+def options_title() -> Image:
+    long = "The Night of the Iron Lion - Second Storm"
+    return variants([
+        ("Short title", "One line", dict(logos=False, title="Iron Lion")),
+        ("Long title", "Two lines", dict(logos=False, title=long)),
+        ("Dark plain spine", "White letters", dict(profile="snes", logos=False, title="Iron Lion")),
+        ("Light plain spine", "Gray letters", dict(profile="wii", logos=False, title=long)),
+    ])
+
+
+def options_ground() -> Image:
+    return variants([
+        ("No effect", "Default", {}), ("--shadow", "Soft shadow", dict(shadow=True)),
+        ("--reflection", "Fades out", dict(reflection=True)),
+        ("--shadow --reflection", "The two effects", dict(shadow=True, reflection=True))])
+
+
+def options_rgb() -> Image:
+    def rgb(*v: float) -> dict:
+        return dict(profile="arcade", rgb_matrix="{} 0 0  0 {} 0  0 0 {}".format(*v))
+    return variants([
+        ("--rgb 1,1,1", "Default", rgb(1, 1, 1)), ("--rgb 1.6,1,0.5", "Warm", rgb(1.6, 1, .5)),
+        ("--rgb 0.5,1,1.8", "Cool", rgb(.5, 1, 1.8)),
+        ("--template-opacity 0.3", "Weak light", dict(profile="arcade", template_opacity=.3))])
+
+
+def options_kernel() -> Image:
+    def zoom(kernel: str) -> Image:
+        img = box(warp_kernel=kernel, logos=False)
+        img.crop(250, 420, width=130, height=130)
+        img.reset_coords()
+        img.sample(260, 260)
+        return img
+    return sheet([(k, note, zoom(k)) for k, note in (
+        ("mitchell", "Softest"), ("robidoux", "Default, most accurate"), ("robidoux-sharp", "Sharper"),
+        ("catrom", "Sharpest"))], height=260)
+
+
+def cover_check() -> Image:
+    small = art()
+    small.resize(90, 116)
+    small.sample(240, 309)
+    blurry = art()
+    blurry.gaussian_blur(radius=0, sigma=12)
+    wide = art()
+    wide.crop(0, 180, width=726, height=430)
+    wide.reset_coords()
+    blank = Image(width=240, height=309, background=Color("#b8bec7"))
+    return sheet([
+        ("Good", "No message", art()), ("Small", "Fewer pixels than the box", small),
+        ("Wrong shape", "The box stretches it", wide), ("Blurry", "No sharp edges", blurry),
+        ("Blank", "One color", blank), ("Duplicate", "Same as a different file", art())],
+        columns=6, width=215, height=277)
+
+
+def game_files() -> Image:
+    marquee = load(ASSETS / "marquee.webp")
+    return sheet([
+        ("iron-lion.webp", "covers/", art()), ("iron-lion.webp", "marquees/", marquee),
+        ("iron-lion.webp", "converted/", box(logos=("game",)))], columns=3)
+
+
+def spine_parts() -> Image:
+    """The three logo spaces on the flat spine and on the box."""
+    prof  = REGISTRY.get("arcade")
+    geom, layout = prof.geometry, prof.layout
+    logos = {n: load(ASSETS / f) for n, f in
+             (("top_logo", "logo_top.png"), ("game_logo", "marquee.webp"), ("bottom_logo", "logo_bottom.png"))}
+    strip = build_spine(art(), geom, layout, 20, 140, **logos)
+    scale = 620 / strip.height
+    strip.resize(round(strip.width * scale), 620)
+    page = Image(width=1000, height=720, background=Color(_PAPER))
+    left, top = 90, 40
+    page.composite(strip, left=left, top=top)
+    with Drawing() as draw:
+        for slot in (layout.top, layout.game, layout.bottom):
+            w, h   = slot.max_w * scale, slot.max_h * scale
+            cx, cy = left + strip.width / 2, top + slot.center_y * scale
+            line(draw, "#ff4f9a", [(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2), (cx + w / 2, cy + h / 2),
+                                   (cx - w / 2, cy + h / 2), (cx - w / 2, cy - h / 2)])
+            line(draw, _DIM, [(left + strip.width + 6, cy), (left + strip.width + 50, cy)], 2)
+        draw(page)
+    for name, note, slot in (("top", "assets/logo_top.png", layout.top),
+                             ("game", "game logo, logo_game.png or title", layout.game),
+                             ("bottom", "assets/logo_bottom.png", layout.bottom)):
+        y = top + slot.center_y * scale
+        write(page, left + strip.width + 60, y + 2, name, 32, align="left")
+        write(page, left + strip.width + 60, y + 28, note, 22, _DIM, align="left")
+    write(page, left + strip.width / 2, 700, "Flat spine", 30)
+    img = fitted(box("arcade"), 420, 620)
+    page.composite(img, left=560, top=40)
+    write(page, 560 + img.width / 2, 700, "Finished box", 30)
+    return page
+
+
+def profile_points() -> Image:
+    """The template of a profile with the corners of the spine and of the cover."""
+    prof = REGISTRY.get("arcade")
+    geom = prof.geometry
+    checks = Image(width=geom.template_w, height=geom.template_h, background=Color("#cfd5dd"))
+    checks.composite(load(prof.template_path), operator="over")
+    scale = 760 / checks.height
+    checks.resize(round(checks.width * scale), 760)
+    page = Image(width=1000, height=860, background=Color(_PAPER))
+    left, top = 220, 40
+    page.composite(checks, left=left, top=top)
+    for quad, color, name in ((geom.spine_quad, "#e6007e", "spine_quad"), (geom.cover_quad, "#0077ff", "cover_quad")):
+        pts = [(left + x * scale, top + y * scale) for x, y in quad.as_list()]
+        with Drawing() as draw:
+            line(draw, color, [*pts, pts[0]], 4)
+            draw.fill_color = Color(color)
+            for x, y in pts:
+                draw.circle((x, y), (x + 6, y))
+            draw(page)
+        side = name == "spine_quad"
+        for label, (x, y), above in zip(("tl", "tr", "br", "bl"), pts, (True, True, False, False)):
+            if side and label in ("tr", "br"):
+                continue
+            write(page, x + (-24 if label in ("tl", "bl") and side else 22 if side is False and label in ("tl", "bl") else 24),
+                  y + (34 if above else -18), label, 30, color)
+        write(page, 130 if side else 870, 420, name, 34, color)
+        write(page, 130 if side else 870, 450, "4 corners", 24, _DIM)
+    write(page, left + checks.width / 2, 840, f"template.png — {geom.template_w} × {geom.template_h} px", 30)
+    return page
+
+
+def steps() -> Image:
+    """The layers of one box, in the sequence of the program."""
+    prof = REGISTRY.get("mvs")
+    geom, w, h = prof.geometry, prof.geometry.template_w, prof.geometry.template_h
+    logo  = render_title("Iron Lion", prof.layout.game.max_h, prof.layout.game.max_w)
+    strip = build_spine(art(), geom, prof.layout, 20, geom.spine_darken, logo, None, None)
+    spine = warp(strip, w, h, geom.spine_quad.as_list())
+    cover = art()
+    face  = warp(cover, w, h, geom.cover_quad.as_list(),
+                 fit_box(*cover.size, geom.cover_aspect or geom.cover_w / geom.cover_h, 1, "crop"))
+    return sheet([
+        ("1. Spine", "build_spine()", strip), ("2. Spine in position", "warp()", spine),
+        ("3. Cover in position", "warp()", face), ("4. Template", "screen_over()", load(prof.template_path)),
+        ("5. Shadow (option)", "add_ground()", box(logos=False, title="Iron Lion", shadow=True))],
+        columns=5, width=230, height=330)
+
+
+PICTURES = {
+    "hero": hero, "profiles": profiles, "blur": options_blur, "darken": options_darken, "source": options_source,
+    "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
+    "rgb": options_rgb, "kernel": options_kernel, "check": cover_check, "files": game_files,
+    "spine-parts": spine_parts, "profile-points": profile_points, "steps": steps,
+}
+
+
+def main(names: list[str]) -> int:
+    if unknown := set(names) - set(PICTURES):
+        print(f"Unknown pictures: {', '.join(sorted(unknown))}. Use: {', '.join(PICTURES)}", file=sys.stderr)
+        return 1
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in names or PICTURES:
+        with PICTURES[name]() as img:
+            img.format, img.compression_quality = "webp", 88
+            target = OUT / f"{name}.webp"
+            target.write_bytes(img.make_blob())
+            print(f"{target.relative_to(ROOT)}  {img.width}×{img.height}  {target.stat().st_size // 1024} KB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -11,8 +11,8 @@ from pathlib import Path
 
 
 def auto_logo(assets_dir: Path, stem: str) -> Path | None:
-    """Return the first matching logo file (.png or .webp) in *assets_dir*, or None."""
-    for ext in (".png", ".webp"):
+    """Return the first logo file called *stem* in *assets_dir*, or None."""
+    for ext in (".png", ".webp", ".jpg", ".jpeg", ".bmp", ".tiff"):
         p = assets_dir / f"{stem}{ext}"
         if p.exists():
             return p

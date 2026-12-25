@@ -314,7 +314,7 @@ class DesignerTab:
         self._slot_names:   dict[str, ctk.CTkLabel] = {}
         self._slot_entries: dict[str, list[ctk.CTkEntry]]    = {name: [] for name in SLOTS}
         for column, (key, text) in enumerate((("max_w", "Max W"), ("max_h", "Max H"),
-                                              ("center_y", "Y centre"), ("rotate", "Rotate")), start=1):
+                                              ("center_y", "Y center"), ("rotate", "Rotate")), start=1):
             ctk.CTkLabel(table, text=text, font=F(11), text_color=_DIM, height=16).grid(row=0, column=column)
             for line, name in enumerate(SLOTS, start=1):
                 var   = self._slot_vars[name][key] = ctk.StringVar()
@@ -335,7 +335,7 @@ class DesignerTab:
             ("cover_fit",         "Cover fit",            ("stretch", "fit", "crop")),
             ("spine_source_frac", "Spine fraction (0–1)", None),
             ("cover_aspect",      "Cover aspect (W ÷ H)", None),
-            ("spine_color",       "Spine colour (#rrggbb)", None),
+            ("spine_color",       "Spine color (#rrggbb)", None),
             ("spine_darken",      "Spine darken (0–255)", None),
         ):
             line = row(card)

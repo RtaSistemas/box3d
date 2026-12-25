@@ -46,7 +46,7 @@ _CB_PCT_THRESHOLD   = 0.20
 # OOM-safe asset loader
 # ---------------------------------------------------------------------------
 
-_MAX_DIM = 8192   # Lei de Ferro: hard ceiling for any decoded image axis
+_MAX_DIM = 8192   # hard limit for each side of a decoded image
 
 # Accepted formats, detected from content.  The decoder is always named
 # explicitly: left to itself ImageMagick would also run its script, document
