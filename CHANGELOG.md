@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
 ## [3.0.8RC] — 2026-12
 
 ### Removed

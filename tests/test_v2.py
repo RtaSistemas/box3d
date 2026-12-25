@@ -2420,10 +2420,17 @@ class TestTestCover:
         pipe.run()
         assert data == (out / "Alpha.png").read_bytes()
 
+    def test_preview_has_the_pixels_of_the_test(self, covers, tmp_path):
+        pipe = self._pipeline(covers, tmp_path / "out", output_format="png", shadow=True)
+        size, data = pipe.render_preview("sub/Beta.webp")
+        with Image(blob=pipe.render_test("sub/Beta.webp")[1]) as img:
+            assert size == img.size and data == pixels(img).tobytes()
+
     def test_cover_is_chosen_by_name(self, covers, tmp_path):
         from core.pipeline import _pick_cover
         assert _pick_cover(covers, "").name == "Alpha.webp"
         assert _pick_cover(covers, "beta").name == "Beta.webp"      # the exact name wins
+        assert _pick_cover(covers, "sub/Beta.webp").parent.name == "sub"
         assert _pick_cover(covers, "ta 2").name == "Beta 2.webp"
         assert _pick_cover(covers, "Beta.webp").name == "Beta.webp"
         with pytest.raises(ValueError, match="No cover matches 'zelda'"):

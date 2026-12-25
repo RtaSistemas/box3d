@@ -19,7 +19,7 @@ import os
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
 
@@ -161,6 +161,13 @@ def _is_font(path: Path) -> bool:
         return f.read(4) in (b"\x00\x01\x00\x00", b"true", b"OTTO", b"ttcf")
 
 
+@lru_cache(maxsize=1)
+def _read_names(path: Path, _modified: int) -> dict[str, str]:
+    """Keep the last list: the preview needs it again and again, and a MAME DAT is large."""
+    with path.open("rb") as f:
+        return read_names(f)
+
+
 def _find_covers(directory: Path) -> list[Path]:
     """All files under *directory* with an image extension, sorted."""
     return sorted(
@@ -175,6 +182,9 @@ def _pick_cover(directory: Path, name: str) -> Path:
     if not covers:
         raise ValueError(f"No cover images found in {directory}")
     wanted = name.strip().lower()
+    for cover in covers:
+        if wanted == cover.relative_to(directory).as_posix().lower():
+            return cover
     for cover in covers:
         if wanted in (cover.stem.lower(), cover.name.lower()):
             return cover
@@ -355,8 +365,7 @@ class RenderPipeline:
             return None
 
     def _load_names(self, path: Path, covers: list[Path]) -> None:
-        with path.open("rb") as f:
-            self._names = read_names(f)
+        self._names = _read_names(path, path.stat().st_mtime_ns)
         unknown = [c.stem for c in covers if c.stem.lower() not in self._names]
         log.info("Names list: %d of %d cover(s) found in %s",
                  len(covers) - len(unknown), len(covers), path)
@@ -375,18 +384,27 @@ class RenderPipeline:
         Nothing is written: a test left in the output folder would be taken for a finished
         cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
         """
+        cover, image = self._render_one(name)
+        return cover.name, _encode(image, self.options.output_format)
+
+    def render_preview(self, name: str = "") -> tuple[tuple[int, int], bytes]:
+        """Like ``render_test``, but return ``(size, RGBA pixels)``: encoding takes longer."""
+        _, image = self._render_one(name)
+        image.depth = 8
+        return image.size, image.make_blob("rgba")
+
+    def _render_one(self, name: str) -> tuple[Path, Image]:
         cover = _pick_cover(self.covers_dir, name)
         if problems := self._validate():
             raise ValueError("; ".join(problems))
         if self.options.spine_title and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
         _share_cpu(1)
-        image = self._compose(
+        return cover, self._compose(
             cover, _safe_open(self.profile.template_path),
             None if self._skip_fixed_logos else self._load_logo("top"),
             None if self._skip_fixed_logos else self._load_logo("bottom"),
         )
-        return cover.name, _encode(image, self.options.output_format)
 
     # ------------------------------------------------------------------
     # Main run
