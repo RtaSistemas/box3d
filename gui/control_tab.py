@@ -240,7 +240,7 @@ class ControlTab:
 
         sel_frame = ctk.CTkFrame(self._cfg, fg_color="transparent")
         sel_frame.grid(row=r, column=0, sticky="ew", padx=12, pady=(0, 8))
-        sel_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        sel_frame.grid_columnconfigure((0, 1), weight=1)
         r += 1
 
         self._cover_fit_var    = ctk.StringVar(value="auto")   # auto = profile default
@@ -248,14 +248,14 @@ class ControlTab:
         self._format_var       = ctk.StringVar(value="webp")
         self._warp_kernel_var  = ctk.StringVar(value=WARP_KERNELS[0])
 
-        for col, (lbl, var, vals) in enumerate([
+        for i, (lbl, var, vals) in enumerate([
             ("Cover fit",    self._cover_fit_var,    ["auto", "stretch", "fit", "crop"]),
             ("Spine source", self._spine_source_var, ["auto", "left", "right", "center"]),
             ("Format",       self._format_var,       ["webp", "png"]),
             ("Warp kernel",  self._warp_kernel_var,  list(WARP_KERNELS)),
         ]):
             f = ctk.CTkFrame(sel_frame, fg_color="transparent")
-            f.grid(row=0, column=col, sticky="ew", padx=3)
+            f.grid(row=i // 2, column=i % 2, sticky="ew", padx=3)   # two by two: names fit
             ctk.CTkLabel(f, text=lbl, font=F(10), text_color=_DIM).pack(anchor="w")
             ctk.CTkComboBox(
                 f, variable=var, values=vals, width=88, state="readonly",

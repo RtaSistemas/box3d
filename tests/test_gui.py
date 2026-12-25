@@ -212,3 +212,19 @@ class TestControl:
         monkeypatch.setattr(tab, "_rendering", False)
         tab._show_time()
         assert tab._elapsed_lbl.cget("text") == "0:30"
+
+    def test_window_size_is_remembered(self, app, monkeypatch):
+        import gui.config as config
+        monkeypatch.setattr(app, "destroy", lambda: None)
+        app.geometry("1100x700")
+        wait(app, lambda: app.winfo_width() == 1100)
+        app._on_close()
+        assert config.load_config()["window_size"] == "1100x700"
+        asked = []
+        monkeypatch.setattr(app, "geometry", asked.append)
+        app._restore_size()
+        config.save_config({"window_size": "99999x99999"})
+        app._restore_size()
+        config.save_config({"window_size": "broken"})
+        app._restore_size()
+        assert asked == ["1100x700", f"{app.winfo_screenwidth()}x{app.winfo_screenheight()}", "1360x820"]

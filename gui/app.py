@@ -17,6 +17,7 @@ Or via the installed entrypoint::
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from tkinter import messagebox
@@ -55,7 +56,7 @@ class App(ctk.CTk):
         super().__init__()
 
         self.title(f"BOX3D v{_VERSION} — Desktop")
-        self.geometry("1360x820")
+        self._restore_size()
         self.minsize(980, 640)
         self.configure(fg_color=_BG)
 
@@ -226,6 +227,26 @@ class App(ctk.CTk):
         self._scale_label.configure(text=f"{fonts.scale_pct()}%")
         self._persist_scale()
 
+    def _restore_size(self) -> None:
+        cfg  = load_config()
+        size = re.fullmatch(r"(\d+)x(\d+)", str(cfg.get("window_size", "")))
+        w, h = (int(size[1]), int(size[2])) if size else (1360, 820)
+        # The window may have been saved on a larger screen. geometry() takes sizes
+        # before the display scaling (125 %, 150 %); the screen is in real pixels.
+        scale = ctk.ScalingTracker.get_window_scaling(self)
+        w = min(w, int(self.winfo_screenwidth()  / scale))
+        h = min(h, int(self.winfo_screenheight() / scale))
+        self.geometry(f"{w}x{h}")
+        if cfg.get("window_maximized") and sys.platform == "win32":
+            self.after(200, lambda: self.state("zoomed"))
+
+    def _save_size(self) -> None:
+        cfg = load_config()
+        cfg["window_maximized"] = self.state() == "zoomed"
+        if not cfg["window_maximized"]:   # keep the size to go back to
+            cfg["window_size"] = self.geometry().split("+")[0]
+        save_config(cfg)
+
     def _persist_scale(self) -> None:
         cfg = load_config()
         cfg["font_scale"] = fonts.get_scale()
@@ -248,6 +269,7 @@ class App(ctk.CTk):
             if not messagebox.askyesno("Close", "Box3D is still working. Stop and close?"):
                 return
             self._control_tab.stop()   # otherwise the batch would go on without a window
+        self._save_size()
         self._control_tab.save_config()
         self._designer_tab.save_config()
         self.destroy()
