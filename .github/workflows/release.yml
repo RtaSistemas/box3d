@@ -5,6 +5,12 @@ on:
   push:
     tags:
       - "v*"
+    branches: ["claude/add-claude-documentation-8o0pT"]  # TEMPORARY
+  # A change to the build is tested before it reaches a tag; it publishes nothing.
+  pull_request:
+    paths:
+      - "hooks/**"
+      - ".github/workflows/release.yml"
 
 # Default to read-only; the release job explicitly elevates to contents:write.
 permissions:
@@ -208,6 +214,13 @@ jobs:
             --hidden-import engine.spine_builder `
             gui/app.py
 
+      - name: Hide the installed ImageMagick (Windows)
+        # The executables must work on a computer without ImageMagick.  They
+        # would find missing DLLs in this folder and the test would not see it.
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: Rename-Item $env:MAGICK_HOME "ImageMagick-hidden"
+
       - name: Smoke test the CLI executable
         # Renders a real cover with the build machine's ImageMagick settings
         # removed; an incomplete bundle must never be published.
@@ -220,6 +233,21 @@ jobs:
           ./${{ matrix.build_name }} render --profile mvs --input in --output out --spine-title
           test -s out/cover.webp
           grep -h "Library" data/output/logs/imagemagick_diagnostic.log | grep -i "_MEI"
+
+      - name: Smoke test the GUI executable (Windows)
+        # The window opens and its ImageMagick report says that all is well.
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          unset MAGICK_HOME
+          cp -r dist/${{ matrix.gui_build_name }} smoke-gui
+          cd smoke-gui
+          ./${{ matrix.gui_build_name }}.exe &
+          sleep 20
+          kill -0 $!   # still open
+          kill $!
+          grep -E "Library|Status" data/output/logs/imagemagick_diagnostic.log
+          grep -q "Status  : OK" data/output/logs/imagemagick_diagnostic.log
 
       - name: Zip Windows GUI folder
         if: matrix.os == 'windows-latest'
@@ -246,6 +274,7 @@ jobs:
     name: Publish release
     runs-on: ubuntu-24.04
     needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
 
     # This job writes to GitHub Releases.
     permissions:

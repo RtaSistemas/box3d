@@ -41,7 +41,8 @@ def _collect_windows() -> None:
     _add(binaries, sorted(home.glob("*.dll")), "imagemagick")
     _add(datas,    sorted(home.glob("*.xml")), "imagemagick")
     coders = home / "modules" / "coders"
-    _add(binaries, [coders / f"IM_MOD_RL_{c}_.dll" for c in _CODERS], "imagemagick/coders")
+    # On Windows the TIFF module does not load without the PSD module.
+    _add(binaries, [coders / f"IM_MOD_RL_{c}_.dll" for c in (*_CODERS, "psd")], "imagemagick/coders")
 
 
 def _collect_linux() -> None:
