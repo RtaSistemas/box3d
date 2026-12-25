@@ -391,7 +391,6 @@ class RenderPipeline:
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
         only:           set[str] | None = None,   # CoverResult.stem of the covers to render
-        temp_dir:       Path | None = None,   # legacy param — ignored; kept for API compat
     ) -> None:
         self.profile      = profile
         self.covers_dir   = covers_dir

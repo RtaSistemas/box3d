@@ -1,6 +1,6 @@
 name: Release
 
-# Trigger when a version tag is pushed (e.g. v2.0.0, v2.1.0-rc1).
+# A tag that starts with "v" makes a release (for example v3.0.8RC_box3d).
 on:
   push:
     tags:
@@ -219,7 +219,7 @@ jobs:
           cd smoke
           ./${{ matrix.build_name }} render --profile mvs --input in --output out --spine-title
           test -s out/cover.webp
-          grep -h "Library" data/output/logs/imagemagick_diagnostic_*.log | grep -i "_MEI"
+          grep -h "Library" data/output/logs/imagemagick_diagnostic.log | grep -i "_MEI"
 
       - name: Zip Windows GUI folder
         if: matrix.os == 'windows-latest'

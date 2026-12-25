@@ -9,9 +9,6 @@ Handles two concerns that must be resolved before any other import:
 
 2. **First-run bootstrap** — create the ``data/`` directory tree,
    copy profiles next to the executable, and write ``instructions.txt``.
-
-All public symbols are re-exported from ``cli.main`` so callers do not
-need to import from this module directly.
 """
 
 from __future__ import annotations
@@ -25,7 +22,7 @@ from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
-# Runtime path roots  (SUG-005)
+# Runtime path roots
 # ---------------------------------------------------------------------------
 
 def _bundle_dir() -> Path:
@@ -60,7 +57,7 @@ _DATA   = _data_dir()     # covers, output, logs — writable
 
 
 # ---------------------------------------------------------------------------
-# Bootstrap (SUG-006) — create data/ tree on first run
+# Bootstrap — create data/ tree on first run
 # ---------------------------------------------------------------------------
 
 def _bootstrap_data_dir() -> None:

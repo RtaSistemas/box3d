@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -548,7 +549,6 @@ class TestPipeline:
             profile      = profile,
             covers_dir   = tmp_path / "covers",
             output_dir   = tmp_path / "output",
-            temp_dir     = tmp_path / "temp",
             options      = opts,
             logo_paths   = {"top": None, "bottom": None},
             marquees_dir = tmp_path / "nonexistent",
@@ -570,7 +570,7 @@ class TestPipeline:
         from core.pipeline import RenderPipeline
         RenderPipeline(
             profile=profile, covers_dir=tmp_path/"covers",
-            output_dir=tmp_path, temp_dir=tmp_path/"temp",
+            output_dir=tmp_path,
             options=opts, logo_paths={}, marquees_dir=tmp_path/"m",
         ).run()
         result = load(tmp_path / "cover.webp")
@@ -588,7 +588,7 @@ class TestPipeline:
         from core.pipeline import RenderPipeline
         stats = RenderPipeline(
             profile=reg.get("mvs"), covers_dir=tmp_path/"covers",
-            output_dir=tmp_path/"output", temp_dir=tmp_path/"temp",
+            output_dir=tmp_path/"output",
             options=opts, logo_paths={}, marquees_dir=tmp_path/"m",
         ).run()
         assert stats.dry == 1
@@ -605,7 +605,7 @@ class TestPipeline:
         from core.pipeline import RenderPipeline
         stats = RenderPipeline(
             profile=reg.get(name), covers_dir=tmp_path/"covers",
-            output_dir=tmp_path/"out", temp_dir=tmp_path/"temp",
+            output_dir=tmp_path/"out",
             options=opts, logo_paths={}, marquees_dir=tmp_path/"m",
         ).run()
         assert stats.succeeded == 1
@@ -627,7 +627,7 @@ class TestPipeline:
         from core.pipeline import RenderPipeline
         stats = RenderPipeline(
             profile=patched, covers_dir=covers,
-            output_dir=tmp_path / "out", temp_dir=tmp_path / "temp",
+            output_dir=tmp_path / "out",
             options=RenderOptions(workers=1), logo_paths={},
             marquees_dir=tmp_path / "empty_marquees",
         ).run()
@@ -645,7 +645,7 @@ class TestPipeline:
         stats = RenderPipeline(
             profile=ProfileRegistry(PROFILES).load().get("mvs"),
             covers_dir=covers,
-            output_dir=tmp_path / "out", temp_dir=tmp_path / "temp",
+            output_dir=tmp_path / "out",
             options=RenderOptions(workers=1), logo_paths={},
             marquees_dir=marquees,
         ).run()
@@ -661,7 +661,7 @@ class TestPipeline:
         stats = RenderPipeline(
             profile=ProfileRegistry(PROFILES).load().get("mvs"),
             covers_dir=covers,
-            output_dir=tmp_path / "out", temp_dir=tmp_path / "temp",
+            output_dir=tmp_path / "out",
             options=RenderOptions(workers=1), logo_paths={},
             marquees_dir=tmp_path / "no_marquees",
         ).run()
@@ -1040,7 +1040,7 @@ class TestPipelineEngineIoPurge:
         with patch.object(_pipeline_mod, "_safe_open", side_effect=recording_safe_open):
             stats = RenderPipeline(
                 profile=profile, covers_dir=covers,
-                output_dir=tmp_path / "out", temp_dir=tmp_path / "temp",
+                output_dir=tmp_path / "out",
                 options=RenderOptions(workers=1), logo_paths={},
                 marquees_dir=tmp_path / "m",
             ).run()
@@ -1152,7 +1152,7 @@ class TestPipelineEngineIoPurge:
 
         stats = RenderPipeline(
             profile=ProfileRegistry(PROFILES).load().get("mvs"),
-            covers_dir=covers, output_dir=out, temp_dir=tmp_path / "temp",
+            covers_dir=covers, output_dir=out,
             options=RenderOptions(workers=1, skip_existing=True),
             logo_paths={}, marquees_dir=tmp_path / "m",
         ).run()
@@ -1173,7 +1173,6 @@ class TestPipelineEngineIoPurge:
         stats = RenderPipeline(
             profile=ProfileRegistry(PROFILES).load().get("mvs"),
             covers_dir=covers, output_dir=tmp_path / "out",
-            temp_dir=tmp_path / "temp",
             options=RenderOptions(workers=1, dry_run=True),
             logo_paths={}, marquees_dir=tmp_path / "m",
         ).run()
@@ -1538,7 +1537,8 @@ class TestDiagnostics:
         from cli.diagnostics import write_imagemagick_diagnostic
         path = write_imagemagick_diagnostic(tmp_path / "sub" / "logs")
         text = path.read_text(encoding="utf-8")
-        assert path.name.startswith("imagemagick_diagnostic_") and path.suffix == ".log"
+        assert path == write_imagemagick_diagnostic(tmp_path / "sub" / "logs")   # one file, replaced
+        assert [f.name for f in path.parent.iterdir()] == ["imagemagick_diagnostic.log"]
         for section in ("[PLATFORM]", "[PYINSTALLER]", "[ENVIRONMENT]", "[IMAGEMAGICK]"):
             assert section in text
         assert "Version : ImageMagick" in text and "Status  : OK" in text
@@ -2759,3 +2759,19 @@ print("done")
         from wand.image import Image
         with Image(blob=smooth_template(template)) as smooth, Image(blob=template) as sharp:
             assert smooth.format == "PNG" and smooth.size == sharp.size
+
+class TestRegistryNames:
+    """Each profile name belongs to one folder."""
+
+    def test_second_profile_with_the_same_name_is_reported(self, tmp_path):
+        shutil.copytree(PROFILES / "mvs", tmp_path / "mvs")
+        shutil.copytree(PROFILES / "mvs", tmp_path / "my-copy")   # "name" not changed
+        reg = ProfileRegistry(tmp_path).load()
+        assert reg.get("mvs").root == tmp_path / "mvs"
+        assert "mvs already has the name 'mvs'" in reg.skipped["my-copy"]
+
+    def test_name_with_a_line_break_is_rejected(self, tmp_path):
+        from core.registry import ProfileError, parse_profile
+        data = json.loads((PROFILES / "mvs" / "profile.json").read_text(encoding="utf-8"))
+        with pytest.raises(ProfileError, match="Invalid profile name"):
+            parse_profile(data | {"name": "mvs\n"}, tmp_path)
