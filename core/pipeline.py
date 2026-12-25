@@ -641,13 +641,11 @@ class RenderPipeline:
 
                 if consecutive_errors > _CB_MAX_CONSECUTIVE or \
                    total_errors > error_threshold:
-                    log.critical(
-                        "CIRCUIT BREAKER ACTIVATED: %d consecutive errors, "
-                        "%d total errors (threshold: %d). Aborting pipeline.",
-                        consecutive_errors, total_errors, error_threshold
-                    )
+                    log.error("Too many errors: the batch was stopped "
+                              "(%d consecutive, %d in total, limit %d).",
+                              consecutive_errors, total_errors, error_threshold)
                     cancelled = sum(1 for f in futures if f.cancel())
-                    log.critical("Cancelled %d pending task(s).", cancelled)
+                    log.error("%d cover(s) were not started.", cancelled)
                     breaker_tripped = True
                     break
 
@@ -740,7 +738,8 @@ class RenderPipeline:
         except Exception as exc:
             elapsed = time.perf_counter() - t0
             msg = str(exc).strip()
-            log.error("✘  %s: %s", rel, msg, exc_info=True)
+            log.error("✘  %s: %s", rel, msg)
+            log.debug("Where the error occurred:", exc_info=True)   # --verbose
             return CoverResult(stem=stem, status="error", elapsed=elapsed, error=msg)
 
     def _validate(self) -> list[str]:

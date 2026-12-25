@@ -79,6 +79,7 @@ These are all the changes after version 3.0.7RC.
 - `--no-logos` did not remove the game logos.
 - `box3d render` returned 0 when the batch could not start. Now it returns 1.
 - `box3d check > report.txt` stopped on Windows.
+- A bad cover showed program code in the terminal. Now the terminal shows only the cause. `--verbose` shows the code.
 
 **Window**
 
