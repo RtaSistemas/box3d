@@ -48,12 +48,6 @@ def art() -> Image:
     return cover
 
 
-def recolored(hue: float) -> Image:
-    cover = art()
-    cover.modulate(100, 100, hue)
-    return cover
-
-
 def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
         title: str | None = None, **options) -> Image:
     """One finished box.  *logos* names the logos to draw: top, game, bottom."""
@@ -121,8 +115,8 @@ def hero() -> Image:
         draw.fill_color = Color(_ACCENT)
         draw.polygon([(400, 250), (450, 250), (450, 220), (500, 275), (450, 330), (450, 300), (400, 300)])
         draw(page)
-    for name, hue, x, height in (("mvs", 100, 520, 480), ("snes", 60, 815, 325), ("switch", 150, 1155, 480)):
-        img = fitted(box(name, recolored(hue), logos=("game",), shadow=True, reflection=True), 400, height)
+    for name, x, height in (("mvs", 520, 480), ("snes", 815, 325), ("switch", 1155, 480)):
+        img = fitted(box(name, logos=("game",), shadow=True, reflection=True), 400, height)
         page.composite(img, left=x, top=475 - round(img.height * .8))
     write(page, 950, 602, "3D boxes", 34)
     return page
@@ -132,8 +126,8 @@ def profiles() -> Image:
     order = ["mvs", "arcade", "snes", "superfamicom", "gba", "dvd", "bluray",
              "switch", "wii", "wii-red", "cd", "saturn", "ds", "3ds"]
     cases = [(n, "{} × {} px".format(*load(REGISTRY.get(n).template_path).size),
-              dict(profile=n, cover=recolored((100, 60, 140, 20, 170, 120, 80)[i % 7]), logos=(), title="Iron Lion"))
-             for i, n in enumerate(order)]
+              dict(profile=n, logos=(), title="Iron Lion"))
+             for n in order]
     return variants(cases, width=190, height=270, columns=7)
 
 
