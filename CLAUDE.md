@@ -37,7 +37,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
-| `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos) |
+| `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` for cartridges |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
@@ -63,9 +63,10 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 Profiles are self-contained directories in `profiles/<name>/`:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
+- `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`
+Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and two cartridges without a spine: `snes-cart`, `n64-cart`
 
 New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
 
@@ -182,7 +183,8 @@ On first run, the following structure is created (at project root in dev mode, n
 data/
 ├── inputs/
 │   ├── covers/     ← Input .webp/.png/.jpg cover images
-│   └── marquees/   ← Optional per-game spine logos
+│   ├── marquees/   ← Optional per-game spine logos
+│   └── labels/     ← Optional real labels, for profiles without a spine
 └── output/
     ├── converted/  ← Rendered 3D box output
     └── logs/       ← Log files (if --log-file used)
@@ -268,6 +270,7 @@ No code changes required.
   "spine_darken": <0–255: dark layer over the blurred spine, optional, default 180>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
+  "cover_logo": <logo slot on the label, used when the cover does not have its shape, optional>,
   "spine_layout": {
     "game":   { "max_w": <int>, "max_h": <int>, "center_y": <int>, "rotate": <deg> },
     "top":    { "max_w": <int>, "max_h": <int>, "center_y": <int>, "rotate": <deg> },
@@ -277,7 +280,7 @@ No code changes required.
 }
 ```
 
-All pixel coordinates are within the `template_size` canvas. No dimension may exceed 8192px.
+Leave out `spine` and `spine_quad` for a cartridge. All pixel coordinates are within the `template_size` canvas. No dimension may exceed 8192px.
 
 ---
 
@@ -300,6 +303,7 @@ box3d render --profile <name>
   --top-logo <path>       Override path to top spine logo
   --bottom-logo <path>    Override path to bottom spine logo
   --marquees-dir <dir>    Per-game marquee directory (default: data/inputs/marquees)
+  --labels-dir <dir>      Real labels that replace the cover on cartridges (default: data/inputs/labels)
   --output-format <fmt>   webp | png (default: webp)
   --skip-existing         Skip already-rendered files
   --dry-run               Validate inputs without rendering

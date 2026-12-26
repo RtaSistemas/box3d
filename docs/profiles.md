@@ -1,6 +1,6 @@
 # Profile guide
 
-A profile is a box type. This guide tells you how a profile operates and how to make one.
+A profile is a type of box or cartridge. This guide tells you how a profile operates and how to make one.
 
 **Contents**
 
@@ -22,6 +22,7 @@ profiles/
 └── my-box/
     ├── profile.json      position of the cover, the spine and the logos
     ├── template.png      picture of the empty box, with a transparent background
+    ├── cover_mask.png    shows where the cover is visible (optional)
     └── assets/           logos (optional)
         ├── logo_top.png
         ├── logo_bottom.png
@@ -39,7 +40,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ## 2. Included profiles
 
-![The 14 profiles with their names and sizes](images/profiles.webp)
+![The 14 boxes with their names and sizes](images/profiles.webp)
 
 | Profile | Box | Spine |
 |---|---|---|
@@ -57,6 +58,8 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `saturn` | High CD case | Plain white |
 | `ds` | Black DS case | Blurred cover, light |
 | `3ds` | White 3DS case | Plain white |
+| `snes-cart` | SNES cartridge | No spine |
+| `n64-cart` | Nintendo 64 cartridge | No spine |
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
@@ -155,9 +158,9 @@ The Designer writes this file for you. You can also change it with a text editor
 | Key | Meaning |
 |---|---|
 | `template_size` | Width and height of `template.png` in pixels |
-| `spine` | Size of the flat spine, before the perspective |
+| `spine` | Size of the flat spine, before the perspective. Not for a cartridge |
 | `cover` | Size of the flat cover, before the perspective |
-| `spine_quad` | Four corners of the spine in the template |
+| `spine_quad` | Four corners of the spine in the template. Not for a cartridge |
 | `cover_quad` | Four corners of the cover in the template |
 
 The corners are `tl` (top left), `tr` (top right), `br` (bottom right) and `bl` (bottom left).
@@ -176,6 +179,7 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `spine_darken` | Dark layer on the spine, 0 to 255 | 180 |
 | `spine_color` | Plain color for the spine, for example `"#ee2016"` | Blurred cover |
 | `spine_layout` | The three logo spaces | Default spaces |
+| `cover_logo` | Space for the game logo on a label, with the values of a logo space | Always the cover |
 
 Values in each logo space:
 
@@ -187,6 +191,16 @@ Values in each logo space:
 
 `logo_alpha` is one value for the three logos, from 0.0 (not visible) to 1.0. The default is 0.85.
 
+### Cartridges
+
+A cartridge is a profile without `spine` and `spine_quad`. In the Designer, do not add a spine.
+
+- **`cover_mask.png`** gives the label its shape. It has the size of the template.
+  The cover is visible where the mask is white. It is not visible where the mask is black.
+- In `template.png`, make the area of the label black and opaque.
+- **`cover_logo`** is for covers that do not have the shape of the label. box3d then puts the marquee on a blurred
+  cover. You can change `cover_logo` and the mask only outside the Designer. The Designer keeps them.
+
 ---
 
 ## 6. Find the cause of a problem
@@ -195,6 +209,7 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 
 | Message | Solution |
 |---|---|
+| `cover_mask.png` is not the correct size | Make the mask the same size as the template |
 | no template.png | Put the picture of the box in the folder of the profile |
 | already has the name | You made a copy of a profile. Change `name` in `profile.json` |
 | Invalid profile name | Use only letters, numbers, `-` and `_` |

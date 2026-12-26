@@ -105,7 +105,7 @@ flowchart LR
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
-| `engine/spine_builder.py` | `build_spine()` draws the flat spine |
+| `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
 | `engine/blending.py` | `screen_over()` puts the template on the box |
 | `engine/title.py` | `render_title()` draws the game title |

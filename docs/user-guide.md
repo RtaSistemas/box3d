@@ -36,7 +36,8 @@ On the first start, box3d makes these folders next to the program:
 data/
 ├── inputs/
 │   ├── covers/       your covers
-│   └── marquees/     your game logos (optional)
+│   ├── marquees/     your game logos (optional)
+│   └── labels/       your cartridge labels (optional)
 └── output/
     ├── converted/    the finished boxes
     └── logs/         reports
@@ -68,7 +69,7 @@ Start `box3d-gui`. The window has two tabs:
 | Area | Function |
 |---|---|
 | 1. Profile | Shows the box type. Click **Change** to select a different one |
-| 2. Paths | The folders for covers, output and marquees, and the optional names list |
+| 2. Paths | The folders for covers, output, marquees and labels, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
 | 4. Preview | The finished box of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
@@ -211,6 +212,23 @@ The list can be an EmulationStation `gamelist.xml` file. It can also be a MAME o
 The default font does not have all characters, for example Japanese characters.
 To use a different font, add `--title-font my-font.ttf`.
 
+### Cartridges
+
+The profiles `snes-cart` and `n64-cart` make cartridges. A cartridge has a label, but no spine.
+
+![Six cartridges with different labels](images/cartridges.webp)
+
+box3d makes the label from the first item that it finds:
+
+1. **Your label.** Put it in `data/inputs/labels/`, with the file name of the cover. The cover is also necessary.
+2. **The cover,** when its shape is almost the shape of the label.
+3. **The marquee,** on a blurred cover. If there is no marquee, box3d writes the title.
+
+- To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
+- `--blur-radius` and `--darken` change the blurred cover.
+- `--rgb` changes the color of the plastic.
+- `--labels-dir` uses a different folder for the labels.
+
 ### Shadow and reflection
 
 **`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
@@ -281,6 +299,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `-o`, `--output <dir>` | Folder for the boxes | `data/output/converted` |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
 | `-b`, `--blur-radius <n>` | Blur of the spine background, 0 to 100 | 20 |

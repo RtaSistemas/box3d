@@ -195,3 +195,24 @@ The web interface had fewer functions, and the same error was in the two editors
 - Each option has one place in the window.
 - The executables are smaller.
 - You cannot use box3d from a telephone or from a different computer.
+
+---
+
+## ADR-012: Cartridges are profiles without a spine
+
+**Date:** 2026-12
+
+**Problem.** A cartridge has a label with rounded corners and no spine. Each profile needed a spine, and the
+cover was always a full quadrilateral.
+
+**Decision.**
+
+- `spine` and `spine_quad` are optional.
+- An optional picture, `cover_mask.png`, gives the shape of the cover. There are no values for corners or curves.
+- `cover_logo` puts the marquee on a blurred cover. box3d uses it only when the cover does not have the shape of the label.
+
+**Result.**
+
+- The profiles that users made do not change.
+- A mask can have all shapes. Thus discs do not need a different function.
+- The Designer cannot change the mask.
