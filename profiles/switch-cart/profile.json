@@ -1,0 +1,40 @@
+{
+  "name": "switch-cart",
+  "description": "Small black game card, Switch-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1218,
+    "height": 1795
+  },
+  "cover": {
+    "width": 1043,
+    "height": 1405
+  },
+  "cover_quad": {
+    "tl": [
+      85,
+      159
+    ],
+    "tr": [
+      1128,
+      159
+    ],
+    "br": [
+      1128,
+      1564
+    ],
+    "bl": [
+      85,
+      1564
+    ]
+  },
+  "cover_aspect": 0.742,
+  "cover_fit": "stretch",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 897,
+    "max_h": 506,
+    "center_y": 702
+  }
+}

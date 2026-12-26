@@ -34,7 +34,8 @@ from engine.spine_builder import build_spine
 
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
-CARTRIDGES = ("snes-cart", "n64-cart", "nes-cart", "mega-cart", "gb-cart", "gba-cart", "ds-cart", "3ds-cart")   # profiles without a spine
+CARTRIDGES = ("snes-cart", "n64-cart", "nes-cart", "mega-cart", "gb-cart", "gba-cart", "ds-cart", "3ds-cart",
+              "switch-cart", "neogeo-cart")   # profiles without a spine
 
 
 # ===========================================================================
@@ -2850,7 +2851,8 @@ class TestCartridges:
         ("n64-cart", (700, 1000), False), ("n64-cart", (1000, 700), True),
         ("nes-cart", (700, 1000), False), ("mega-cart", (700, 1000), True),
         ("gb-cart", (1000, 1000), False), ("gba-cart", (1000, 1000), True), ("ds-cart", (1000, 900), False),
-        ("3ds-cart", (1000, 900), False), ("dvd", (1000, 100), False)])
+        ("3ds-cart", (1000, 900), False), ("switch-cart", (620, 1000), False), ("neogeo-cart", (700, 1000), True),
+        ("dvd", (1000, 100), False)])
     def test_the_logo_is_for_covers_of_another_shape(self, name, size, needs):
         assert self.profile(name).geometry.needs_logo(*size) is needs
 

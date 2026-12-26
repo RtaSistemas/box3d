@@ -147,13 +147,15 @@ def cartridges() -> Image:
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
         ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
         ("n64-cart", "High cover", dict(profile="n64-cart", logos=("game",))),
-        ("n64-cart", "Wide cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
+        ("n64-cart", "Wide cover, marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
         ("nes-cart", "High cover", dict(profile="nes-cart", logos=(), cover_fit=None)),
         ("mega-cart", "Cover and marquee", dict(profile="mega-cart", logos=("game",))),
         ("gb-cart", "Square cover", dict(profile="gb-cart", logos=(), cover=square)),
         ("gba-cart", "Cover and marquee", dict(profile="gba-cart", logos=("game",), cover=square)),
         ("ds-cart", "Square cover", dict(profile="ds-cart", logos=(), cover=square)),
         ("3ds-cart", "Square cover", dict(profile="3ds-cart", logos=(), cover=square)),
+        ("switch-cart", "High cover", dict(profile="switch-cart", logos=(), cover_fit=None)),
+        ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
         ("n64-cart", "--rgb 1.2,0.95,0.4", dict(profile="n64-cart", logos=(), rgb_matrix="1.2 0 0  0 .95 0  0 0 .4")),
     ], width=330, height=300, columns=4)
 

@@ -66,7 +66,7 @@ Profiles are self-contained directories in `profiles/<name>/`:
 - `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`
+Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`
 
 New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
 
