@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.0.9RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.0.10RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -70,7 +70,7 @@ folder and its own `Form`. Profiles are self-contained directories:
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
+Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
 
 New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 

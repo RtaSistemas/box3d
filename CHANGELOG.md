@@ -7,6 +7,20 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.0.10RC] — 2026-12
+
+These are all the changes after version 3.0.9RC.
+
+### Before you update
+
+- **The boxes `mvs` and `arcade` are 2000 px high.** Before, they were 1000 and 907 px high. To make all your boxes
+  the same size, render the old ones again. `box3d check` now finds more small covers for these two boxes.
+- For `mvs` and `arcade`, use `--plastic-color` in place of `--rgb`.
+- box3d does not replace a profile that you changed. To get the new drawing, delete the folder of that profile
+  and start box3d again. First make a copy of the logos in `assets`.
+
 ### Added
 
 - **Discs.** The new profiles `cd-disc`, `dvd-disc` and `mini-disc` show a disc from the front.
@@ -19,6 +33,12 @@ The entries for version 3.0.7RC and older keep their initial text.
   box3d does not draw them on a real label or on real disc art.
 - **The Designer shows the three logo spaces of a cartridge or a disc.** Drag them to any position on the label.
   A new cartridge gets the three spaces.
+
+### Changed
+
+- **New drawings of `mvs` and `arcade`.** The shape and the angle are the same, but the edges are sharp.
+  The plastic can have any color. The new `mvs` has no company name, and the cover does not go over the edge of `arcade`.
+- **Small logos on a spine become larger until they fit in their space.** This applies to all boxes.
 
 ---
 
@@ -607,7 +627,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...HEAD
+[3.0.10RC]:   https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...v3.0.10RC_box3d
 [3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d
 [3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
 [3.0.7RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.0RC_box3d...v3.0.7RC_box3d
