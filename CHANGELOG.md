@@ -7,10 +7,17 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.0.9RC] — 2026-12
+
+These are all the changes after version 3.0.8RC.
+
 ### Before you update
 
 - **Each profile has a type: box or cartridge.** The boxes are in `profiles/boxes/` and the cartridges are in
   `profiles/cartridges/`. On the first start, box3d moves your profiles to `profiles/boxes/`.
+- For the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, use `--plastic-color` in place of `--rgb`.
 
 ### Added
 
@@ -23,7 +30,6 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Real labels.** Put them in `data/inputs/labels`, or use `--labels-dir` or **Labels** in the window.
 - **Color of the plastic.** `--plastic-color`, or a click on the color in the window, gives a plastic case or a
   cartridge any color. `plastic_color` in `profile.json` keeps the color of each profile.
-- For the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, use `--plastic-color` in place of `--rgb`.
 - A profile can have no spine. `cover_mask.png` gives the cover any shape. `cover_logo` puts the marquee on a label.
 - **Save log…** in the Control tab writes the messages to a text file. Include this file when you report a problem.
 - The help line of the Designer shows the Delete key.
@@ -578,7 +584,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...HEAD
+[3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d
 [3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
 [3.0.7RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.0RC_box3d...v3.0.7RC_box3d
 [3.0.0RC]:    https://github.com/RtaSistemas/box3d/compare/v2.1.0RC_box3d...v3.0.0RC_box3d
