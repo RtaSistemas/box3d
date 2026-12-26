@@ -248,10 +248,11 @@ box3d makes the label from the first item that it finds:
 
 - To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
 - `--blur-radius` and `--darken` change the blurred cover.
-- `--rgb` changes the color of the plastic.
+- `--plastic-color c02020` changes the color of the plastic. Each profile has its own color.
+  In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
 - `--labels-dir` uses a different folder for the labels.
 - box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
-  `--no-fixed-logos` and `--no-rotate`.
+  `--no-fixed-logos` and `--no-rotate`. It also refuses `--rgb`.
 
 ### Shadow and reflection
 
@@ -341,7 +342,8 @@ Example: `box3d --verbose render -p mvs`.
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--shadow` | Soft shadow on the ground | Off |
 | `--reflection` | Reflection below the box | Off |
-| `-R`, `--rgb <R,G,B>` | Color of the template, 0 to 5 for each value | `1,1,1` |
+| `-R`, `--rgb <R,G,B>` | Color of the template, for boxes only. 0 to 5 for each value | `1,1,1` |
+| `--plastic-color <RRGGBB>` | Color of the plastic, for cartridges only | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |

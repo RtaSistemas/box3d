@@ -303,6 +303,8 @@ class TestDesigner:
         new, old = ProfileRegistry(tmp_path).load().get("mine"), ProfileRegistry(PROFILES).load().get("snes-cart")
         assert new.geometry.cover_logo == old.geometry.cover_logo and new.geometry.spine_quad is None
         assert new.mask_path.read_bytes() == old.mask_path.read_bytes()
+        assert new.light_path.read_bytes() == old.light_path.read_bytes()
+        assert new.geometry.plastic_color == old.geometry.plastic_color
         assert new.root == tmp_path / "cartridges" / "mine"
 
     def test_one_name_is_not_a_box_and_a_cartridge(self, tab, dialogs):
@@ -786,6 +788,39 @@ class TestControl:
         assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
         assert cart.logo_paths == {} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
 
+    def test_color_of_the_plastic(self, app, both, tmp_path, monkeypatch):
+        import gui.control_tab as ct
+        tab, form, asked = both, both._form, []
+        own = tab._profile.geometry.plastic_color
+        shown = lambda: tab._plastic.cget("fg_color")
+        assert shown() == own and tab._build_pipeline().options.plastic_color is None
+        for answer in ("#c02020", None):   # None: the user closed the window
+            monkeypatch.setattr(ct.colorchooser, "askcolor", lambda color, **_: asked.append(color) or (None, answer))
+            tab._plastic.invoke()
+            assert shown() == "#c02020" == tab._build_pipeline().options.plastic_color
+        assert asked == [own, "#c02020"]
+        entry = tab._plastic_entry
+        entry.delete(0, "end")
+        entry.insert(0, "20c020")           # typed without "#"
+        tab._type_plastic()
+        assert entry.get() == "20c020"
+        assert shown() == "#20c020" == tab._build_pipeline().options.plastic_color
+        form.plastic.set("20c0")            # not complete
+        with pytest.raises(ValueError, match="plastic_color"):
+            tab._build_pipeline()
+        tab._plastic_auto.invoke()
+        assert shown() == own == entry.get()
+        tab._type_plastic()
+        assert form.plastic.get() == "auto"
+        form.plastic.set("#c02020")
+        tab._select_profile("snes-cart")    # a different cartridge has its own color
+        assert form.plastic.get() == "auto" and shown() == tab._profile.geometry.plastic_color
+
+        spec = tmp_path / "profiles" / "cartridges" / "snes-cart" / "profile.json"
+        spec.write_text(spec.read_text().replace('"plastic_color": "#9d9eaa",', ""))
+        tab.reload_profiles()
+        assert tab._plastic.cget("state") == "disabled"
+
     def test_the_picker_shows_one_type(self, app, both):
         tab = both
         tab._open_picker("cartridge")
@@ -845,18 +880,18 @@ class TestControl:
         import gui.config as config
         tab, form = both, both._form
         form.blur.set("7")
-        form.rgb[2].set("0.40")
+        form.plastic.set("#c02020")
         tab.save_config()
         saved = config.load_config()
         assert (saved["cartridge_last_profile"], saved["last_profile"], saved["shown_type"]) == (
             "nes-cart", "mvs", "cartridge")
         form.blur.set("20")
-        form.reset_rgb()
+        form.plastic.set("auto")
         tab._forms["cartridge"].make.set(False)
         tab._restore_config()
-        assert form.blur.get() == "7" and form.rgb[2].get() == "0.40" and form.make.get()
-        assert tab._forms["box"].blur.get() == "20" and tab._forms["box"].rgb[2].get() == "1.00"
-        form.reset_rgb()
+        assert form.blur.get() == "7" and form.plastic.get() == "#c02020" and form.make.get()
+        assert tab._forms["box"].blur.get() == "20"
+        form.plastic.set("auto")
 
     # ── Batch ────────────────────────────────────────────────────────────────
 

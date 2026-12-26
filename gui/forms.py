@@ -25,7 +25,8 @@ class Form:
         self.blur         = text(value="20")
         self.darken       = text(value="auto")   # auto = profile default
         self.opacity      = text(value="100")
-        self.rgb          = [text(value="1.00") for _ in "RGB"]
+        self.rgb          = [text(value="1.00") for _ in "RGB"] if box else []
+        self.plastic      = text(value="auto")   # "#rrggbb"; auto = the color of the profile
         self.fit          = text(value="auto")
         self.spine_source = text(value="auto")   # the spine is only on a box
         self.spine_art    = flag(value=True)
@@ -48,7 +49,7 @@ class Form:
             "reflection":       self.reflection,
             "spine_title":      self.title_text,
             **{f"use_logo_{slot}": var for slot, var in self.logos.items()},
-            **({"spine_source": self.spine_source, "spine_art": self.spine_art} if box else {}),
+            **({"spine_source": self.spine_source, "spine_art": self.spine_art} if box else {"plastic_color": self.plastic}),
         }.items()}
 
     @property
@@ -60,10 +61,14 @@ class Form:
         return [float(var.get()) for var in self.rgb]
 
     def rgb_matrix(self) -> str | None:
-        r, g, b = self.rgb_values()
-        if r == g == b == 1:
+        if not self.rgb or self.rgb_values() == [1, 1, 1]:
             return None
+        r, g, b = self.rgb_values()
         return f"{r:.4f} 0 0  0 {g:.4f} 0  0 0 {b:.4f}"
+
+    def plastic_color(self) -> str | None:
+        text = self.plastic.get().strip()
+        return None if text in ("", "auto") else "#" + text.lstrip("#")
 
     def reset_rgb(self) -> None:
         for var in self.rgb:

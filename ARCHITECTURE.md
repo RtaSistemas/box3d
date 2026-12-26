@@ -108,7 +108,7 @@ flowchart LR
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
 | `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
-| `engine/blending.py` | `screen_over()` puts the template on the box |
+| `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color |
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
 | `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |

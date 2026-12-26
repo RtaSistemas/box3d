@@ -116,10 +116,10 @@ def _decode(data: bytes, name: str) -> Image:
 
 
 def template_problem(profile: Profile) -> str | None:
-    """Why ``template.png`` or ``cover_mask.png`` does not fit the profile, or ``None`` when it does."""
+    """Why one of the template pictures does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
-    for path in (profile.template_path, profile.mask_path):
-        if path == profile.mask_path and not path.exists():
+    for path in (profile.template_path, profile.mask_path, profile.light_path):
+        if path != profile.template_path and not path.exists():
             continue
         try:
             with _share_cpu(), _safe_open(path) as img:
@@ -130,6 +130,25 @@ def template_problem(profile: Profile) -> str | None:
             return (f"{path.name} is {size[0]}x{size[1]}, but template_size says "
                     f"{geom.template_w}x{geom.template_h}")
     return None
+
+
+def load_template(profile: Profile, color: str | None = None, data: bytes | None = None) -> Image:
+    """
+    The template, with the plastic in *color* or in the color of the profile.
+
+    *data* is an image file already in memory, for a template not saved yet.
+    """
+    from engine.blending import paint_plastic
+
+    body  = _decode(data, "template") if data else _safe_open(profile.template_path)
+    color = color or profile.geometry.plastic_color
+    if color is None:
+        return body
+    with body:
+        if not profile.light_path.exists():
+            return paint_plastic(body, color)
+        with _safe_open(profile.light_path) as light:
+            return paint_plastic(body, color, light)
 
 
 def _load_mask(profile: Profile) -> Image | None:
@@ -258,7 +277,7 @@ def render_thumbnail(
     with _share_cpu():
         box = compose_cover(
             _safe_open(cover), profile, RenderOptions(),
-            template_img=_decode(template, "template") if template else _safe_open(profile.template_path),
+            template_img=load_template(profile, data=template),
             mask_img=_load_mask(profile),
             **{f"{slot}_logo": _safe_open(path) for slot, path in (logos or {}).items()})
         box.transform(resize=f"{size}x{size}>")
@@ -526,7 +545,7 @@ class RenderPipeline:
         if self._titles and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
         return cover, self._compose(
-            cover, _safe_open(self.profile.template_path),
+            cover, load_template(self.profile, self.options.plastic_color),
             None if self._skip_fixed_logos else self._load_logo("top"),
             None if self._skip_fixed_logos else self._load_logo("bottom"),
         )
@@ -616,7 +635,7 @@ class RenderPipeline:
         with _share_cpu(self.options.workers), ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             # --- Pre-load shared assets (once) ---
             log.info("Pre-loading profile template into memory...")
-            template_img = _safe_open(self.profile.template_path)
+            template_img = load_template(self.profile, self.options.plastic_color)
             self._mask   # read once, before the threads need it
 
             log.info("Pre-loading spine logos into memory...")
@@ -791,6 +810,9 @@ class RenderPipeline:
         for label, path in self.logo_paths.items():
             if path is not None and not path.exists():
                 problems.append(f"--{label}-logo: file not found: {path}")
+        if self.options.plastic_color and not self.profile.geometry.plastic_color:
+            problems.append(f"The color of the profile {self.profile.name} cannot change: "
+                            "it has no plastic_color")
         font = self.options.title_font
         if font is not None and not _is_font(font):
             problems.append(f"--title-font: not a TTF or OTF font file: {font}")

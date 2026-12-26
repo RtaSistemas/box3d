@@ -20,6 +20,10 @@ from wand.color import Color
 from wand.image import Image
 
 
+# Gray of the plain plastic in a neutral template.  There is space above it for lit edges.
+NEUTRAL = 160
+
+
 def is_rgba(img: Image) -> bool:
     """True when *img* is sRGB with an active alpha channel (engine contract)."""
     return img.colorspace == "srgb" and bool(img.alpha_channel)
@@ -78,6 +82,27 @@ def apply_color_matrix(img: Image, matrix_str: str) -> Image:
     out = img.clone()
     out.color_matrix([v[0:3], v[3:6], v[6:9]])
     out.clamp()   # HDRI builds (ImageMagick 7) keep values above white otherwise
+    return out
+
+
+def paint_plastic(body: Image, color: str, light: Image | None = None) -> Image:
+    """
+    Return the neutral template *body* in *color* (``"#rrggbb"``).
+
+    The gray ``NEUTRAL`` becomes *color*; darker grays become its shadows.  *light* holds the
+    reflections.  They are added after the color, so black plastic shines and red plastic
+    has white reflections.  The alpha channel of *body* does not change.
+    """
+    assert is_rgba(body), f"body must be RGBA, got {describe(body)}"
+    r, g, b = (int(color[i:i + 2], 16) / NEUTRAL for i in (1, 3, 5))
+    out = apply_color_matrix(body, f"{r} 0 0  0 {g} 0  0 0 {b}")
+    if light is not None:
+        with light.clone() as shine:
+            shine.alpha_channel = "off"
+            out.alpha_channel   = "off"
+            out.composite(shine, operator="screen")
+            out.alpha_channel   = "set"
+            out.composite(body, operator="dst_in")   # restore the alpha of body
     return out
 
 

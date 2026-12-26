@@ -21,6 +21,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 - `box3d render` puts the cartridges in `data/output/cartridges`. It refuses the options of the other type.
 - `box3d profiles list` shows one group for each type.
 - **Real labels.** Put them in `data/inputs/labels`, or use `--labels-dir` or **Labels** in the window.
+- **Color of the plastic.** `--plastic-color`, or a click on the color in the window, gives a cartridge any color.
+  `plastic_color` in `profile.json` keeps the color of each cartridge.
 - A profile can have no spine. `cover_mask.png` gives the cover any shape. `cover_logo` puts the marquee on a label.
 - **Save log…** in the Control tab writes the messages to a text file. Include this file when you report a problem.
 - The help line of the Designer shows the Delete key.

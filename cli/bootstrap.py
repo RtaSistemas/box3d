@@ -104,9 +104,9 @@ def _profile_digest(directory: Path) -> str:
     try:
         # Windows builds may carry the JSON with CRLF line endings.
         spec = (directory / "profile.json").read_bytes().replace(b"\r\n", b"\n")
-        mask = directory / "cover_mask.png"
+        more = (directory / name for name in ("cover_mask.png", "light.png"))
         return hashlib.sha256(spec + (directory / "template.png").read_bytes()
-                              + (mask.read_bytes() if mask.exists() else b"")).hexdigest()
+                              + b"".join(p.read_bytes() for p in more if p.exists())).hexdigest()
     except OSError:
         return ""
 

@@ -38,7 +38,7 @@ ASSETS = Path(__file__).parent / "assets"
 sys.path.insert(0, str(ROOT))
 
 from core.models       import WARP_KERNELS, Profile, RenderOptions
-from core.pipeline     import _encode, _load_mask
+from core.pipeline     import _encode, _load_mask, load_template
 from core.registry     import ProfileRegistry
 from core.titles       import title_from_stem
 from engine.compositor import compose_cover
@@ -197,7 +197,7 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
             game_logo    = logo("marquee.webp"),
             top_logo     = logo("logo_top.png"),
             bottom_logo  = logo("logo_bottom.png"),
-            template_img = load(profile.template_path),
+            template_img = load_template(profile),
             title        = v.spine_title,
             mask_img     = _load_mask(profile),
         )

@@ -238,3 +238,24 @@ that it does not have. Discs and other types will come later, and one list would
 - A new type needs a new folder and a new `Form` in the window. The types that exist do not change.
 - box3d moves the profiles of older versions to `profiles/boxes/`.
 - On the command line, boxes and cartridges need two commands.
+
+---
+
+## ADR-014: The color of the plastic is in the profile
+
+**Date:** 2026-12
+
+**Problem.** `--rgb` multiplies the colors of the template. A black cartridge could not become a good white or red one:
+the reflections became too strong, and the label changed color too.
+
+**Decision.**
+
+- The template of a cartridge is a neutral gray body. `light.png` contains only the reflections.
+- `plastic_color` in the profile gives the body its color. box3d adds the reflections after the color.
+- `--plastic-color` and the window change the color for one render. `--rgb` is only for boxes.
+
+**Result.**
+
+- One drawing makes cartridges in all colors, and the label does not change.
+- The included cartridges look the same as before.
+- Cardboard boxes, `mvs` and `arcade` keep their own colors: their color is a part of the drawing.

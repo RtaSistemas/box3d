@@ -10,6 +10,7 @@ own subdirectory and must contain:
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
         cover_mask.png   ← optional: where the cover shows
+        light.png        ← optional: the reflections on the plastic of a cartridge
 """
 
 from __future__ import annotations
@@ -186,6 +187,7 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         cover_fit         = data.get("cover_fit", "stretch"),
         cover_aspect      = float(data["cover_aspect"]) if data.get("cover_aspect") is not None else None,
         spine_color       = data.get("spine_color"),
+        plastic_color     = data.get("plastic_color"),
         spine_darken      = int(data.get("spine_darken", 180)),
         cover_logo        = _slot(data["cover_logo"]) if data.get("cover_logo") is not None else None,
     )

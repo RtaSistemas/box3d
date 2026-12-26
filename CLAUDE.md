@@ -36,7 +36,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
-| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha` |
+| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`) |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` for cartridges |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
@@ -67,6 +67,7 @@ folder and its own `Form`. Profiles are self-contained directories:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
 - `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
+- `light.png` — Optional: reflections of a cartridge, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
 Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`
@@ -272,6 +273,7 @@ No code changes required.
   "cover_aspect": <float: real width / height of the printed cover, optional>,
   "spine_color": <"#rrggbb": plain spine instead of the blurred cover, optional>,
   "spine_darken": <0–255: dark layer over the blurred spine, optional, default 180>,
+  "plastic_color": <"#rrggbb": color of a cartridge whose template is neutral gray (160), optional>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
   "cover_logo": <logo slot on the label, used when the cover does not have its shape, optional>,
@@ -300,6 +302,7 @@ box3d render --profile <name>
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
   --darken <n>            Spine dark overlay alpha 0–255 (profile default: spine_darken, or 180)
   --rgb <R,G,B>           RGB channel scaling (default: 1.0,1.0,1.0)
+  --plastic-color <RRGGBB> Color of the plastic of a cartridge (profile default: plastic_color)
   --cover-fit <mode>      stretch | fit | crop (profile default)
   --spine-source <mode>   left | right | center (profile default)
   --warp-kernel <kernel>  robidoux | robidoux-sharp | mitchell | catrom (default: robidoux = most faithful; catrom = sharpest)
@@ -323,7 +326,8 @@ box3d render --profile <name>
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)
 
-The options of the spine are refused for a cartridge, and --labels-dir for a box.
+The options of the spine and --rgb are refused for a cartridge, --labels-dir and --plastic-color for a box.
+Load templates with `load_template()` (`core/pipeline.py`): it paints the plastic.
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)

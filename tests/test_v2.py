@@ -2899,11 +2899,11 @@ class TestCartridges:
 
     @pytest.mark.parametrize("name", CARTRIDGES)
     def test_the_cover_stays_inside_the_label(self, name):
-        from core.pipeline import _load_mask, template_problem
+        from core.pipeline import _load_mask, load_template, template_problem
         from engine.compositor import compose_cover
         p = self.profile(name)
         assert p.geometry.spine_quad is None and p.uses_labels and template_problem(p) is None
-        template = load(p.template_path)
+        template = load_template(p)
         out  = pixels(compose_cover(solid((400, 400), self.RED), p, RenderOptions(),
                                     template_img=template, mask_img=_load_mask(p))).astype(int)
         base = pixels(template).astype(int)
@@ -2915,6 +2915,65 @@ class TestCartridges:
         q = p.geometry.cover_quad
         assert mask[q.bl[1] - 3, q.bl[0] + 3] == 0                # rounded corner
         assert (out[mask > 0][:, 3] >= 254).all()                 # no transparent line around the label
+
+    # ── Color of the plastic ─────────────────────────────────────────────────
+
+    def test_paint_plastic(self):
+        from engine.blending import NEUTRAL, paint_plastic
+        with solid((4, 4), (NEUTRAL,) * 3 + (128,)) as body, solid_rgb((4, 4), (0, 0, 0)) as dark, \
+             solid_rgb((4, 4), (100, 100, 100)) as light:
+            assert px(paint_plastic(body, "#c02040"), 1, 1) == (0xc0, 0x20, 0x40, 128)
+            assert px(paint_plastic(body, "#c02040", dark), 1, 1) == (0xc0, 0x20, 0x40, 128)
+            lit = px(paint_plastic(body, "#000000", light), 1, 1)   # black plastic shines, in white
+            assert lit == (100, 100, 100, 128) and px(body, 1, 1) == (NEUTRAL,) * 3 + (128,)
+
+    @pytest.mark.parametrize("name", CARTRIDGES)
+    def test_the_plastic_has_the_color_that_was_asked_for(self, name):
+        from core.pipeline import load_template
+        p = self.profile(name)
+        own, red = (pixels(load_template(p, c)).astype(int) for c in (None, "#c02020"))
+        mask  = pixels(load(p.mask_path))[..., 0]
+        plain = (mask == 0) & (own[..., 3] == 255)
+        for img, color in ((own, p.geometry.plastic_color), (red, "#c02020")):
+            asked = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+            assert abs(np.median(img[plain][:, :3], axis=0) - asked).max() < 20
+        assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
+        assert (own[..., 3] == red[..., 3]).all()
+
+    def test_plastic_color_in_a_render(self, tmp_path):
+        from core.pipeline import RenderPipeline
+        corner = lambda pipe: self.whole(pipe)[-60, 200, :3]
+        assert np.ptp(corner(self.pipeline(tmp_path, "mega-cart", (700, 1000)))) < 6
+        r, g, b = corner(self.pipeline(tmp_path, "mega-cart", (700, 1000), options=RenderOptions(plastic_color="#c02020")))
+        assert r > g + 90 and r > b + 90
+        pipe  = self.pipeline(tmp_path, "mega-cart", (700, 1000), options=RenderOptions(plastic_color="#c02020"))
+        plain = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(pipe.profile.geometry, plastic_color=None))
+        report = RenderPipeline(plain, pipe.covers_dir, pipe.output_dir, pipe.options).run()
+        assert not report.total and "no plastic_color" in report.errors[0]
+
+    @staticmethod
+    def whole(pipe):
+        from core.pipeline import _decode
+        return pixels(_decode(pipe.render_test()[1], "test")).astype(int)
+
+    def test_a_wrong_color_or_light_is_reported(self, tmp_path):
+        from core.pipeline import template_problem
+        with pytest.raises(ValueError, match="plastic_color='red'"):
+            RenderOptions(plastic_color="red")
+        shutil.copytree(self.profile("gb-cart").root, tmp_path / "gb-cart")
+        solid((9, 9), self.RED).save(filename=str(tmp_path / "gb-cart" / "light.png"))
+        assert "light.png is 9x9" in template_problem(dataclasses.replace(self.profile("gb-cart"), root=tmp_path / "gb-cart"))
+
+    @pytest.mark.parametrize("args, code", [
+        (["-p", "gb-cart", "--plastic-color", "c02020"], 0), (["-p", "gb-cart", "--plastic-color", "#c02020"], 0),
+        (["-p", "gb-cart", "--plastic-color", "red"], 1), (["-p", "mvs", "--plastic-color", "c02020"], 1),
+        (["-p", "gb-cart", "--rgb", "1,1,2"], 1)])
+    def test_plastic_color_on_the_command_line(self, tmp_path, args, code):
+        import cli.main as cm
+        self.pipeline(tmp_path, "gb-cart", (300, 300))
+        args = cm.build_parser().parse_args(["render", *args, "--dry-run", "-i", str(tmp_path / "covers"),
+                                             "-o", str(tmp_path / "out")])
+        assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == code
 
     @pytest.mark.parametrize("name,size,needs", [
         ("snes-cart", (700, 1000), True), ("snes-cart", (1000, 700), True), ("snes-cart", (1000, 460), False),

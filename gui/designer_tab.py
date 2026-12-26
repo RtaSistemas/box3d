@@ -50,7 +50,7 @@ _MAX_UNDO     = 100
 # The fields of the form with the value for a new profile.
 _NEW = {
     "name": "my_profile", "description": "", "spine_source": "left", "cover_fit": "stretch",
-    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "spine_darken": "180",
+    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "plastic_color": "", "spine_darken": "180",
     "logo_alpha": "1.0",
 }
 _NUMBERS = {
@@ -340,6 +340,7 @@ class DesignerTab:
             ("spine_source_frac", "Spine fraction (0–1)", None),
             ("cover_aspect",      "Cover aspect (W ÷ H)", None),
             ("spine_color",       "Spine color (#rrggbb)", None),
+            ("plastic_color",     "Plastic (#rrggbb)",    None),
             ("spine_darken",      "Spine darken (0–255)", None),
         ):
             line = row(card)
@@ -354,6 +355,8 @@ class DesignerTab:
                 entry.pack(side="left", fill="x", expand=True)
                 if key == "spine_color":
                     self._show_when_empty(entry, self._form[key], "from the cover")
+                elif key == "plastic_color":
+                    self._show_when_empty(entry, self._form[key], "as in the image")
 
         card = section(self._parts["json"], "JSON preview (always up to date)")
         self._json_box = ctk.CTkTextbox(card, height=230, fg_color=_BG, text_color=_DIM, wrap="none",
@@ -830,8 +833,9 @@ class DesignerTab:
                 for slot in SLOTS:
                     if logo := profile_logo(source, slot):
                         save_profile_logo(target, slot, logo)
-                if source.mask_path.exists():
-                    write_atomic(target.mask_path, source.mask_path.read_bytes(), ".cover_mask.png.tmp")
+                for old, new in ((source.mask_path, target.mask_path), (source.light_path, target.light_path)):
+                    if old.exists():
+                        write_atomic(new, old.read_bytes(), f".{new.name}.tmp")
         except Exception as exc:
             messagebox.showerror("Cannot save the profile", str(exc))
             return False

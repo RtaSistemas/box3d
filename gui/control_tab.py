@@ -13,6 +13,7 @@ import logging
 import os
 import platform
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import colorchooser, filedialog, messagebox
 
 import customtkinter as ctk
 from PIL import Image
@@ -322,7 +323,6 @@ class ControlTab:
         self._right:     dict[str, ctk.CTkScrollableFrame] = {}
         self._darken:    dict[str, ValueSlider]            = {}
         self._logo_rows: dict[str, dict[str, dict]]        = {}
-        self._swatches:  dict[str, tuple]                  = {}
         for form in self._forms.values():
             self._build_options(parent, form)
 
@@ -359,7 +359,63 @@ class ControlTab:
         switches(card, ("Shadow", form.shadow), ("Reflection", form.reflection))
         ValueSlider(card, "Opacity %", form.opacity, 100)
 
-        card = section(right, "RGB tint" if box else "Color of the plastic")
+        if box:
+            self._build_tint(right, form)
+        else:
+            self._build_plastic(right, form)
+        self._build_output(right, form)
+
+    def _build_plastic(self, right: ctk.CTkFrame, form: Form) -> None:
+        """The color of the cartridge: a click on it opens the color window of the system."""
+        card = section(right, "Color of the plastic")
+        line = row(card)
+        self._plastic = ctk.CTkButton(line, text="", height=26, corner_radius=4, border_width=1,
+                                      border_color=_BORDER, command=self._choose_plastic)
+        self._plastic.pack(side="left", fill="x", expand=True)
+        self._plastic_auto = button(line, "auto", lambda: form.plastic.set("auto"), height=22, font=F(11))
+        self._plastic_auto.pack(side="right", padx=(8, 0))
+        self._plastic_entry = ctk.CTkEntry(line, width=78, height=24, justify="center", fg_color=_BG,
+                                           border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+        self._plastic_entry.pack(side="right", padx=(8, 0))
+        self._plastic_entry.bind("<KeyRelease>", lambda _e: self._type_plastic())
+        form.plastic.trace_add("write", self._show_plastic)
+        self._show_plastic()
+
+    def _plastic_color(self) -> str | None:
+        """The color in the form; the one of the profile for "auto"; ``None`` when it cannot be used."""
+        form    = self._forms["cartridge"]
+        profile = self._profile_of(form)
+        color   = form.plastic_color() or (profile.geometry.plastic_color if profile else None)
+        return color if color and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else None
+
+    def _type_plastic(self) -> None:
+        text = self._plastic_entry.get().strip()
+        if text != self._plastic_color():   # a key such as Tab changes nothing
+            self._forms["cartridge"].plastic.set(text or "auto")
+
+    def _show_plastic(self, *_) -> None:
+        profile = self._profile_of(self._forms["cartridge"])
+        fixed   = profile is not None and not profile.geometry.plastic_color
+        auto    = self._forms["cartridge"].plastic_color() is None
+        color   = self._plastic_color() or _PANEL
+        self._plastic.configure(fg_color=color, hover_color=color, text_color=_DIM,
+                                text="no color in this profile" if fixed else "",
+                                state="disabled" if fixed else "normal")
+        text = self._plastic_color() or ""
+        if fixed:
+            self._plastic_entry.delete(0, "end")
+        elif text and self._plastic_entry.get().strip().lstrip("#") != text.lstrip("#"):
+            self._plastic_entry.delete(0, "end")
+            self._plastic_entry.insert(0, text)
+        self._plastic_auto.configure(border_color=_ACCENT if auto else _BORDER, text_color=_ACCENT if auto else _DIM)
+
+    def _choose_plastic(self) -> None:
+        _, color = colorchooser.askcolor(self._plastic_color(), title="Color of the plastic", parent=self._parent)
+        if color:
+            self._forms["cartridge"].plastic.set(color)
+
+    def _build_tint(self, right: ctk.CTkFrame, form: Form) -> None:
+        card = section(right, "RGB tint")
         for name, var in zip(("Red", "Green", "Blue"), form.rgb):
             ValueSlider(card, name, var, 5, decimals=2)
             var.trace_add("write", lambda *_: self._update_rgb_swatch(form))
@@ -369,9 +425,10 @@ class ControlTab:
         number.pack(side="right", padx=8)
         swatch = ctk.CTkFrame(line, height=16, corner_radius=4)
         swatch.pack(side="left", fill="x", expand=True)
-        self._swatches[form.kind] = (swatch, number)
+        self._swatch = swatch, number
         self._update_rgb_swatch(form)
 
+    def _build_output(self, right: ctk.CTkFrame, form: Form) -> None:
         card = section(right, "Output")
         for pair in [
             (("Format", self._format_var, ["webp", "png"]),
@@ -465,6 +522,8 @@ class ControlTab:
     def _select_profile(self, name: str) -> None:
         """Choose the profile of its type, to make this type and to show it."""
         form = self._forms[self._profiles_map[name].kind]
+        if name != form.profile.get():
+            form.plastic.set("auto")   # each cartridge starts with its own color
         form.profile.set(name)
         form.make.set(True)
         self._show_kind(form.kind)
@@ -482,6 +541,7 @@ class ControlTab:
         for label in ("Covers", f"Output{kind}", "Marquees", *(["Labels"] if kind == "cartridge" else []), "Names list"):
             self._path_rows[label].pack(fill="x", padx=10, pady=4)
         self._darken[kind].refresh()    # "auto" has another value now
+        self._show_plastic()
         self._covers.set_problems({})   # "small" depends on the profile
         self._refresh_logos()
         self._request_preview()
@@ -618,7 +678,7 @@ class ControlTab:
     def _update_rgb_swatch(self, form: Form) -> None:
         # Map multiplier 1.0 → neutral gray, 0.0 → 0, 2.0 → 255
         hex_color = "#" + "".join(f"{min(255, int(v * 128)):02x}" for v in form.rgb_values())
-        swatch, number = self._swatches[form.kind]
+        swatch, number = self._swatch
         swatch.configure(fg_color=hex_color)
         number.configure(text=hex_color.upper())
 
@@ -827,6 +887,7 @@ class ControlTab:
             darken_alpha     = None if or_profile(form.darken) is None else number(
                 form.darken, 0, 255, "Darken must be 'auto' or a number from 0 to 255."),
             rgb_matrix       = form.rgb_matrix(),
+            plastic_color    = form.plastic_color(),
             template_opacity = number(form.opacity, 0, 100, "Opacity must be a number from 0 to 100.") / 100,
             cover_fit        = or_profile(form.fit),      # type: ignore[arg-type]
             spine_source     = or_profile(form.spine_source),   # type: ignore[arg-type]

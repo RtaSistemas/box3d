@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -91,6 +92,8 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="Color of the box template, R,G,B from 0 to 5, for example 1.1,1.0,0.9 (default: 1,1,1)")
+    render_p.add_argument("--plastic-color", type=str, metavar="RRGGBB",
+                          help="Color of the plastic of a cartridge, for example c02020 (default: set by the profile)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Part of the cover that makes the spine background (default: set by the profile)")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
@@ -220,8 +223,9 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
 # Options for only one type of profile: attribute of the arguments → option
 _ONLY_FOR = {
     "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
-                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo"},
-    "cartridge": {"labels_dir": "--labels-dir"},
+                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo",
+                  "rgb": "--rgb"},
+    "cartridge": {"labels_dir": "--labels-dir", "plastic_color": "--plastic-color"},
 }
 
 
@@ -261,6 +265,11 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     rgb_matrix = parse_rgb_str(args.rgb) if args.rgb else None
+    plastic = f"#{args.plastic_color.lstrip('#')}" if args.plastic_color else None
+    if plastic and not re.fullmatch(r"#[0-9a-fA-F]{6}", plastic):
+        log.error("--plastic-color %s is not a color. Example: c02020", args.plastic_color)
+        return 1
+
     if args.rgb and not rgb_matrix:
         log.error("Invalid RGB matrix format: %s", args.rgb)
         return 1
@@ -285,6 +294,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         blur_radius      = args.blur_radius,
         darken_alpha     = args.darken,
         rgb_matrix       = rgb_matrix,
+        plastic_color    = plastic,
         template_opacity = args.template_opacity,
         cover_fit        = args.cover_fit,
         spine_source     = args.spine_source,

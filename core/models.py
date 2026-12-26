@@ -84,6 +84,11 @@ CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
 
 
+def _check_color(label: str, color: str | None) -> None:
+    if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError(f"{label}={color!r} is not a #rrggbb color")
+
+
 @dataclass(frozen=True)
 class ProfileGeometry:
     """
@@ -118,6 +123,9 @@ class ProfileGeometry:
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
+    # "#rrggbb": color of the plastic of a cartridge.  The template is then a neutral gray.
+    plastic_color:     str | None = None
+
     # Opacity of the black layer over the blurred cover on the spine (0–255).
     spine_darken:      int = 180
 
@@ -150,8 +158,8 @@ class ProfileGeometry:
             raise ValueError("Cover resolution exceeds hard limit.")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
-        if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
-            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb color")
+        for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
+            _check_color(label, color)
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
         if self.cover_logo is not None:
@@ -209,6 +217,11 @@ class Profile:
         return self.root / "cover_mask.png"
 
     @property
+    def light_path(self) -> Path:
+        """Optional: the reflections on the plastic.  They keep their color when the plastic changes."""
+        return self.root / "light.png"
+
+    @property
     def uses_labels(self) -> bool:
         """True when a real label can replace the cover."""
         return self.kind == "cartridge"
@@ -232,6 +245,7 @@ class RenderOptions:
     blur_radius:      int        = 20
     darken_alpha:     int | None = None      # overrides profile default (spine_darken)
     rgb_matrix:       str | None = None
+    plastic_color:    str | None = None      # overrides profile default
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default
     spine_source:     SpineSource | None = None  # overrides profile default
@@ -250,6 +264,7 @@ class RenderOptions:
     dry_run:        bool      = False
 
     def __post_init__(self) -> None:
+        _check_color("plastic_color", self.plastic_color)
         if not (0.0 <= self.template_opacity <= 1.0):
             raise ValueError(
                 f"template_opacity={self.template_opacity!r} is out of bounds [0.0, 1.0]"

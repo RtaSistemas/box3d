@@ -25,7 +25,7 @@ from wand.drawing import Drawing
 from wand.image import Image
 
 from core.models import RenderOptions
-from core.pipeline import _load_mask
+from core.pipeline import _load_mask, load_template
 from core.registry import ProfileRegistry
 from engine.compositor import compose_cover
 from engine.spine_builder import build_spine
@@ -50,7 +50,7 @@ def art() -> Image:
 
 
 def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
-        title: str | None = None, **options) -> Image:
+        title: str | None = None, plastic: str | None = None, **options) -> Image:
     """One finished box.  *logos* names the logos to draw: top, game, bottom."""
     prof  = REGISTRY.get(profile)
     names = ("top", "game", "bottom") if logos is True else logos or ()
@@ -59,7 +59,7 @@ def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[st
     options.setdefault("cover_fit", "crop")
     return compose_cover(
         cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
-        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load(prof.template_path), title=title,
+        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load_template(prof, plastic), title=title,
         mask_img=_load_mask(prof))
 
 
@@ -156,7 +156,7 @@ def cartridges() -> Image:
         ("3ds-cart", "Square cover", dict(profile="3ds-cart", logos=(), cover=square)),
         ("switch-cart", "High cover", dict(profile="switch-cart", logos=(), cover_fit=None)),
         ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
-        ("n64-cart", "--rgb 1.2,0.95,0.4", dict(profile="n64-cart", logos=(), rgb_matrix="1.2 0 0  0 .95 0  0 0 .4")),
+        ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
     ], width=330, height=300, columns=4)
 
 
