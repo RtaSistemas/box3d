@@ -2740,7 +2740,8 @@ covers  = Path({str(covers)!r})
 profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
 render_thumbnail(profile, covers / "a.webp", 100)
 for fmt in ("png", "webp"):
-    pipe = RenderPipeline(profile, covers, covers.parent / "out", RenderOptions(output_format=fmt, spine_title=True))
+    pipe = RenderPipeline(profile, covers, covers.parent / "out", RenderOptions(
+        output_format=fmt, spine_title=True, shadow=True, reflection=True))
     pipe.render_preview("a.webp")
     pipe.render_test("a.webp")
 print("done")

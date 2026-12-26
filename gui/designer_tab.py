@@ -153,7 +153,7 @@ class DesignerTab:
             self._items[name] = ctk.CTkButton(
                 line, text=f"{name.capitalize()} logo" if is_slot else name.capitalize(), anchor="w",
                 height=25, corner_radius=5, hover_color=_BORDER, text_color=_TEXT,
-                text_color_disabled="#4a5268", font=F(12), command=lambda n=name: self._engine.select(n))
+                text_color_disabled="#4a5268", font=F(12), command=lambda n=name: self._select(n))
             self._items[name].pack(side="left", fill="x", expand=True)
         self._btn_add = dict(zip(("cover", "spine"), self._pair(
             card, ("+ Cover", lambda: self._engine.add_object("cover")),
@@ -527,6 +527,11 @@ class DesignerTab:
     def _moved(self) -> None:
         self._fill_fields()
         self._touched()
+
+    def _select(self, name: str) -> None:
+        """Select a piece from the list; the arrow keys then move it."""
+        self._engine.select(name)
+        self._engine.canvas.focus_set()
 
     def _selected(self) -> None:
         self._fill_fields()

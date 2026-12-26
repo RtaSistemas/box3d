@@ -68,6 +68,18 @@ class App(ctk.CTk):
         self._build_header()
         self._build_content()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._fix_text_keys()
+
+    def _fix_text_keys(self) -> None:
+        """On Linux, Tk keeps old habits: Ctrl+A goes to the line start and a paste keeps the selected text."""
+        if self.tk.call("tk", "windowingsystem") != "x11":
+            return
+        for key in ("<Control-a>", "<Control-A>"):       # A: with Caps Lock
+            self.event_delete("<<LineStart>>", key)
+            self.event_add("<<SelectAll>>", key)
+        paste = self.bind_class("Entry", "<<Paste>>")
+        self.bind_class("Entry", "<<Paste>>",
+                        "if {![catch {clipboard get}]} {catch {%W delete sel.first sel.last}}\n" + paste)
 
     # =========================================================================
     # Header — BOX3D title + version + inline tab nav + font scale + status

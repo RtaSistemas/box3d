@@ -96,6 +96,7 @@ A cartridge has no spine. Thus its options show the label, and not the spine and
    ![The pictures of the boxes](images/gui-profiles.webp)
 
 2. In **Paths**, make sure that the folders are correct. To select a folder, click **…**.
+   When you copy covers to the folder, go back to the window. The list then shows them.
 3. Click a cover in the list. The preview shows the finished picture.
 4. Change the options. The preview changes immediately.
 5. Click **Start render**. box3d makes the boxes first, then the cartridges.

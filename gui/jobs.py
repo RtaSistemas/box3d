@@ -4,7 +4,9 @@ gui/jobs.py — Work outside the window's thread
 """
 from __future__ import annotations
 
+import os
 import queue
+import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
@@ -36,3 +38,21 @@ def in_background(widget: tk.Misc, work: Callable[[], object], done: Callable[[o
 
     threading.Thread(target=run, daemon=daemon).start()
     widget.after(20, poll)
+
+
+def system_environment() -> dict[str, str]:
+    """
+    The environment for a program of the system.
+
+    The executable has its own libraries, and PyInstaller puts them in the search
+    path.  A file manager that loads them does not start.
+    """
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            env.pop(name, None)
+            if original := env.pop(f"{name}_ORIG", None):
+                env[name] = original
+        for name in [n for n in env if n.startswith("MAGICK_") or n in ("TCL_LIBRARY", "TK_LIBRARY")]:
+            del env[name]
+    return env

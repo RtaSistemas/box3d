@@ -5,10 +5,6 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
-## [Unreleased]
-
----
-
 ## [3.0.9RC] — 2026-12
 
 These are all the changes after version 3.0.8RC.
@@ -18,6 +14,7 @@ These are all the changes after version 3.0.8RC.
 - **Each profile has a type: box or cartridge.** The boxes are in `profiles/boxes/` and the cartridges are in
   `profiles/cartridges/`. On the first start, box3d moves your profiles to `profiles/boxes/`.
 - For the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, use `--plastic-color` in place of `--rgb`.
+- We published this version two times. If you downloaded it before the corrections below, download it again.
 
 ### Added
 
@@ -33,6 +30,15 @@ These are all the changes after version 3.0.8RC.
 - A profile can have no spine. `cover_mask.png` gives the cover any shape. `cover_logo` puts the marquee on a label.
 - **Save log…** in the Control tab writes the messages to a text file. Include this file when you report a problem.
 - The help line of the Designer shows the Delete key.
+
+### Fixed
+
+- **Reflection** works in the executables. In the first files of this version it stopped with the error `UnableToOpenBlob`.
+- Covers that you copy to the folder while the window is open now appear in the list.
+- **Open output** starts the file manager from the Linux executable. If it cannot, a message shows the cause.
+- On Linux, **Ctrl+A** selects all the text of a field, and a paste replaces the selected text.
+- In the Designer, the arrow keys also move a piece that you select in the **Objects** list.
+- The **Failed** filter goes away after **Retry failed** corrects all the covers.
 
 ---
 

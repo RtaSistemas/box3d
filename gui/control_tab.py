@@ -49,7 +49,7 @@ from .constants import (                             # noqa: E402
 )
 from .forms import Form                          # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
-from .jobs import in_background                  # noqa: E402
+from .jobs import in_background, system_environment                  # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
     ColorField, CoverList, PreviewPane, ValueSlider, button, dropdown, fitted, row, section, switch, switches,
@@ -107,6 +107,7 @@ class ControlTab:
         self._timers: dict[str, str] = {}
         self._stems: dict[str, list[Path]] = {}   # CoverResult.stem → covers in the list
         self._scan_number     = 0           # an older scan of the folders is ignored
+        self._last_scan: tuple | None = None
         self._preview_running = False
         self._preview_stale   = False       # something changed while it could not be drawn
 
@@ -127,6 +128,9 @@ class ControlTab:
 
         for var in (self._covers_var, self._marquees_var):
             var.trace_add("write", self._scan)
+        # Covers copied to the folder while the window is open appear when the user comes back to it.
+        window = parent.winfo_toplevel()
+        window.bind("<FocusIn>", lambda event: event.widget is window and self._scan(), add="+")
         for var in (self._marquees_var, self._labels_var, self._names_var, self._warp_kernel_var,
                     *(var for form in self._forms.values() for var in form.variables)):
             var.trace_add("write", self._request_preview)
@@ -672,16 +676,21 @@ class ControlTab:
         if not path.is_dir():
             messagebox.showinfo("Info", f"Directory not found:\n{path}")
             return
-        system = platform.system()
-        try:
+        path = path.resolve()
+
+        def work() -> None:
+            system = platform.system()
             if system == "Windows":
                 os.startfile(str(path))                        # type: ignore[attr-defined]
-            elif system == "Darwin":
-                subprocess.Popen(["open", str(path)])
             else:
-                subprocess.Popen(["xdg-open", str(path)])
-        except Exception as exc:
-            messagebox.showerror("Error", f"Cannot open folder:\n{exc}")
+                subprocess.run(["open" if system == "Darwin" else "xdg-open", str(path)], check=True,
+                               env=system_environment(), stdin=subprocess.DEVNULL)
+
+        def done(error: object) -> None:
+            if error:
+                messagebox.showerror("Error", f"Cannot open the folder:\n{path}\n\n{error}")
+
+        in_background(self._parent, work, done, daemon=True)   # it can wait until the folder is closed
 
     # =========================================================================
     # Startup diagnostic
@@ -754,6 +763,10 @@ class ControlTab:
             if number != self._scan_number:
                 return
             failed = isinstance(answer, Exception)
+            found  = covers, marquees, str(answer) if failed else answer
+            if found == self._last_scan:
+                return
+            self._last_scan = found
             self._covers.set_covers({} if failed else answer)
             self._stems = {}   # two covers can differ only in the extension
             for cover in self._covers.marquees:

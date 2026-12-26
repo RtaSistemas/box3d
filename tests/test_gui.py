@@ -205,6 +205,12 @@ class TestDesigner:
         tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
 
+    def test_the_arrows_move_a_piece_of_the_list(self, app, tab):
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        tab._items["cover"].invoke()
+        app.update()
+        assert tab._engine.selected == "cover" and app.focus_lastfor() == tab._engine.canvas
+
     def test_arrows(self, tab):
         tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         before = self.parsed(tab)
@@ -909,6 +915,75 @@ class TestControl:
         assert tab._forms["box"].blur.get() == "20"
         form.plastic.set("auto")
 
+    def test_covers_copied_while_the_window_is_open(self, app, tab, tmp_path):
+        """They appear when the user comes back to the window; what was chosen stays."""
+        tab._covers.tree.selection_set("b.webp")
+        app.update()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "c.webp")
+        app.event_generate("<FocusIn>")
+        wait(app, lambda: len(tab._covers.marquees) == 3)
+        assert tab._covers.selected.name == "b.webp"
+        self.settle(app, tab)
+        drawn = []
+        tab._request_preview, real = lambda *_: drawn.append(1), tab._request_preview
+        try:
+            app.event_generate("<FocusIn>")   # nothing is new: nothing is drawn again
+            wait(app, lambda: "scan" in tab._timers)
+            wait(app, lambda: "scan" not in tab._timers)
+            for _ in range(20):
+                app.update()
+                time.sleep(.01)
+        finally:
+            tab._request_preview = real
+        tab._covers.tree.selection_set("a.webp")
+        app.update()
+        assert not drawn
+
+    @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Tk already does this elsewhere")
+    def test_select_all_and_paste(self, app, tab):
+        field = next(w for w in tab._covers.winfo_children() if "entry" in str(w))
+        field.insert(0, "old text")
+        entry = field._entry
+        app.clipboard_clear()
+        app.clipboard_append("new")
+        app.update()
+        try:
+            entry.focus_force()
+            app.update()
+            entry.event_generate("<Control-a>")
+            assert entry.selection_get() == "old text"
+            entry.event_generate("<Control-v>")
+            assert entry.get() == "new"
+        finally:
+            entry.delete(0, "end")
+            app.focus_force()
+
+    def test_open_output(self, app, tab, tmp_path, monkeypatch):
+        """The file manager must not get the libraries of the executable."""
+        import gui.control_tab as ct
+        calls, errors = [], []
+        monkeypatch.setattr(ct.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(ct.messagebox, "showerror", lambda _title, text: errors.append(text))
+        monkeypatch.setattr(ct.subprocess, "run", lambda args, **options: calls.append((args, options["env"])))
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        for name, value in {"LD_LIBRARY_PATH": "/bundle", "LD_LIBRARY_PATH_ORIG": "/mine",
+                            "MAGICK_CONFIGURE_PATH": "/bundle/imagemagick"}.items():
+            monkeypatch.setenv(name, value)
+        (tmp_path / "out").mkdir()
+        tab._last_output.clear()
+        tab._open_output_folder()
+        wait(app, lambda: calls)
+        (args, env), = calls
+        assert args == ["xdg-open", str((tmp_path / "out").resolve())]
+        assert env["LD_LIBRARY_PATH"] == "/mine" and not {"LD_LIBRARY_PATH_ORIG", "MAGICK_CONFIGURE_PATH"} & set(env)
+
+        def broken(*_args, **_options):
+            raise ct.subprocess.CalledProcessError(4, "xdg-open")
+        monkeypatch.setattr(ct.subprocess, "run", broken)
+        tab._open_output_folder()
+        wait(app, lambda: errors)
+        assert "Cannot open the folder" in errors[0]
+
     # ── Batch ────────────────────────────────────────────────────────────────
 
     def test_render_from_the_window(self, app, tab, tmp_path):
@@ -955,6 +1030,7 @@ class TestControl:
         assert (tmp_path / "out" / "sub" / "bad.webp").is_file()
         assert not (tmp_path / "out" / "a.webp").exists()
         assert set(self.rows(tab).values()) == {"✓"} and not tab._btn_retry.winfo_manager()
+        assert not [label for label in tab._covers._labels if "Failed" in label]
 
     def test_cancel(self, app, tab):
         tab._workers_var.set("1")

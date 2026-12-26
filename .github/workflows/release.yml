@@ -229,7 +229,8 @@ jobs:
           mkdir -p smoke/in && cp tests/assets/cover.webp smoke/in/
           cp dist/${{ matrix.build_name }}* smoke/
           cd smoke
-          ./${{ matrix.build_name }} render --profile mvs --input in --output out --spine-title
+          ./${{ matrix.build_name }} render --profile mvs --input in --output out \
+            --spine-title --shadow --reflection
           test -s out/cover.webp
           grep -h "Library" data/output/logs/imagemagick_diagnostic.log | grep -i "_MEI"
 
