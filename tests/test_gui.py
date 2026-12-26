@@ -93,6 +93,8 @@ class TestDesigner:
             monkeypatch.setattr(module, "_PROFILES", profiles)
         app._control_tab.reload_profiles()
         tab = app._designer_tab
+        tab.new_type = "box"   # the answer to "What do you want to make?"
+        monkeypatch.setattr(designer, "TypeQuestion", lambda parent: SimpleNamespace(answer=lambda: tab.new_type))
         app._switch_tab("Designer")
         app.update()
         tab._view_var.set("Drawing")   # without the finished box, which takes a second or two
@@ -100,11 +102,12 @@ class TestDesigner:
         tab._new()
         tab.root  = profiles
         tab.mouse = Mouse(tab._engine)
-        tab._snap_var.set(False)
+        assert not tab._snap_var.get()   # corners go to exact pixels
         yield tab
         wait(app, lambda: not tab._preview_running)
         tab._commit()
         tab._saved = tab._history[tab._position]   # the next test starts without a question
+        tab.new_type = "box"
         tab._new()
         app._switch_tab("Control")
 
@@ -288,12 +291,11 @@ class TestDesigner:
         assert tab._engine.find("spine")
         tab._engine.select("spine")
         tab._btn_remove.invoke()
-        assert "center_x" in tab._engine.slots["game"]   # the logos go to the cover
+        assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
         tab._commit()
-        assert "spine" not in json.loads(tab._json_box.get("1.0", "end"))   # a profile without a spine
+        assert not {"spine", "cover_logo"} & json.loads(tab._json_box.get("1.0", "end")).keys()   # still a box
         tab._engine.select("cover")
         tab._btn_remove.invoke()
-        assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
         tab._commit()
         assert "needs a cover" in tab._json_box.get("1.0", "end")
         tab.undo()
@@ -342,7 +344,12 @@ class TestDesigner:
         assert tab._logos_title.cget("text") == "Logos on the spine" and tab._opacity_line.winfo_manager()
         assert not any(part.winfo_manager() for part in tab._x_column) and "center_x" not in e.slots["game"]
 
-    def test_a_new_cartridge_has_logo_spaces(self, tab):
+    @pytest.mark.parametrize("kind", ["cartridge", "disc"])
+    def test_a_new_cartridge_or_disc(self, tab, kind):
+        tab.new_type = kind
+        tab._new()
+        assert tab._type_lbl.cget("text") == kind.capitalize()
+        assert tab._btn_add["spine"].cget("state") == "disabled"
         tab._btn_add["cover"].invoke()
         geom = self.parsed(tab).geometry
         assert geom.cover_logo and geom.cover_top and geom.cover_bottom
@@ -351,8 +358,32 @@ class TestDesigner:
         tab.mouse.drag((x, y), (x + 100, y + 100))
         slot = tab._engine.slots["game"]
         assert slot["max_w"] > size["max_w"] and slot["center_x"] > size["center_x"]
-        tab._btn_add["spine"].invoke()   # now it is a box
-        assert "cover_logo" not in tab._data() and "center_x" not in tab._engine.slots["game"]
+        tab._set_template((PROFILES / "discs" / "cd-disc" / "template.png").read_bytes())
+        assert tab._save()
+        assert ProfileRegistry(tab.root).load().get("my_profile").kind == kind
+
+    def test_a_new_box_needs_a_spine(self, tab, dialogs):
+        """The logos of a box were on its cover until it had a spine, and it was saved as a cartridge."""
+        assert tab._type_lbl.cget("text") == "3D box"
+        tab._btn_add["cover"].invoke()
+        assert not tab._engine.slots and "cover_logo" not in tab._data()
+        tab._set_template((PROFILES / "boxes" / "mvs" / "template.png").read_bytes())
+        assert not tab._save() and "needs a spine" in dialogs[0]
+        tab._btn_add["spine"].invoke()
+        assert tab._save() and (tab.root / "boxes" / "my_profile").is_dir()
+
+    def test_cancel_new(self, tab):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        tab.new_type = None
+        tab._new()
+        assert tab._form["name"].get() == "mvs" and tab._engine.find("spine")
+
+    @pytest.mark.parametrize("text, value", [("box", "box"), ("disc", "disc"), ("Cancel", None)])
+    def test_the_question_about_the_type(self, app, text, value):
+        from gui.widgets import TypeQuestion
+        question = TypeQuestion(app._designer_tab._parent)
+        app.after(50, question.buttons[text].invoke)
+        assert question.answer() == value
 
     def test_a_copy_of_a_disc_is_a_disc(self, tab, tmp_path, monkeypatch):
         import gui.designer_tab as module

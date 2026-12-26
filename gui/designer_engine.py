@@ -112,7 +112,8 @@ class DesignerEngine:
         self._on_select = on_select_cb or (lambda: None)
 
         self.objects:  list[dict]   = []
-        self.slots:    dict[str, dict] = {}     # logo spaces: on the spine; without one, on the cover
+        self.has_spine = True                   # a box; False: a cartridge or a disc
+        self.slots:    dict[str, dict] = {}     # logo spaces: on the spine of a box, else on the cover
         self.selected: str | None   = None      # "spine", "cover" or one of SLOTS
 
         self.zoom  = 1.0
@@ -127,7 +128,7 @@ class DesignerEngine:
         self.template_h = 1000
 
         self.grid_size    = 10
-        self.snap_to_grid = True
+        self.snap_to_grid = False
         self.show_grid    = True
 
         self._on_zoom    = on_zoom_cb or (lambda: None)
@@ -180,8 +181,8 @@ class DesignerEngine:
 
     @property
     def face(self) -> dict | None:
-        """The piece with the logos: the spine; the cover of a cartridge or a disc."""
-        return self.find("spine") or self.find("cover")
+        """The piece with the logos: the spine of a box, the cover of a cartridge or a disc."""
+        return self.find("spine" if self.has_spine else "cover")
 
     def select(self, name: str | None) -> None:
         self.selected = name if name in self.slots or self.find(name) else None
@@ -199,8 +200,10 @@ class DesignerEngine:
             "y": (self.template_h - h) // 2,
             "w": w, "h": h,
         })
-        if obj_type == "spine" or not self.find("spine"):
-            self.slots = default_slots(w, h) if obj_type == "spine" else cover_slots({}, w, h)
+        if obj_type == "spine":
+            self.slots = default_slots(w, h)
+        elif not self.has_spine:
+            self.slots = cover_slots({}, w, h)
         self.select(obj_type)
         self._on_change()
 
@@ -208,11 +211,9 @@ class DesignerEngine:
         """Remove the selected piece.  The logo spaces go only with their face."""
         if self.selected in SLOTS or not self.current:
             return
-        self.objects = [o for o in self.objects if o is not self.current]
-        if self.selected == "spine" and (cover := self.find("cover")):
-            self.slots = cover_slots({}, *self.flat_size(cover))
-        elif not self.find("spine"):
+        if self.current is self.face:
             self.slots = {}
+        self.objects = [o for o in self.objects if o is not self.current]
         self.select(None)
         self._on_change()
 
@@ -386,7 +387,7 @@ class DesignerEngine:
             [v for p in points for v in p], fill="", outline=color,
             width=2 if selected else 1, dash=() if selected else (4, 3),
         )
-        if name in SLOTS or name != self.face["type"]:   # the logo spaces are written there
+        if self.face is None or name != self.face["type"]:   # the logo spaces are written there
             self.canvas.create_text(
                 sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4,
                 text=name.capitalize(), fill=color, font=(_FONT_UI, 9, "bold"),
@@ -648,7 +649,9 @@ class DesignerEngine:
         self.objects  = objects
         self.selected = None
         self.slots    = {}
-        if spine := self.find("spine"):
+        spine = self.find("spine")
+        self.has_spine = spine is not None
+        if spine:
             given = data.get("spine_layout") or {}
             # Same values as core/registry.py for what the file leaves out.
             h = self.flat_size(spine)[1]

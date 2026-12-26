@@ -30,12 +30,12 @@ from core.registry import ProfileError, parse_profile
 
 from .config import load_config, save_config as _save_config_file
 from .constants import (
-    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_MONO, _OK, _PANEL, _PANEL2, _TEXT, _WARN,
+    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_MONO, _OK, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
 )
 from .designer_engine import SLOTS, DesignerEngine
 from .fonts import F, get_scale, on_scale
 from .jobs import in_background
-from .widgets import PreviewPane, SaveQuestion, button, row, section, switches
+from .widgets import PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switches
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +83,7 @@ class DesignerTab:
         self._control_cover = control_cover or (lambda: None)
 
         self._form = {key: ctk.StringVar(value=value) for key, value in _NEW.items()}
+        self._kind   = "box"                  # type of the profile: a key of KIND_FOLDERS
         self._author = ""                     # not shown; kept from an opened profile
         self._template: bytes | None = None   # contents of the image file
         self._folder:   Path | None  = None   # of the opened profile; its logos are there
@@ -125,6 +126,10 @@ class DesignerTab:
 
         card = section(left, "Profile")
         self._pair(card, ("Open…", self._open), ("New", self._new))
+        line = row(card)
+        self._label(line, "Type", 72).pack(side="left")
+        self._type_lbl = ctk.CTkLabel(line, text="", font=F(12, "bold"), text_color=_TEXT)
+        self._type_lbl.pack(side="left")
         for key, label in (("name", "Name"), ("description", "Description")):
             line = row(card)
             self._label(line, label, 72).pack(side="left")
@@ -161,7 +166,7 @@ class DesignerTab:
             ("+ Spine", lambda: self._engine.add_object("spine")))))
 
         card = section(left, "Grid and background")
-        self._grid_var, self._snap_var = ctk.BooleanVar(value=True), ctk.BooleanVar(value=True)
+        self._grid_var, self._snap_var = ctk.BooleanVar(value=True), ctk.BooleanVar(value=False)
         self._grid_size_var = ctk.StringVar(value="10")
         switches(card, ("Show grid", self._grid_var), ("Snap", self._snap_var))
         line = row(card)
@@ -554,10 +559,11 @@ class DesignerTab:
             item.configure(state="normal" if exists else "disabled",
                            fg_color="#0d3a44" if name == e.selected else "transparent")
         for name, add in self._btn_add.items():
-            add.configure(state="disabled" if e.find(name) else "normal")
+            add.configure(state="disabled" if e.find(name) or (name == "spine" and not e.has_spine) else "normal")
+        self._type_lbl.configure(text=KIND_TITLES[self._kind])
         self._btn_remove.configure(state="normal" if e.selected in ("cover", "spine") else "disabled")
 
-        self._show_face(e.find("spine") is not None or not e.find("cover"))
+        self._show_face(e.has_spine)
         piece = e.current
         self._numbers.pack_forget()
         self._hint.pack_forget()
@@ -586,7 +592,7 @@ class DesignerTab:
 
     def _show_face(self, spine: bool) -> None:
         """The logos are on the spine; on a cartridge or a disc they are on the cover, and move sideways too."""
-        title = f"Logos on the {'spine' if spine else 'disc' if self._is_disc() else 'label'}"
+        title = f"Logos on the {'spine' if spine else 'disc' if self._kind == 'disc' else 'label'}"
         if self._logos_title.cget("text") == title:
             return
         self._logos_title.configure(text=title)
@@ -789,6 +795,10 @@ class DesignerTab:
     def _new(self) -> None:
         if not self.confirm_discard():
             return
+        kind = TypeQuestion(self._parent).answer()
+        if kind is None:
+            return
+        self._kind, self._engine.has_spine = kind, kind == "box"
         self._author, self._folder, self._replaced = "", None, ""
         self._engine.selected = None
         self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
@@ -804,7 +814,7 @@ class DesignerTab:
         """Open a ``profile.json`` with the template beside it."""
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            parse_profile(data, path.parent)   # a broken file must not replace what is open
+            kind = parse_profile(data, path.parent, self._kind_of(path.parent, data)).kind   # a broken file must not replace what is open
             image    = path.with_name("template.png")
             template = image.read_bytes() if image.is_file() else None
             picture  = _picture(template)
@@ -816,6 +826,7 @@ class DesignerTab:
         if template is None and self._template and (e.template_w, e.template_h) == size:
             template, picture = self._template, e.template_img   # loaded before the JSON
 
+        self._kind     = kind
         self._author   = data.get("author", "")
         self._folder   = path.parent if path.name == "profile.json" else None
         self._replaced = path.parent.name if path.parent.parent.parent == _PROFILES else ""
@@ -835,19 +846,23 @@ class DesignerTab:
         self._start_history()
 
     def _parsed(self, data: dict, folder: Path) -> Profile:
-        """The profile in *data*.  Nothing in it tells a disc from a cartridge: a copy of a disc is a disc."""
-        return parse_profile(data, folder, "disc" if self._is_disc() and "spine" not in data else None)
+        """The profile in *data*.  A new box does not have its spine yet."""
+        return parse_profile(data, folder, None if self._kind == "box" else self._kind)
 
-    def _is_disc(self) -> bool:
-        return self._folder is not None and self._folder.parent.name == KIND_FOLDERS["disc"]
+    @staticmethod
+    def _kind_of(folder: Path, data: dict) -> str | None:
+        """Nothing in *data* tells a disc from a cartridge, only the folder."""
+        return "disc" if folder.parent.name == KIND_FOLDERS["disc"] and "spine" not in data else None
 
     def _save(self) -> bool:
         """Write the profile to ``profiles/``.  ``False`` when it was not saved."""
         self._commit()
         name = self._form["name"].get().strip()
         try:
-            data   = self._data()
-            kind   = self._parsed(data, _PROFILES / "new").kind   # checks the name before it is used as a path
+            data, kind = self._data(), self._kind
+            if kind == "box" and "spine" not in data:
+                raise ValueError("A 3D box needs a spine. Click + Spine")
+            self._parsed(data, _PROFILES / "new")   # checks the name before it is used as a path
             folder = _PROFILES / KIND_FOLDERS[kind] / name
             for other, place in KIND_FOLDERS.items():
                 if other != kind and (_PROFILES / place / name).exists():
@@ -863,7 +878,7 @@ class DesignerTab:
         try:
             save_profile(folder, data, self._template)
             if self._folder and self._folder != folder:   # saved as another one: the logos go along
-                source, target = parse_profile(data, self._folder), parse_profile(data, folder)
+                source, target = self._parsed(data, self._folder), self._parsed(data, folder)
                 for slot in SLOTS:
                     if logo := profile_logo(source, slot):
                         save_profile_logo(target, slot, logo)
@@ -932,7 +947,7 @@ class DesignerTab:
         self._box.set_background(cfg.get("dsn_box_bg", ""))
         self._grid_size_var.set(str(cfg.get("dsn_grid_size", "10")))
         self._grid_var.set(bool(cfg.get("dsn_show_grid", True)))
-        self._snap_var.set(bool(cfg.get("dsn_snap", True)))
+        self._snap_var.set(bool(cfg.get("dsn_snap_on", False)))
         if cfg.get("dsn_view") in _VIEWS:
             self._view_var.set(cfg["dsn_view"])
         self._show_view()
@@ -942,7 +957,7 @@ class DesignerTab:
         cfg = {k: v for k, v in load_config().items() if not k.startswith("dsn_") or k == "dsn_profile"}
         cfg.update({
             "dsn_canvas_bg": self._canvas.cget("bg"), "dsn_box_bg": self._box.background,
-            "dsn_show_grid": self._grid_var.get(), "dsn_snap": self._snap_var.get(),
+            "dsn_show_grid": self._grid_var.get(), "dsn_snap_on": self._snap_var.get(),
             "dsn_grid_size": self._grid_size_var.get(), "dsn_view": self._view_var.get(),
         })
         if self._shown_once:   # otherwise keep the one of the last session
