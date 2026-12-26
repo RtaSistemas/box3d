@@ -8,6 +8,7 @@ or the pipeline, and never modify their arguments.
     scale_alpha         — multiply the alpha channel (opacity)
     apply_color_matrix  — diagonal RGB scale
     smooth_alpha        — anti-alias a hard template silhouette
+    grey_to_alpha       — turn a black and white picture into a mask
 
 Blending happens in sRGB because the profile templates were authored that
 way; see ADR-009.
@@ -77,6 +78,14 @@ def apply_color_matrix(img: Image, matrix_str: str) -> Image:
     out = img.clone()
     out.color_matrix([v[0:3], v[3:6], v[6:9]])
     out.clamp()   # HDRI builds (ImageMagick 7) keep values above white otherwise
+    return out
+
+
+def grey_to_alpha(img: Image) -> Image:
+    """Return a mask whose alpha is the brightness of *img*; transparent parts count as black."""
+    out = Image(width=img.width, height=img.height, background=Color("black"))
+    out.composite(img, operator="over")
+    out.alpha_channel = "copy"
     return out
 
 

@@ -22,7 +22,9 @@ import customtkinter as ctk
 from PIL import Image
 
 from cli.bootstrap import _PROFILES
-from core.pipeline import profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template
+from core.pipeline import (
+    profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
+)
 from core.registry import ProfileError, parse_profile
 
 from .config import load_config, save_config as _save_config_file
@@ -81,6 +83,7 @@ class DesignerTab:
 
         self._form = {key: ctk.StringVar(value=value) for key, value in _NEW.items()}
         self._author = ""                     # not shown; kept from an opened profile
+        self._cover_logo: dict | None = None  # the same: the logo space of a label
         self._template: bytes | None = None   # contents of the image file
         self._folder:   Path | None  = None   # of the opened profile; its logos are there
         self._replaced  = ""                  # the profile that the user agreed to replace
@@ -650,6 +653,8 @@ class DesignerTab:
         logos = {slot: path for slot in SLOTS if (path := profile_logo(profile, slot))}
         if self._engine.current and self._engine.current["type"] == "spine":
             logos = dict.fromkeys(SLOTS, _SAMPLE_LOGO) | logos
+        elif profile.geometry.cover_logo:
+            logos = {"game": _SAMPLE_LOGO} | logos
         cover, template = self._cover or _SAMPLE_COVER, self._template
 
         def done(answer: object) -> None:
@@ -729,7 +734,7 @@ class DesignerTab:
                 extras[key] = kind(extras[key].replace(",", ".")) if extras[key] else default
             except ValueError:
                 raise ValueError(f"{label}: {extras[key]!r} is not a number") from None
-        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author})
+        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author, "cover_logo": self._cover_logo})
 
     def confirm_discard(self) -> bool:
         """Ask what to do with changes not saved.  ``False``: stay with them."""
@@ -752,6 +757,7 @@ class DesignerTab:
         if not self.confirm_discard():
             return
         self._author, self._folder, self._replaced = "", None, ""
+        self._cover_logo = None
         self._engine.selected = None
         self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
         self._start_history()
@@ -779,6 +785,7 @@ class DesignerTab:
             template, picture = self._template, e.template_img   # loaded before the JSON
 
         self._author   = data.get("author", "")
+        self._cover_logo = data.get("cover_logo")
         self._folder   = path.parent if path.name == "profile.json" else None
         self._replaced = path.parent.name if path.parent.parent == _PROFILES else ""
         self._template = template
@@ -819,6 +826,8 @@ class DesignerTab:
                 for slot in SLOTS:
                     if logo := profile_logo(source, slot):
                         save_profile_logo(target, slot, logo)
+                if source.mask_path.exists():
+                    write_atomic(target.mask_path, source.mask_path.read_bytes(), ".cover_mask.png.tmp")
         except Exception as exc:
             messagebox.showerror("Cannot save the profile", str(exc))
             return False

@@ -52,6 +52,7 @@ from .widgets import (                               # noqa: E402
 log = logging.getLogger(__name__)
 
 _SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
+_SAMPLE_LOGO  = Path(__file__).with_name("sample_logo.webp")
 _IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
 
 
@@ -120,7 +121,7 @@ class ControlTab:
         for var in (self._covers_var, self._marquees_var):
             var.trace_add("write", self._scan)
         for var in (
-            self._marquees_var, self._names_var, self._blur_var, self._darken_var, self._opacity_var,
+            self._marquees_var, self._labels_var, self._names_var, self._blur_var, self._darken_var, self._opacity_var,
             self._cover_fit_var, self._spine_source_var, self._warp_kernel_var, self._output_var,
             *self._rgb_vars, self._spine_art_var, self._spine_title_var, self._shadow_var,
             self._reflection_var, *self._logo_vars.values(),
@@ -138,6 +139,7 @@ class ControlTab:
         self._covers_var   = text(value=str(_DATA / "inputs" / "covers"))
         self._output_var   = text(value=str(_DATA / "output" / "converted"))
         self._marquees_var = text(value=str(_DATA / "inputs" / "marquees"))
+        self._labels_var   = text(value=str(_DATA / "inputs" / "labels"))
         self._names_var    = text()
 
         self._blur_var         = text(value="20")
@@ -163,6 +165,7 @@ class ControlTab:
             "covers_dir":       self._covers_var,
             "output_dir":       self._output_var,
             "marquees_dir":     self._marquees_var,
+            "labels_dir":       self._labels_var,
             "title_names":      self._names_var,
             "workers":          self._workers_var,
             "blur":             self._blur_var,
@@ -209,6 +212,7 @@ class ControlTab:
             ("Covers",     self._covers_var,   self._browse_dir),
             ("Output",     self._output_var,   self._browse_dir),
             ("Marquees",   self._marquees_var, self._browse_dir),
+            ("Labels",     self._labels_var,   self._browse_dir),
             ("Names list", self._names_var,    self._browse_names),
         ]:
             line = row(paths)
@@ -486,8 +490,9 @@ class ControlTab:
         if name in self._pictures:
             done(self._pictures[name])
         else:
-            in_background(
-                self._parent, lambda: Image.frombytes("RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320)), done)
+            logos = {"game": _SAMPLE_LOGO} if profile.geometry.cover_logo else None
+            in_background(self._parent, lambda: Image.frombytes(
+                "RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320, logos=logos)), done)
 
     # =========================================================================
     # Logos of the spine
@@ -761,6 +766,7 @@ class ControlTab:
 
         names    = self._names_var.get().strip()
         marquees = self._marquees_var.get().strip()
+        labels   = self._labels_var.get().strip()
         options  = RenderOptions(
             blur_radius      = number(self._blur_var, 0, 100, "Blur must be a number from 0 to 100."),
             darken_alpha     = None if or_profile(self._darken_var) is None else number(
@@ -790,6 +796,7 @@ class ControlTab:
             logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
                             for slot in ("top", "bottom") if self._logo_vars[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
+            labels_dir   = Path(labels) if labels else None,
             no_game_logo = not self._logo_vars["game"].get(),
             only         = only,
         )

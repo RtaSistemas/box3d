@@ -8,6 +8,7 @@ Each profile lives in its own subdirectory and must contain:
     profiles/<name>/
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
+        cover_mask.png   ← optional: where the cover shows
 """
 
 from __future__ import annotations
@@ -141,7 +142,9 @@ def parse_profile(data: object, directory: Path) -> Profile:
 
 def _parse_geometry(data: dict) -> ProfileGeometry:
     tmpl = data["template_size"]
-    sp   = data["spine"]
+    # A cartridge has no spine: then both keys are absent.
+    has_spine = "spine" in data or "spine_quad" in data
+    sp   = data["spine"] if has_spine else {"width": 0, "height": 0}
     cv   = data["cover"]
 
     def _quad(d: dict) -> Quad:
@@ -160,7 +163,7 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         spine_h    = int(sp["height"]),
         cover_w    = int(cv["width"]),
         cover_h    = int(cv["height"]),
-        spine_quad = _quad(data["spine_quad"]),
+        spine_quad = _quad(data["spine_quad"]) if has_spine else None,
         cover_quad = _quad(data["cover_quad"]),
         spine_source_frac = float(data.get("spine_source_frac", 0.20)),
         spine_source      = data.get("spine_source", "left"),
@@ -168,6 +171,7 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         cover_aspect      = float(data["cover_aspect"]) if data.get("cover_aspect") is not None else None,
         spine_color       = data.get("spine_color"),
         spine_darken      = int(data.get("spine_darken", 180)),
+        cover_logo        = _slot(data["cover_logo"]) if data.get("cover_logo") is not None else None,
     )
 
 
@@ -184,15 +188,16 @@ def _check_layout(layout: SpineLayout, spine_h: int) -> None:
                              f"the spine (0 to {spine_h})")
 
 
-def _parse_layout(data: dict, spine_h: int) -> SpineLayout:
-    def _slot(d: dict) -> LogoSlot:
-        return LogoSlot(
-            max_w    = int(d["max_w"]),
-            max_h    = int(d["max_h"]),
-            center_y = int(d["center_y"]),
-            rotate   = int(d.get("rotate", 0)),
-        )
+def _slot(d: dict) -> LogoSlot:
+    return LogoSlot(
+        max_w    = int(d["max_w"]),
+        max_h    = int(d["max_h"]),
+        center_y = int(d["center_y"]),
+        rotate   = int(d.get("rotate", 0)),
+    )
 
+
+def _parse_layout(data: dict, spine_h: int) -> SpineLayout:
     sl = data.get("spine_layout")
     if sl is None:
         sl = {}

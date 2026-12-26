@@ -116,17 +116,30 @@ def _decode(data: bytes, name: str) -> Image:
 
 
 def template_problem(profile: Profile) -> str | None:
-    """Why ``template.png`` does not fit the profile, or ``None`` when it does."""
+    """Why ``template.png`` or ``cover_mask.png`` does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
-    try:
-        with _share_cpu(), _safe_open(profile.template_path) as img:
-            size = img.size
-    except Exception as exc:
-        return f"template.png cannot be read: {exc}"
-    if size != (geom.template_w, geom.template_h):
-        return (f"template.png is {size[0]}x{size[1]}, but template_size says "
-                f"{geom.template_w}x{geom.template_h}")
+    for path in (profile.template_path, profile.mask_path):
+        if path == profile.mask_path and not path.exists():
+            continue
+        try:
+            with _share_cpu(), _safe_open(path) as img:
+                size = img.size
+        except Exception as exc:
+            return f"{path.name} cannot be read: {exc}"
+        if size != (geom.template_w, geom.template_h):
+            return (f"{path.name} is {size[0]}x{size[1]}, but template_size says "
+                    f"{geom.template_w}x{geom.template_h}")
     return None
+
+
+def _load_mask(profile: Profile) -> Image | None:
+    """The mask of the cover, when the profile has one."""
+    from engine.blending import grey_to_alpha
+
+    if not profile.mask_path.exists():
+        return None
+    with _safe_open(profile.mask_path) as img:
+        return grey_to_alpha(img)
 
 
 def _encode(img: Image, output_format: str) -> bytes:
@@ -246,6 +259,7 @@ def render_thumbnail(
         box = compose_cover(
             _safe_open(cover), profile, RenderOptions(),
             template_img=_decode(template, "template") if template else _safe_open(profile.template_path),
+            mask_img=_load_mask(profile),
             **{f"{slot}_logo": _safe_open(path) for slot, path in (logos or {}).items()})
         box.transform(resize=f"{size}x{size}>")
         box.depth = 8
@@ -387,6 +401,7 @@ class RenderPipeline:
         options:      RenderOptions,
         logo_paths:     dict[str, Path | None] | None = None,
         marquees_dir:   Path | None = None,
+        labels_dir:     Path | None = None,       # real labels, for profiles without a spine
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
@@ -398,6 +413,7 @@ class RenderPipeline:
         self.options      = options
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
+        self.labels_dir   = labels_dir
         self._marquees_explicit  = marquees_dir is not None
         self._only = only
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
@@ -405,6 +421,8 @@ class RenderPipeline:
         self._skip_fixed_logos = no_logos or no_fixed_logos
         self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
         self._lock  = Lock()
+        # Without the name of the game, a label with a blurred cover says nothing.
+        self._titles = options.spine_title or profile.geometry.cover_logo is not None
         self._names: dict[str, str] = {}   # filled by run() from options.title_names
 
     # ------------------------------------------------------------------
@@ -452,6 +470,15 @@ class RenderPipeline:
         return _index_assets(self.marquees_dir)
 
     @cached_property
+    def _labels(self) -> dict[str, Path]:
+        used = self.labels_dir is not None and self.profile.uses_labels
+        return _index_assets(self.labels_dir) if used else {}
+
+    @cached_property
+    def _mask(self) -> Image | None:
+        return _load_mask(self.profile)
+
+    @cached_property
     def _fallback_logo(self) -> Image | None:
         path = _index_assets(self.profile.root / "assets").get("logo_game")
         try:
@@ -495,7 +522,7 @@ class RenderPipeline:
         cover = _pick_cover(self.covers_dir, name)
         if problems := self._validate():
             raise ValueError("; ".join(problems))
-        if self.options.spine_title and self.options.title_names is not None:
+        if self._titles and self.options.title_names is not None:
             self._load_names(self.options.title_names, [cover])
         return cover, self._compose(
             cover, _safe_open(self.profile.template_path),
@@ -570,7 +597,7 @@ class RenderPipeline:
                 errors=[],
             )
 
-        if self.options.spine_title and self.options.title_names is not None:
+        if self._titles and self.options.title_names is not None:
             try:
                 self._load_names(self.options.title_names, covers)
             except (OSError, ValueError) as exc:
@@ -589,6 +616,7 @@ class RenderPipeline:
             # --- Pre-load shared assets (once) ---
             log.info("Pre-loading profile template into memory...")
             template_img = _safe_open(self.profile.template_path)
+            self._mask   # read once, before the threads need it
 
             log.info("Pre-loading spine logos into memory...")
             top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
@@ -671,11 +699,13 @@ class RenderPipeline:
         from engine.compositor import compose_cover
 
         # --- Disk read: cover + game logo (OOM Hardened) ---
-        cover_img     = _safe_open(cover_path)
-        game_logo_img = None if self._skip_game_logo else self._load_game_logo(cover_path.stem)
+        label         = self._labels.get(cover_path.stem.lower())
+        with_logo     = label is None and not self._skip_game_logo   # a real label has it already
+        cover_img     = _safe_open(label or cover_path)
+        game_logo_img = self._load_game_logo(cover_path.stem) if with_logo else None
 
         title = None
-        if self.options.spine_title and not self._skip_game_logo:
+        if with_logo and self._titles:
             title = self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem)
 
         # --- Pure composition (zero I/O) ---
@@ -688,6 +718,7 @@ class RenderPipeline:
             bottom_logo  = bottom_logo_img,
             template_img = template_img,
             title        = title,
+            mask_img     = self._mask,
         )
 
     def _process_one(

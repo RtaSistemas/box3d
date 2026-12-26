@@ -72,6 +72,7 @@ def _bootstrap_data_dir() -> None:
           inputs/
             covers/      <- drop cover images here
             marquees/    <- optional per-cover game marquees
+            labels/      <- optional per-cover labels, for cartridges
           output/
             converted/   <- rendered 3-D box art written here
             logs/        <- log files when --log-file="" is used
@@ -79,6 +80,7 @@ def _bootstrap_data_dir() -> None:
     for sub in (
         "inputs/covers",
         "inputs/marquees",
+        "inputs/labels",
         "output/converted",
         "output/logs",
     ):
@@ -98,7 +100,9 @@ def _profile_digest(directory: Path) -> str:
     try:
         # Windows builds may carry the JSON with CRLF line endings.
         spec = (directory / "profile.json").read_bytes().replace(b"\r\n", b"\n")
-        return hashlib.sha256(spec + (directory / "template.png").read_bytes()).hexdigest()
+        mask = directory / "cover_mask.png"
+        return hashlib.sha256(spec + (directory / "template.png").read_bytes()
+                              + (mask.read_bytes() if mask.exists() else b"")).hexdigest()
     except OSError:
         return ""
 

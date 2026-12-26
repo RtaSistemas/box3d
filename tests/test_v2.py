@@ -18,6 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 from wand.image import Image
 
@@ -33,6 +34,7 @@ from engine.spine_builder import build_spine
 
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
+CARTRIDGES = ("snes-cart", "n64-cart")   # profiles without a spine
 
 
 # ===========================================================================
@@ -104,7 +106,7 @@ class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES}
+        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES}
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -2798,3 +2800,120 @@ class TestLogoFormats:
             logo.touch()
             assert auto_logo(tmp_path / "assets", "logo_top") == profile_logo(profile, "top") == logo
             logo.unlink()
+
+
+class TestCartridges:
+    """Profiles without a spine: a label with a mask, the logo space and the real labels."""
+
+    RED, BLUE = (200, 30, 30, 255), (30, 30, 200, 255)
+
+    @staticmethod
+    def profile(name):
+        return ProfileRegistry(PROFILES).load().get(name)
+
+    def pipeline(self, tmp_path, name, size, **kwargs):
+        from core.pipeline import RenderPipeline
+        (tmp_path / "covers").mkdir(exist_ok=True)
+        solid(size, self.RED).save(filename=str(tmp_path / "covers" / "Iron Lion (USA).png"))
+        options = kwargs.pop("options", RenderOptions(output_format="png"))
+        return RenderPipeline(self.profile(name), tmp_path / "covers", tmp_path / "out", options,
+                              marquees_dir=tmp_path / "marquees", **kwargs)
+
+    def label(self, pipe):
+        """Pixels of the finished label, without its edge."""
+        from core.pipeline import _decode
+        q   = pipe.profile.geometry.cover_quad
+        out = pixels(_decode(pipe.render_test()[1], "test"))
+        return out[q.tl[1] + 60:q.br[1] - 60, q.tl[0] + 60:q.br[0] - 60, :3].astype(int)
+
+    @pytest.mark.parametrize("name", CARTRIDGES)
+    def test_the_cover_stays_inside_the_label(self, name):
+        from core.pipeline import _load_mask, template_problem
+        from engine.compositor import compose_cover
+        p = self.profile(name)
+        assert p.geometry.spine_quad is None and p.uses_labels and template_problem(p) is None
+        template = load(p.template_path)
+        out  = pixels(compose_cover(solid((400, 400), self.RED), p, RenderOptions(),
+                                    template_img=template, mask_img=_load_mask(p))).astype(int)
+        base = pixels(template).astype(int)
+        mask = pixels(load(p.mask_path))[..., 0]
+        plastic = (mask == 0) & (base[..., 3] == 255)
+        assert abs(out[plastic] - base[plastic]).max() <= 1       # the plastic does not change
+        assert abs(out[mask == 0] - base[mask == 0])[:, 3].max() <= 1
+        assert (out[mask > 240][:, 0] > 180).all()                # the art is there
+        q = p.geometry.cover_quad
+        assert mask[q.bl[1] - 3, q.bl[0] + 3] == 0                # rounded corner
+        assert (out[mask > 0][:, 3] >= 254).all()                 # no transparent line around the label
+
+    @pytest.mark.parametrize("name,size,needs", [
+        ("snes-cart", (700, 1000), True), ("snes-cart", (1000, 700), True), ("snes-cart", (1000, 460), False),
+        ("n64-cart", (700, 1000), False), ("n64-cart", (1000, 700), True), ("dvd", (1000, 100), False)])
+    def test_the_logo_is_for_covers_of_another_shape(self, name, size, needs):
+        assert self.profile(name).geometry.needs_logo(*size) is needs
+
+    def test_marquee_then_title_then_cover(self, tmp_path):
+        (tmp_path / "marquees").mkdir()
+        size = (700, 1000)
+        title = self.label(self.pipeline(tmp_path, "snes-cart", size))
+        assert (title.min(axis=2) > 240).any()                    # white letters, without --spine-title
+        solid((40, 10), self.BLUE).save(filename=str(tmp_path / "marquees" / "iron lion (usa).png"))
+        logo = self.label(self.pipeline(tmp_path, "snes-cart", size))
+        blue = logo[..., 2] > 150
+        assert blue[:, blue.shape[1] // 2].any() and blue.any(axis=0).sum() > 800   # a small logo grows
+        plain = self.label(self.pipeline(tmp_path, "snes-cart", size, no_logos=True))
+        assert np.ptp(plain[..., 0]) < 16 and plain[..., 0].min() > 180             # sharp cover, not darkened
+
+    def test_the_title_uses_the_names_list(self, tmp_path, monkeypatch):
+        from engine import compositor
+        names, seen = tmp_path / "gamelist.xml", []
+        names.write_text("<gameList><game><path>./Iron Lion (USA).zip</path><name>The Full Name</name>"
+                         "</game></gameList>", encoding="utf-8")
+        monkeypatch.setattr(compositor, "render_title", lambda text, *a, **k: seen.append(text))
+        self.pipeline(tmp_path, "snes-cart", (700, 1000), options=RenderOptions(title_names=names)).render_test()
+        assert seen == ["The Full Name"]
+
+    def test_a_real_label_replaces_the_cover(self, tmp_path):
+        labels = tmp_path / "labels"
+        labels.mkdir()
+        solid((1000, 450), self.BLUE).save(filename=str(labels / "iron lion (usa).png"))
+        out = self.label(self.pipeline(tmp_path, "snes-cart", (700, 1000), labels_dir=labels))
+        assert (out[..., 2] > 180).all() and (out[..., 0] < 60).all()               # no title on it
+        # A box has a spine: it always shows the cover.
+        assert self.pipeline(tmp_path, "dvd", (700, 1000), labels_dir=labels)._labels == {}
+
+    def test_batch_and_spine_options(self, tmp_path):
+        options = RenderOptions(workers=2, no_spine=True, no_rotate=True, shadow=True, reflection=True)
+        assert self.pipeline(tmp_path, "n64-cart", (900, 1000), options=options).run().succeeded == 1
+
+    def test_the_check_knows_labels(self):
+        from core.triage import CoverStats, build_report
+        cover  = {Path("a.png"): CoverStats(700, 500, .2, .05, 1)}   # small, blurry, wide
+        assert build_report(cover, {}, self.profile("snes-cart").geometry).clean
+        tall   = {Path("a.png"): CoverStats(300, 340, .2, .3, 1)}
+        report = build_report(tall, {}, self.profile("n64-cart").geometry)
+        assert "small" in report.problems["a.png"][0] and len(report.problems["a.png"]) == 1
+
+    @pytest.mark.parametrize("change,message", [
+        ({"cover_logo": {"max_w": 0, "max_h": 5, "center_y": 5}},    "cover_logo"),
+        ({"cover_logo": {"max_w": 5, "max_h": 5, "center_y": 9999}}, "center_y=9999"),
+        ({"cover_logo": {"max_w": 5}},                               "max_h"),
+        ({"spine": {"width": 10, "height": 10}},                     "spine_quad")])
+    def test_bad_values_are_refused(self, change, message):
+        from core.registry import parse_profile
+        data = json.loads((PROFILES / "n64-cart" / "profile.json").read_text(encoding="utf-8"))
+        with pytest.raises(ProfileError, match=message):
+            parse_profile(data | change, Path("x"))
+
+    def test_validate_reports_a_bad_mask(self, tmp_path):
+        from core.pipeline import template_problem
+        shutil.copytree(PROFILES / "n64-cart", tmp_path / "n64-cart")
+        solid((10, 10), (255, 255, 255, 255)).save(filename=str(tmp_path / "n64-cart" / "cover_mask.png"))
+        problem = template_problem(ProfileRegistry(tmp_path).load().get("n64-cart"))
+        assert problem.startswith("cover_mask.png is 10x10")
+
+    def test_a_new_mask_is_an_update(self, tmp_path):
+        from cli.bootstrap import _profile_digest
+        shutil.copytree(PROFILES / "n64-cart", tmp_path / "p")
+        before = _profile_digest(tmp_path / "p")
+        (tmp_path / "p" / "cover_mask.png").write_bytes(b"x")
+        assert _profile_digest(tmp_path / "p") != before

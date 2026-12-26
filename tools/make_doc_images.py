@@ -25,6 +25,7 @@ from wand.drawing import Drawing
 from wand.image import Image
 
 from core.models import RenderOptions
+from core.pipeline import _load_mask
 from core.registry import ProfileRegistry
 from engine.compositor import compose_cover
 from engine.spine_builder import build_spine
@@ -58,7 +59,8 @@ def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[st
     options.setdefault("cover_fit", "crop")
     return compose_cover(
         cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
-        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load(prof.template_path), title=title)
+        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load(prof.template_path), title=title,
+        mask_img=_load_mask(prof))
 
 
 def write(img: Image, x: float, y: float, text: str, size: int, color: str = _INK,
@@ -129,6 +131,22 @@ def profiles() -> Image:
               dict(profile=n, logos=(), title="Iron Lion"))
              for n in order]
     return variants(cases, width=190, height=270, columns=7)
+
+
+def cartridges() -> Image:
+    label = Image(width=1131, height=504, pseudo="gradient:#ffb347-#c2185b")
+    write(label, 565, 320, "MY LABEL", 200, "#ffffff")
+    wide = art()
+    wide.crop(0, 190, width=726, height=520)
+    wide.reset_coords()
+    return variants([
+        ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
+        ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
+        ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
+        ("n64-cart", "High cover", dict(profile="n64-cart", logos=("game",))),
+        ("n64-cart", "Wide cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
+        ("n64-cart", "--rgb 1.2,0.95,0.4", dict(profile="n64-cart", logos=(), rgb_matrix="1.2 0 0  0 .95 0  0 0 .4")),
+    ], width=420, height=290, columns=3)
 
 
 def options_blur() -> Image:
@@ -319,7 +337,8 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "blur": options_blur, "darken": options_darken, "source": options_source,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges,
+    "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "kernel": options_kernel, "check": cover_check, "files": game_files,
     "spine-parts": spine_parts, "profile-points": profile_points, "steps": steps,

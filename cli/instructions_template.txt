@@ -38,7 +38,8 @@ FOLDERS
   └── data/
       ├── inputs/
       │   ├── covers/       your covers (WebP, PNG, JPG, BMP or TIFF)
-      │   └── marquees/     your game logos
+      │   ├── marquees/     your game logos
+      │   └── labels/       your cartridge labels
       └── output/
           ├── converted/    the boxes
           └── logs/         reports and log files
@@ -74,6 +75,8 @@ OPTIONS OF "RENDER"
     -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
     -o, --output <dir>         Folder for the boxes (default: data/output/converted)
         --marquees-dir <dir>   Folder with the game logos (default: data/inputs/marquees)
+        --labels-dir <dir>     Folder with real labels, for cartridges only
+                               (default: data/inputs/labels)
     -f, --output-format <fmt>  webp or png (default: webp)
     -s, --skip-existing        Skip each cover that already has a box
 

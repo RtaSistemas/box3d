@@ -38,7 +38,7 @@ ASSETS = Path(__file__).parent / "assets"
 sys.path.insert(0, str(ROOT))
 
 from core.models       import WARP_KERNELS, Profile, RenderOptions
-from core.pipeline     import _encode
+from core.pipeline     import _encode, _load_mask
 from core.registry     import ProfileRegistry
 from core.titles       import title_from_stem
 from engine.compositor import compose_cover
@@ -199,6 +199,7 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
             bottom_logo  = logo("logo_bottom.png"),
             template_img = load(profile.template_path),
             title        = v.spine_title,
+            mask_img     = _load_mask(profile),
         )
         path = output_dir / f"{v.id}.{v.fmt}"
         path.write_bytes(_encode(image, v.fmt))

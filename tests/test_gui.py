@@ -284,9 +284,25 @@ class TestDesigner:
         tab._btn_remove.invoke()
         assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
         tab._commit()
-        assert "needs a spine" in tab._json_box.get("1.0", "end")
+        assert "spine" not in json.loads(tab._json_box.get("1.0", "end"))   # a profile without a spine
+        tab._engine.select("cover")
+        tab._btn_remove.invoke()
+        tab._commit()
+        assert "needs a cover" in tab._json_box.get("1.0", "end")
+        tab.undo()
         tab.undo()
         assert tab._engine.find("spine") and set(tab._engine.slots) == {"top", "game", "bottom"}
+
+    def test_a_cartridge_keeps_its_mask_and_logo_space(self, tab, tmp_path, monkeypatch):
+        import gui.designer_tab as module
+        monkeypatch.setattr(module, "_PROFILES", tmp_path)
+        source = PROFILES / "snes-cart"
+        tab.load_profile(source / "profile.json")
+        tab._form["name"].set("mine")
+        assert tab._save()
+        new, old = ProfileRegistry(tmp_path).load().get("mine"), ProfileRegistry(PROFILES).load().get("snes-cart")
+        assert new.geometry.cover_logo == old.geometry.cover_logo and new.geometry.spine_quad is None
+        assert new.mask_path.read_bytes() == old.mask_path.read_bytes()
 
     # ── Undo ─────────────────────────────────────────────────────────────────
 

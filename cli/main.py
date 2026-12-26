@@ -126,6 +126,9 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Picture for the bottom logo, in place of the logo from the profile")
     render_p.add_argument("--marquees-dir", type=str,
                           help="Folder with the game logos (default: data/inputs/marquees)")
+    render_p.add_argument("--labels-dir", type=str,
+                          help="Folder with real labels for cartridges. A label replaces the cover with the "
+                               "same file name (default: data/inputs/labels)")
     render_p.add_argument("--output-format", "-f", choices=["webp", "png"],
                           default="webp", help="File format of the boxes (default: webp)")
     render_p.add_argument("--skip-existing", "-s", action="store_true",
@@ -289,6 +292,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         options        = options,
         logo_paths     = logo_paths,
         marquees_dir   = marquees_dir,
+        labels_dir     = Path(args.labels_dir) if args.labels_dir else _DATA / "inputs" / "labels",
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,

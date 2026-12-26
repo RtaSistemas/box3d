@@ -649,8 +649,8 @@ class DesignerEngine:
     def build_profile(self, name: str, extras: dict) -> dict:
         """Build a profile.json-compatible dict from current canvas state."""
         spine, cover = self.find("spine"), self.find("cover")
-        if not spine or not cover:
-            raise ValueError("The profile needs a spine and a cover")
+        if not cover:
+            raise ValueError("The profile needs a cover")
 
         def sz(o: dict) -> dict:
             w, h = self.flat_size(o)
@@ -662,16 +662,21 @@ class DesignerEngine:
         out: dict = {
             "name":          name,
             "template_size": {"width": self.template_w, "height": self.template_h},
-            "spine":         sz(spine),
             "cover":         sz(cover),
-            "spine_quad":    rq(spine),
             "cover_quad":    rq(cover),
-            "spine_source":      extras.get("spine_source",      "left"),
-            "cover_fit":         extras.get("cover_fit",         "stretch"),
-            "spine_source_frac": extras.get("spine_source_frac", 0.20),
-            "spine_layout": {name: dict(self.slots[name]) for name in SLOTS}
-                            | {"logo_alpha": extras.get("logo_alpha", 0.85)},
+            "cover_fit":     extras.get("cover_fit", "stretch"),
         }
+        if spine:   # a cartridge has none
+            out |= {
+                "spine":             sz(spine),
+                "spine_quad":        rq(spine),
+                "spine_source":      extras.get("spine_source",      "left"),
+                "spine_source_frac": extras.get("spine_source_frac", 0.20),
+                "spine_layout": {name: dict(self.slots[name]) for name in SLOTS}
+                                | {"logo_alpha": extras.get("logo_alpha", 0.85)},
+            }
+        if extras.get("cover_logo"):
+            out["cover_logo"] = extras["cover_logo"]
         if extras.get("cover_aspect"):
             out["cover_aspect"] = extras["cover_aspect"]
         if extras.get("spine_color"):
