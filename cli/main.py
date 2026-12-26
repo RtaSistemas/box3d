@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="""
 Examples:
   box3d render -p mvs
-  box3d render -p arcade -w 8 --rgb 1.1,1.0,0.9
+  box3d render -p arcade -w 8 --plastic-color 2f6fd0
   box3d --profiles-dir ~/my-profiles render -p ps2
   box3d check -p mvs
   box3d profiles list

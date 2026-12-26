@@ -116,13 +116,13 @@ OPTION_VARIANTS: list[Variant] = [
       for n, text in ((0, "Initial color of the cover"), (60, "Light"),
                       (180, "Default"), (230, "Almost black"))),
 
-    Variant("4_rgb_neutral",     "4_rgb", "Neutral",      "No change", options={"rgb_matrix": _rgb(1, 1, 1)}),
-    Variant("4_rgb_warm_light",  "4_rgb", "Light warm",  "Good for old artwork", options={"rgb_matrix": _rgb(1.15, 1, .85)}),
-    Variant("4_rgb_warm_strong", "4_rgb", "Strong warm", "Strong warm color", options={"rgb_matrix": _rgb(1.3, 1, .7)}),
-    Variant("4_rgb_cool_light",  "4_rgb", "Light cool",    "Light blue color", options={"rgb_matrix": _rgb(.9, 1, 1.1)}),
-    Variant("4_rgb_cool_strong", "4_rgb", "Strong cool",   "Strong blue color", options={"rgb_matrix": _rgb(.75, .9, 1.2)}),
-    Variant("4_rgb_brighter",    "4_rgb", "Brighter",   "The three channels at 1.2", options={"rgb_matrix": _rgb(1.2, 1.2, 1.2)}),
-    Variant("4_rgb_darker",      "4_rgb", "Darker",  "The three channels at 0.8", options={"rgb_matrix": _rgb(.8, .8, .8)}),
+    Variant("4_rgb_neutral",     "4_rgb", "Neutral",      "No change", "snes", options={"rgb_matrix": _rgb(1, 1, 1)}),
+    Variant("4_rgb_warm_light",  "4_rgb", "Light warm",  "Good for old artwork", "snes", options={"rgb_matrix": _rgb(1.15, 1, .85)}),
+    Variant("4_rgb_warm_strong", "4_rgb", "Strong warm", "Strong warm color", "snes", options={"rgb_matrix": _rgb(1.3, 1, .7)}),
+    Variant("4_rgb_cool_light",  "4_rgb", "Light cool",    "Light blue color", "snes", options={"rgb_matrix": _rgb(.9, 1, 1.1)}),
+    Variant("4_rgb_cool_strong", "4_rgb", "Strong cool",   "Strong blue color", "snes", options={"rgb_matrix": _rgb(.75, .9, 1.2)}),
+    Variant("4_rgb_brighter",    "4_rgb", "Brighter",   "The three channels at 1.2", "snes", options={"rgb_matrix": _rgb(1.2, 1.2, 1.2)}),
+    Variant("4_rgb_darker",      "4_rgb", "Darker",  "The three channels at 0.8", "snes", options={"rgb_matrix": _rgb(.8, .8, .8)}),
 
     Variant("5_rotate_on",  "5_rotate", "Rotated logos", "Default: angle from the profile", "arcade"),
     Variant("5_rotate_off", "5_rotate", "Upright logos", "All logos at 0°", "arcade", {"no_rotate": True}),
@@ -162,10 +162,10 @@ OPTION_VARIANTS: list[Variant] = [
 
     Variant("14_no_spine", "14_no_spine", "No spine", "Box without the spine artwork", options={"no_spine": True}),
 
-    Variant("15_warm_arcade", "15_combos", "Warm arcade", "Warm color, spine with texture", "arcade",
-            {"blur_radius": 15, "darken_alpha": 160, "rgb_matrix": _rgb(1.1, 1, .9)}),
-    Variant("15_cold_dvd", "15_combos", "Cool DVD", "Cool color, dark spine", "dvd",
-            {"blur_radius": 40, "darken_alpha": 210, "rgb_matrix": _rgb(.9, .95, 1.15)}),
+    Variant("15_warm_snes", "15_combos", "Warm SNES", "Warm color, cut cover", "snes",
+            {"cover_fit": "crop", "rgb_matrix": _rgb(1.1, 1, .9)}),
+    Variant("15_blue_dvd", "15_combos", "Blue DVD", "Blue plastic, dark spine", "dvd",
+            {"blur_radius": 40, "darken_alpha": 210, "plastic_color": "#3b5bb5"}),
     Variant("15_showcase", "15_combos", "Showcase", "Title, light spine, shadow and reflection",
             options={"darken_alpha": 60, "shadow": True, "reflection": True},
             with_logos=False, spine_title=_SAMPLE_TITLE),
@@ -197,7 +197,7 @@ def _render(v: Variant, output_dir: Path, registry: ProfileRegistry) -> VariantR
             game_logo    = logo("marquee.webp"),
             top_logo     = logo("logo_top.png"),
             bottom_logo  = logo("logo_bottom.png"),
-            template_img = load_template(profile),
+            template_img = load_template(profile, v.options.get("plastic_color")),
             title        = v.spine_title,
             mask_img     = _load_mask(profile),
         )
@@ -223,6 +223,8 @@ def _badges(v: Variant, profile: Profile) -> list[str]:
     else:
         darken = geom.spine_darken if opt.darken_alpha is None else opt.darken_alpha
         out += [f"blur {opt.blur_radius}", f"darken {darken}", f"source {opt.spine_source or geom.spine_source}"]
+    if opt.plastic_color:
+        out.append(f"plastic {opt.plastic_color}")
     if opt.rgb_matrix:
         out.append("RGB " + " ".join(opt.rgb_matrix.split()[::4]))
     return out

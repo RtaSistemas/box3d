@@ -259,7 +259,7 @@ the reflections became too strong, and the label changed color too.
 
 - One drawing makes cases and cartridges in all colors. The cover and the label do not change.
 - The included profiles look the same as before.
-- Cardboard boxes, `mvs`, `arcade`, `cd` and `saturn` keep their own colors: these are a part of the drawing.
+- Cardboard boxes, `cd` and `saturn` keep their own colors: these are a part of the drawing.
 
 ---
 

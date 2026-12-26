@@ -1,32 +1,80 @@
 {
   "name": "arcade",
-  "description": "Arcade cabinet box",
-  "version": "1.0.0",
+  "description": "Arcade cabinet box (original drawing)",
+  "version": "2.0.0",
   "author": "box3d",
-
-  "template_size": { "width": 665, "height": 907 },
-
-  "spine": { "width": 100, "height": 848 },
-  "cover": { "width": 471, "height": 848 },
-
+  "template_size": {
+    "width": 1321,
+    "height": 2000
+  },
+  "spine": {
+    "width": 225,
+    "height": 1908
+  },
+  "cover": {
+    "width": 1060,
+    "height": 1908
+  },
   "spine_quad": {
-    "tl": [4,   48], "tr": [103,  26],
-    "br": [103, 878], "bl": [4,  854]
+    "tl": [
+      6,
+      92
+    ],
+    "tr": [
+      209,
+      40
+    ],
+    "br": [
+      209,
+      1957
+    ],
+    "bl": [
+      6,
+      1908
+    ]
   },
   "cover_quad": {
-    "tl": [103,  26], "tr": [576, 106],
-    "br": [576, 798], "bl": [103, 880]
+    "tl": [
+      249,
+      45
+    ],
+    "tr": [
+      1292,
+      225
+    ],
+    "br": [
+      1292,
+      1779
+    ],
+    "bl": [
+      249,
+      1957
+    ]
   },
-
-  "spine_source_frac": 0.20,
+  "plastic_color": "#222224",
+  "spine_source_frac": 0.2,
   "spine_source": "left",
   "cover_aspect": 0.705,
   "cover_fit": "stretch",
-
   "spine_layout": {
-    "game":   { "max_w": 80,  "max_h": 320, "center_y": 453, "rotate": -90 },
-    "top":    { "max_w": 64,  "max_h": 80,  "center_y": 150, "rotate": -90 },
-    "bottom": { "max_w": 64,  "max_h": 80,  "center_y": 777, "rotate": -90 },
+    "game": {
+      "max_w": 180,
+      "max_h": 720,
+      "center_y": 1019,
+      "rotate": -90
+    },
+    "top": {
+      "max_w": 144,
+      "max_h": 180,
+      "center_y": 337,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 144,
+      "max_h": 180,
+      "center_y": 1748,
+      "rotate": -90
+    },
     "logo_alpha": 0.85
   }
 }

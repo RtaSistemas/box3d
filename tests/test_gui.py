@@ -672,7 +672,8 @@ class TestControl:
     def test_check_marks_the_small_covers_and_copies_them(self, app, tab, tmp_path, monkeypatch):
         from tkinter import filedialog
         from PIL import Image
-        Image.open(ASSETS / "cover.webp").resize((85, 120)).save(tmp_path / "covers" / "b.webp")
+        for name, size in (("a", (1190, 1688)), ("b", (85, 120))):
+            Image.open(ASSETS / "cover.webp").resize(size).save(tmp_path / "covers" / f"{name}.webp")
         monkeypatch.setattr(filedialog, "askdirectory", lambda **_: str(tmp_path / "small"))
         tab._copy_small()
         wait(app, lambda: not tab._rendering)
@@ -687,6 +688,7 @@ class TestControl:
     # ── Options ──────────────────────────────────────────────────────────────
 
     def test_every_option_reaches_the_pipeline(self, tab, tmp_path):
+        tab._select_profile("cd")   # without plastic: it has the RGB tint
         options = tab._build_pipeline().options
         assert (options.cover_fit, options.spine_source, options.darken_alpha) == (None, None, None)
         undo    = []
@@ -902,13 +904,14 @@ class TestControl:
         parts = tab._colors["box"]
         shown = lambda: [name for name in ("plastic", "tint") if parts[name].winfo_manager()]
         form  = tab._forms["box"]
+        tab._select_profile("cd")
         form.rgb[0].set("1.50")
         assert shown() == ["tint"] and tab._build_pipeline().options.rgb_matrix
         tab._select_profile("dvd")
         form.plastic.set("#f0f0f0")
         options = tab._build_pipeline().options
         assert shown() == ["plastic"] and options.plastic_color == "#f0f0f0" and options.rgb_matrix is None
-        tab._select_profile("mvs")
+        tab._select_profile("cd")
         form.plastic.set("#f0f0f0")
         options = tab._build_pipeline().options
         assert shown() == ["tint"] and options.plastic_color is None and options.rgb_matrix

@@ -159,7 +159,7 @@ EXAMPLES
   box3d render -p dvd --shadow --reflection --spine-title
 
   # Warm color, PNG files, 8 covers at the same time
-  box3d render -p arcade --rgb 1.1,1.0,0.9 -f png -w 8
+  box3d render -p arcade --plastic-color 2f6fd0 -f png -w 8
 
 NEW PROFILES
 ------------

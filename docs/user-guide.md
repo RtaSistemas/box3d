@@ -299,14 +299,14 @@ box3d makes the disc from the first item that it finds:
 
 ![Cases and cartridges in different colors](images/plastic.webp)
 
-- It is for the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, for all cartridges, and for the clear ring of a disc.
+- It is for the cases `mvs`, `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, for all cartridges, and for the clear ring of a disc.
 - In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
 - The color of a plain spine does not change. It is the color of the paper.
 
 ### Color and light of the other boxes
 
 **`--rgb`** multiplies the red, green and blue values of the template. It does not change the cover.
-It is for the profiles without plastic: `mvs`, `arcade`, `snes`, `superfamicom`, `gba`, `cd` and `saturn`.
+It is for the profiles without plastic: `snes`, `superfamicom`, `gba`, `cd` and `saturn`.
 **`--template-opacity`** decreases the light and the edges of the template.
 
 ![Three RGB values and a weak template](images/rgb.webp)

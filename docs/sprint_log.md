@@ -24,6 +24,7 @@ timeline
             : Cartridges
             : Color of the plastic
             : Discs
+            : New drawings of mvs and arcade
 ```
 
 | Step | Result |
@@ -45,3 +46,4 @@ timeline
 | Cartridges | Ten drawings, real labels, one type for each profile ([ADR-013](adr_log.md#adr-013-each-profile-has-one-type)) |
 | Color of the plastic | One neutral drawing for all colors ([ADR-014](adr_log.md#adr-014-the-color-of-the-plastic-is-in-the-profile)) |
 | Discs | Three drawings and the real art of a disc ([ADR-015](adr_log.md#adr-015-discs-are-the-third-type-of-profile)) |
+| `mvs` and `arcade` | New drawings with the size and the plastic of the other cases |

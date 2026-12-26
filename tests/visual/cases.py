@@ -40,7 +40,7 @@ CASES: list[SnapshotCase] = [
     SnapshotCase("dvd_default",     profile_name="dvd"),
 
     # Modifiers on MVS
-    SnapshotCase("mvs_rgb_warm",
+    SnapshotCase("snes_rgb_warm", profile_name="snes",
                  rgb_matrix="1.3 0 0  0 1.0 0  0 0 0.7"),
     SnapshotCase("mvs_no_rotate",   no_rotate=True),
     SnapshotCase("mvs_no_logos",    with_logos=False),
