@@ -15,9 +15,11 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 import customtkinter as ctk
-from PIL import Image, ImageOps, ImageTk
+from PIL import Image, ImageDraw, ImageOps, ImageTk
 
-from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN
+from .constants import (
+    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
+)
 from .fonts import F, get_scale, on_scale
 
 
@@ -457,40 +459,89 @@ class PreviewPane(ctk.CTkFrame):
         win.after(200, win.focus_force)
 
 
-class SaveQuestion(ctk.CTkFrame):
-    """"Save the changes?", over the window.  ``answer()`` waits for the click."""
+class Question(ctk.CTkFrame):
+    """A question over the window.  ``answer()`` waits for the click; ``None``: cancel."""
 
-    def __init__(self, parent: tk.Misc, name: str) -> None:
-        top = parent.winfo_toplevel()
-        super().__init__(top, fg_color=_PANEL2, border_color=_BORDER, border_width=1, corner_radius=0)
-        self._answer: bool | None = None
-        ctk.CTkLabel(self, text=f"Save the changes to “{name}”?", font=F(15, "bold"), text_color=_TEXT,
+    def __init__(self, parent: tk.Misc, title: str, text: str) -> None:
+        super().__init__(parent.winfo_toplevel(), fg_color=_PANEL2, border_color=_BORDER, border_width=1,
+                         corner_radius=0)
+        self._answer: bool | str | None = None
+        self.buttons: dict[str, ctk.CTkButton] = {}
+        ctk.CTkLabel(self, text=title, font=F(15, "bold"), text_color=_TEXT,
                      wraplength=440).pack(anchor="w", padx=28, pady=(24, 4))
-        ctk.CTkLabel(self, text="You changed this profile and did not save it.", font=F(13),
-                     text_color=_DIM).pack(anchor="w", padx=28)
-        line = ctk.CTkFrame(self, fg_color="transparent")
-        line.pack(anchor="e", padx=28, pady=(24, 22))
-        self.buttons = {}
-        for text, value in (("Don't save", False), ("Cancel", None), ("Save", True)):
-            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
-            self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
-            self.buttons[text].pack(side="left", padx=(8, 0))
+        ctk.CTkLabel(self, text=text, font=F(13), text_color=_DIM).pack(anchor="w", padx=28)
         self.bind("<Escape>", lambda _e: self._close(None))
-        self.bind("<Return>", lambda _e: self._close(True))
         self.place(relx=.5, rely=.5, anchor="center")
 
-    def _close(self, answer: bool | None) -> None:
+    def _close(self, answer: bool | str | None) -> None:
         self._answer = answer
         self.destroy()
 
-    def answer(self) -> bool | None:
-        """True: save.  False: do not save.  None: cancel."""
+    def answer(self) -> bool | str | None:
         self.lift()
         self.update_idletasks()
         self.grab_set()
         self.focus_force()
         self.wait_window()
         return self._answer
+
+
+class SaveQuestion(Question):
+    """Save the changes?  ``True``: save.  ``False``: do not save."""
+
+    def __init__(self, parent: tk.Misc, name: str) -> None:
+        super().__init__(parent, f"Save the changes to “{name}”?", "You changed this profile and did not save it.")
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(24, 22))
+        for text, value in (("Don't save", False), ("Cancel", None), ("Save", True)):
+            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
+            self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
+            self.buttons[text].pack(side="left", padx=(8, 0))
+        self.bind("<Return>", lambda _e: self._close(True))
+
+
+class TypeQuestion(Question):
+    """What is the new profile?  The answer is a key of ``KIND_TITLES``."""
+
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent, "What do you want to make?", "You cannot change the type later.")
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(padx=22, pady=(18, 0))
+        for kind, pieces in (("box", "Cover and spine.\nThe logos are on the spine."),
+                             ("cartridge", "Only a cover: the label.\nThe logos are on the label."),
+                             ("disc", "Only a cover: the disc.\nThe logos are on the disc.")):
+            self.buttons[kind] = ctk.CTkButton(
+                line, text=f"{KIND_TITLES[kind]}\n\n{pieces}", image=fitted(_type_picture(kind), 120, 120), compound="top",
+                width=210, height=230, corner_radius=8, fg_color=_PANEL, hover_color=_BORDER, border_width=1,
+                border_color=_BORDER, text_color=_TEXT, font=F(12), command=lambda k=kind: self._close(k))
+            self.buttons[kind].pack(side="left", padx=6)
+        self.buttons["Cancel"] = button(self, "Cancel", lambda: self._close(None), height=30)
+        self.buttons["Cancel"].pack(anchor="e", padx=28, pady=(18, 22))
+
+
+def _type_picture(kind: str) -> Image.Image:
+    """The pieces of a type, in the colors of the drawing."""
+    image = Image.new("RGBA", (480, 480))
+    paint = ImageDraw.Draw(image)
+    body, line = "#3a4256", {"outline": _TEXT, "width": 8}
+    cover, spine, logo = (_DSN_COLORS[k] for k in ("cover", "spine", "slot"))
+    if kind == "box":
+        paint.polygon([(150, 30), (400, 80), (400, 400), (150, 450)], fill=cover, **line)
+        paint.polygon([(80, 60), (150, 30), (150, 450), (80, 420)], fill=spine, **line)
+        for y0, y1 in ((95, 145), (185, 295), (335, 385)):
+            paint.rectangle((98, y0, 132, y1), fill=logo)
+    elif kind == "cartridge":
+        paint.rounded_rectangle((60, 70, 420, 410), 36, fill=body, **line)
+        paint.rounded_rectangle((115, 105, 365, 315), 14, fill=cover)
+        for box in ((135, 120, 205, 150), (170, 180, 310, 240), (275, 270, 345, 300)):
+            paint.rectangle(box, fill=logo)
+    else:
+        paint.ellipse((50, 50, 430, 430), fill=cover, **line)
+        for box in ((205, 80, 275, 110), (170, 130, 310, 175), (205, 370, 275, 400)):
+            paint.rectangle(box, fill=logo)
+        paint.ellipse((190, 190, 290, 290), fill=body, **line)
+        paint.ellipse((222, 222, 258, 258), fill=_PANEL)
+    return image
 
 
 def fitted(image: Image.Image, width: int, height: int) -> ctk.CTkImage:

@@ -282,7 +282,7 @@ in the center, and frequently the title is there.
 
 - The engine has no new function: `cover_mask.png` makes the round shape and the hole.
 - In `profile.json`, nothing shows the difference between a disc and a cartridge. Only the folder does.
-  Thus the Designer saves a disc only when the open profile is a disc.
+  Thus the Designer asks for the type when you click **New**, and the type does not change.
 
 ---
 
@@ -296,8 +296,8 @@ for the logo of the game, and the Designer did not show this space.
 **Decision.**
 
 - `cover_top` and `cover_bottom` are new spaces beside `cover_logo`. The three can have `center_x`: a label is wide.
-- The Designer uses the same tools for the spine and for the cover. The spaces are on the spine, or on the cover when
-  there is no spine.
+- The Designer uses the same tools for the spine and for the cover. The spaces are on the spine of a box, and on
+  the cover of a cartridge or a disc.
 - box3d does not draw logos on a real label or on real disc art: these have the logos.
 - box3d does not include logos of companies. The user adds them to the profile.
 

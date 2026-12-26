@@ -55,7 +55,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/control_tab.py` | Control Center tab: one `Form` per type, options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion`, `TypeQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 

@@ -32,3 +32,6 @@ _DSN_COLORS: dict[str, str] = {
 
 _HANDLE_SIZE = 8   # px (canvas space)
 _MIN_DIM     = 10  # minimum object dimension in template px
+
+# Type of a profile → its name in the window.
+KIND_TITLES = {"box": "3D box", "cartridge": "Cartridge", "disc": "Disc"}
