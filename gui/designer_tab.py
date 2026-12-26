@@ -22,7 +22,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from cli.bootstrap import _PROFILES
-from core.models import KIND_FOLDERS
+from core.models import KIND_FOLDERS, Profile
 from core.pipeline import (
     profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
 )
@@ -652,7 +652,7 @@ class DesignerTab:
             return
         self._preview_stale = False
         try:
-            profile = parse_profile(self._data(), self._folder or _PROFILES / "new")
+            profile = self._parsed(self._data(), self._folder or _PROFILES / "new")
             if self._template is None:
                 raise ValueError("Load the template image to see the box")
         except (ValueError, ProfileError) as exc:
@@ -812,13 +812,18 @@ class DesignerTab:
             self._filling = False
         self._start_history()
 
+    def _parsed(self, data: dict, folder: Path) -> Profile:
+        """The profile in *data*.  Nothing in it tells a disc from a cartridge: a copy of a disc is a disc."""
+        disc = self._folder is not None and self._folder.parent.name == KIND_FOLDERS["disc"] and "spine" not in data
+        return parse_profile(data, folder, "disc" if disc else None)
+
     def _save(self) -> bool:
         """Write the profile to ``profiles/``.  ``False`` when it was not saved."""
         self._commit()
         name = self._form["name"].get().strip()
         try:
             data   = self._data()
-            kind   = parse_profile(data, _PROFILES / "new").kind   # checks the name before it is used as a path
+            kind   = self._parsed(data, _PROFILES / "new").kind   # checks the name before it is used as a path
             folder = _PROFILES / KIND_FOLDERS[kind] / name
             for other, place in KIND_FOLDERS.items():
                 if other != kind and (_PROFILES / place / name).exists():

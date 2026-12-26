@@ -313,6 +313,15 @@ class TestDesigner:
         assert new.geometry.plastic_color == old.geometry.plastic_color
         assert new.root == tmp_path / "cartridges" / "mine"
 
+    def test_a_copy_of_a_disc_is_a_disc(self, tab, tmp_path, monkeypatch):
+        import gui.designer_tab as module
+        monkeypatch.setattr(module, "_PROFILES", tmp_path)
+        tab.load_profile(PROFILES / "discs" / "cd-disc" / "profile.json")
+        tab._form["name"].set("mine")
+        assert tab._save()
+        new = ProfileRegistry(tmp_path).load().get("mine")
+        assert new.kind == "disc" and new.root == tmp_path / "discs" / "mine" and new.mask_path.is_file()
+
     def test_one_name_is_not_a_box_and_a_cartridge(self, tab, dialogs):
         tab.load_profile(PROFILES / "cartridges" / "snes-cart" / "profile.json")
         tab._form["name"].set("mvs")
@@ -793,6 +802,28 @@ class TestControl:
         cart = tab._build_pipeline(tab._forms["cartridge"])
         assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
         assert cart.logo_paths == {} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
+
+    def test_the_disc_has_its_own_options(self, app, both, tmp_path):
+        tab = both
+        shutil.copytree(PROFILES / "discs" / "cd-disc", tmp_path / "profiles" / "discs" / "cd-disc")
+        (tmp_path / "art").mkdir()
+        tab.reload_profiles(select="cd-disc")
+        tab._discs_var.set(str(tmp_path / "art"))
+        tab._form.output.set(str(tmp_path / "discs"))
+        try:
+            self.settle(app, tab)
+            assert tab._head_lbl.cget("text") == "2 covers: 2 boxes, 2 cartridges, 2 discs"
+            assert tab._path_rows["Disc art"].winfo_manager() and not tab._path_rows["Labels"].winfo_manager()
+            disc, cart = tab._build_pipeline(), tab._build_pipeline(tab._forms["cartridge"])
+            assert disc.labels_dir == tmp_path / "art" and cart.labels_dir != disc.labels_dir
+            assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"game", "fallback"}
+            self.render(app, tab)
+            assert (tmp_path / "discs" / "a.webp").is_file()
+            assert tab._head_lbl.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"
+        finally:
+            tab._forms["disc"].make.set(False)
+            tab._discs_var.set("")
+            tab._show_kind("cartridge")
 
     def test_color_of_the_plastic(self, app, both, tmp_path, monkeypatch):
         import gui.widgets as widgets
