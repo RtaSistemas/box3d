@@ -18,11 +18,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from .models import (
-    KIND_FOLDERS, LogoSlot, Profile, ProfileGeometry, Quad,
-    SpineLayout,
+    COVER_SLOTS, KIND_FOLDERS, LogoSlot, Profile, ProfileGeometry, Quad,
+    SpineLayout, default_cover_slot,
 )
 
 log = logging.getLogger("box3d.registry")
@@ -190,8 +191,20 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         spine_color       = data.get("spine_color"),
         plastic_color     = data.get("plastic_color"),
         spine_darken      = int(data.get("spine_darken", 180)),
-        cover_logo        = _slot(data["cover_logo"]) if data.get("cover_logo") is not None else None,
+        **_cover_slots(data, int(cv["width"]), int(cv["height"]), has_spine),
     )
+
+
+def _cover_slots(data: dict, w: int, h: int, has_spine: bool) -> dict[str, LogoSlot]:
+    """The logo spaces on the cover.  Older profiles have no space for the top and bottom logos."""
+    slots = {}
+    for name, key in COVER_SLOTS.items():
+        if (given := data.get(key)) is not None:
+            x = given.get("center_x")
+            slots[key] = replace(_slot(given), center_x=None if x is None else int(x))
+        elif name != "game" and not has_spine:
+            slots[key] = default_cover_slot(name, w, h)
+    return slots
 
 
 def _check_layout(layout: SpineLayout, spine_h: int) -> None:

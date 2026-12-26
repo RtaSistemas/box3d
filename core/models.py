@@ -70,11 +70,22 @@ class LogoSlot:
     max_h:    int    # maximum logo height
     center_y: int    # vertical centre in the flat picture (px)
     rotate:   int = 0  # rotation angle in degrees (negative = clockwise)
+    center_x: int | None = None   # horizontal centre, only on the cover; None = the middle
 
 
 # ---------------------------------------------------------------------------
 # Profile definition
 # ---------------------------------------------------------------------------
+
+# Logo on a label or a disc → its space in ``profile.json`` and in ``ProfileGeometry``.
+COVER_SLOTS = {"top": "cover_top", "game": "cover_logo", "bottom": "cover_bottom"}
+
+
+def default_cover_slot(name: str, w: int, h: int) -> LogoSlot:
+    """The space of a logo on a flat cover of that size, for a profile that does not tell."""
+    width, height, y = {"top": (.4, .12, .1), "game": (.8, .5, .5), "bottom": (.4, .12, .9)}[name]
+    return LogoSlot(max(1, round(w * width)), max(1, round(h * height)), round(h * y))
+
 
 # A label shows the cover itself when at most this part is cut away: 1.3 = 23 %.
 _MAX_LABEL_CUT = 1.3
@@ -133,6 +144,10 @@ class ProfileGeometry:
     # On a label it is used only when the shape of the cover does not suit it.
     cover_logo:        LogoSlot | None = None
 
+    # Spaces for the top and bottom logos on a label or a disc.  On a box they are on the spine.
+    cover_top:         LogoSlot | None = None
+    cover_bottom:      LogoSlot | None = None
+
     def __post_init__(self):
         """Reject values that would exhaust the memory or fail on every cover."""
         for label, w, h in (("template", self.template_w, self.template_h),
@@ -162,13 +177,14 @@ class ProfileGeometry:
             _check_color(label, color)
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
-        if self.cover_logo is not None:
-            slot = self.cover_logo
+        for key in COVER_SLOTS.values():
+            if (slot := getattr(self, key)) is None:
+                continue
             if slot.max_w < 1 or slot.max_h < 1:
-                raise ValueError("cover_logo: max_w and max_h must be positive")
-            if not 0 <= slot.center_y <= self.cover_h:
-                raise ValueError(f"cover_logo: center_y={slot.center_y} is outside "
-                                 f"the cover (0 to {self.cover_h})")
+                raise ValueError(f"{key}: max_w and max_h must be positive")
+            for axis, value, size in (("center_x", slot.center_x, self.cover_w), ("center_y", slot.center_y, self.cover_h)):
+                if value is not None and not 0 <= value <= size:
+                    raise ValueError(f"{key}: {axis}={value} is outside the cover (0 to {size})")
 
     def needs_logo(self, width: int, height: int) -> bool:
         """True when a label cut from a *width* × *height* cover would lose too much of it."""

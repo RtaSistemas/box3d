@@ -642,7 +642,7 @@ class RenderPipeline:
             template_img = load_template(self.profile, self.options.plastic_color)
             self._mask   # read once, before the threads need it
 
-            log.info("Pre-loading spine logos into memory...")
+            log.info("Pre-loading logos into memory...")
             top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
             bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
 
@@ -738,8 +738,8 @@ class RenderPipeline:
             profile      = self.profile,
             options      = self.options,
             game_logo    = game_logo_img,
-            top_logo     = top_logo_img,
-            bottom_logo  = bottom_logo_img,
+            top_logo     = None if label else top_logo_img,
+            bottom_logo  = None if label else bottom_logo_img,
             template_img = template_img,
             title        = title,
             mask_img     = self._mask,

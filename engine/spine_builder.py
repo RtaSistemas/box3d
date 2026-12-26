@@ -107,6 +107,21 @@ def build_spine(
     return canvas
 
 
+def build_cover_logos(geom: ProfileGeometry, top: Image | None, bottom: Image | None) -> Image | None:
+    """
+    A transparent layer, as large as the flat cover, with the *top* and *bottom* logos of a
+    label or a disc; ``None`` when there is nothing to draw.
+    """
+    logos = [(logo, slot) for logo, slot in ((top, geom.cover_top), (bottom, geom.cover_bottom)) 
+             if logo is not None and slot is not None]
+    if not logos:
+        return None
+    layer = Image(width=geom.cover_w, height=geom.cover_h, background=Color("transparent"))
+    for logo, slot in logos:
+        _paste_logo(layer, logo, slot, 1.0, enlarge=True)
+    return layer
+
+
 def build_label(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_alpha: int,
                 logo: Image) -> Image:
     """
@@ -194,7 +209,8 @@ def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float,
             logo.resize(max(1, int(logo.width * scale)),
                         max(1, int(logo.height * scale)), filter="lanczos")
 
-        x = (canvas.width - logo.width) // 2
+        middle = canvas.width if slot.center_x is None else 2 * slot.center_x
+        x = (middle - logo.width) // 2
         y = max(2, min(slot.center_y - logo.height // 2,
                        canvas.height - logo.height - 2))
         canvas.composite(logo, left=x, top=y, operator="over")

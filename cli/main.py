@@ -227,8 +227,7 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
 
 # Options for only one type of profile: attribute of the arguments → option
 _ONLY_FOR = {
-    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
-                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo"},
+    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate"},
     "cartridge": {"labels_dir": "--labels-dir"},
     "disc":      {"discs_dir": "--discs-dir"},
 }

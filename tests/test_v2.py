@@ -2840,7 +2840,8 @@ class TestProfileTypes:
 
     @pytest.mark.parametrize("profile, option, refused", [
         ("snes-cart", ["--no-spine"], True), ("snes-cart", ["--spine-source", "left"], True),
-        ("snes-cart", ["--top-logo", "x.png"], True), ("snes-cart", ["--no-logos"], False),
+        ("snes-cart", ["--no-rotate"], True), ("snes-cart", ["--no-fixed-logos"], False), ("snes-cart", ["--no-logos"], False),
+        ("cd-disc", ["--top-logo", str(ASSETS / "logo_top.png")], False),
         ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False),
         ("cd-disc", ["--discs-dir", "x"], False), ("cd-disc", ["--labels-dir", "x"], True), ("cd-disc", ["--no-spine"], True),
         ("mvs", ["--discs-dir", "x"], True), ("snes-cart", ["--discs-dir", "x"], True)])
@@ -3094,6 +3095,73 @@ class TestCartridges:
         assert abs(empty - title).max() > 100   # the title can be turned off
         assert np.ptp(plain[..., 0]) < 16 and plain[..., 0].min() > 180             # sharp cover, not darkened
 
+    # ── Top and bottom logos ─────────────────────────────────────────────────
+
+    GREEN = (20, 200, 40, 255)
+
+    def fixed(self, tmp_path, **slots):
+        """Green top logo and blue bottom logo, for ``pipeline()``; and where they are."""
+        for name, color in (("top", self.GREEN), ("bottom", self.BLUE)):
+            solid((40, 10), color).save(filename=str(tmp_path / f"{name}.png"))
+        return {name: tmp_path / f"{name}.png" for name in ("top", "bottom")}
+
+    @staticmethod
+    def spot(pipe, channel):
+        """Edges (left, top, right, bottom) of one color, on the flat cover."""
+        from core.pipeline import _decode
+        q   = pipe.profile.geometry.cover_quad
+        out = pixels(_decode(pipe.render_test()[1], "test")).astype(int)[q.tl[1]:q.br[1], q.tl[0]:q.br[0]]
+        rest = [c for c in range(3) if c != channel]
+        ys, xs = np.nonzero((out[..., channel] > 140) & (out[..., rest].max(axis=2) < 90) & (out[..., 3] > 250))
+        return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
+
+    @pytest.mark.parametrize("name", ["snes-cart", "n64-cart", "cd-disc", "dvd-disc", "mini-disc"])
+    def test_the_fixed_logos_are_in_their_spaces(self, tmp_path, name):
+        """Small logos grow to fill the space; the cover behind can be sharp or blurred."""
+        pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=self.fixed(tmp_path))
+        geom = pipe.profile.geometry
+        for channel, slot in ((1, geom.cover_top), (2, geom.cover_bottom)):
+            x0, y0, x1, y1 = self.spot(pipe, channel)
+            assert (x0 + x1) / 2 == pytest.approx(geom.cover_w / 2, abs=3)
+            assert (y0 + y1) / 2 == pytest.approx(slot.center_y, abs=3)
+            assert min(abs(x1 - x0 - slot.max_w), abs(y1 - y0 - slot.max_h)) < 5
+
+    def test_a_logo_can_be_at_the_side(self, tmp_path):
+        pipe = self.pipeline(tmp_path, "snes-cart", (700, 1000), logo_paths=self.fixed(tmp_path))
+        geom = pipe.profile.geometry
+        side = dataclasses.replace(geom.cover_bottom, center_x=900)
+        pipe.profile = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(geom, cover_bottom=side))
+        x0, _, x1, _ = self.spot(pipe, 2)
+        assert (x0 + x1) / 2 == pytest.approx(900, abs=3)
+
+    def test_no_fixed_logos_on_a_real_label_or_when_they_are_off(self, tmp_path):
+        logos = self.fixed(tmp_path)
+        assert self.spot(self.pipeline(tmp_path, "snes-cart", (700, 1000), logo_paths=logos, no_fixed_logos=True), 1) is None
+        (tmp_path / "labels").mkdir()
+        solid((1000, 450), self.RED).save(filename=str(tmp_path / "labels" / "iron lion (usa).png"))
+        for name in ("snes-cart", "cd-disc"):
+            pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=logos, labels_dir=tmp_path / "labels")
+            assert self.spot(pipe, 1) is None and self.spot(pipe, 2) is None
+
+    def test_a_profile_without_the_spaces_gets_the_default_ones(self):
+        """The profiles of version 3.0.9RC have only cover_logo; a box has all its logos on the spine."""
+        from core.registry import parse_profile
+        data = json.loads((PROFILES / "cartridges" / "snes-cart" / "profile.json").read_text(encoding="utf-8"))
+        old  = {k: v for k, v in data.items() if k not in ("cover_top", "cover_bottom")}
+        assert parse_profile(old, Path("x")).geometry == parse_profile(data, Path("x")).geometry
+        assert self.profile("dvd").geometry.cover_top is None
+
+    def test_a_title_can_run_along_the_label(self, tmp_path, monkeypatch):
+        from engine import compositor
+        seen = []
+        monkeypatch.setattr(compositor, "render_title", lambda text, width, height, **k: seen.append((width, height)))
+        pipe = self.pipeline(tmp_path, "snes-cart", (700, 1000))
+        geom = pipe.profile.geometry
+        slot = dataclasses.replace(geom.cover_logo, rotate=90)
+        pipe.profile = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(geom, cover_logo=slot))
+        pipe.render_test()
+        assert seen == [(slot.max_h, slot.max_w)]
+
     def test_the_title_uses_the_names_list(self, tmp_path, monkeypatch):
         from engine import compositor
         names, seen = tmp_path / "gamelist.xml", []
@@ -3128,6 +3196,8 @@ class TestCartridges:
         ({"cover_logo": {"max_w": 0, "max_h": 5, "center_y": 5}},    "cover_logo"),
         ({"cover_logo": {"max_w": 5, "max_h": 5, "center_y": 9999}}, "center_y=9999"),
         ({"cover_logo": {"max_w": 5}},                               "max_h"),
+        ({"cover_top": {"max_w": 5, "max_h": 0, "center_y": 5}},     "cover_top"),
+        ({"cover_bottom": {"max_w": 5, "max_h": 5, "center_y": 5, "center_x": -1}}, "cover_bottom: center_x=-1"),
         ({"spine": {"width": 10, "height": 10}},                     "spine_quad")])
     def test_bad_values_are_refused(self, change, message):
         from core.registry import parse_profile
