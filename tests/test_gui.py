@@ -288,11 +288,12 @@ class TestDesigner:
         assert tab._engine.find("spine")
         tab._engine.select("spine")
         tab._btn_remove.invoke()
-        assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
+        assert "center_x" in tab._engine.slots["game"]   # the logos go to the cover
         tab._commit()
         assert "spine" not in json.loads(tab._json_box.get("1.0", "end"))   # a profile without a spine
         tab._engine.select("cover")
         tab._btn_remove.invoke()
+        assert not tab._engine.slots and tab._items["game"].cget("state") == "disabled"
         tab._commit()
         assert "needs a cover" in tab._json_box.get("1.0", "end")
         tab.undo()
@@ -312,6 +313,46 @@ class TestDesigner:
         assert new.light_path.read_bytes() == old.light_path.read_bytes()
         assert new.geometry.plastic_color == old.geometry.plastic_color
         assert new.root == tmp_path / "cartridges" / "mine"
+
+    @pytest.mark.parametrize("folder, name, title", [("cartridges", "snes-cart", "label"), ("discs", "cd-disc", "disc")])
+    def test_the_logos_of_a_label_and_a_disc(self, app, tab, folder, name, title):
+        """Without a spine, the three spaces are on the cover, and they move sideways too."""
+        tab.load_profile(PROFILES / folder / name / "profile.json")
+        e = tab._engine
+        middle = lambda q: tuple(sum(p[i] for p in q.values()) / 4 for i in (0, 1))   # noqa: E731
+        old, (x, y) = dict(e.slots["bottom"]), middle(e.slot_quad("bottom"))
+        tab.mouse.drag((x, y), (x + 100, y - 40))
+        new = dict(e.slots["bottom"])
+        assert e.selected == "bottom" and tab._selected_lbl.cget("text") == "Selected: Cover › Bottom logo"
+        assert (new["center_x"], new["center_y"]) == pytest.approx((old["center_x"] + 100, old["center_y"] - 40), abs=6)
+        corner = e.slot_quad("bottom")["br"]
+        tab.mouse.drag(corner, (corner[0] - 40, corner[1]))
+        assert e.slots["bottom"]["max_w"] < old["max_w"] and e.slots["bottom"]["center_x"] == new["center_x"]
+        e._key(SimpleNamespace(keysym="Right", state=0))
+        tab._slot_vars["top"]["center_x"].set("300")
+        geom = self.parsed(tab).geometry
+        assert (geom.cover_top.center_x, geom.cover_bottom.center_x) == (300, new["center_x"] + 1)
+        assert geom.cover_logo.center_x is None   # still in the middle
+        app.update()
+        assert tab._logos_title.cget("text") == f"Logos on the {title}"
+        assert all(part.winfo_manager() for part in tab._x_column) and not tab._opacity_line.winfo_manager()
+        tab._commit()
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        e.select("spine")
+        assert tab._logos_title.cget("text") == "Logos on the spine" and tab._opacity_line.winfo_manager()
+        assert not any(part.winfo_manager() for part in tab._x_column) and "center_x" not in e.slots["game"]
+
+    def test_a_new_cartridge_has_logo_spaces(self, tab):
+        tab._btn_add["cover"].invoke()
+        geom = self.parsed(tab).geometry
+        assert geom.cover_logo and geom.cover_top and geom.cover_bottom
+        size, (x, y) = dict(tab._engine.slots["game"]), tab._engine.quad_of(tab._engine.find("cover"))["br"]
+        tab._engine.select("cover")
+        tab.mouse.drag((x, y), (x + 100, y + 100))
+        slot = tab._engine.slots["game"]
+        assert slot["max_w"] > size["max_w"] and slot["center_x"] > size["center_x"]
+        tab._btn_add["spine"].invoke()   # now it is a box
+        assert "cover_logo" not in tab._data() and "center_x" not in tab._engine.slots["game"]
 
     def test_a_copy_of_a_disc_is_a_disc(self, tab, tmp_path, monkeypatch):
         import gui.designer_tab as module
@@ -792,7 +833,7 @@ class TestControl:
         assert (tab._kind, tab._profile.name) == ("cartridge", "nes-cart")
         assert tab._head_lbl.cget("text") == "2 covers: 2 boxes, 2 cartridges"
         assert not tab._right["box"].winfo_ismapped() and tab._path_rows["Labels"].winfo_manager()
-        assert set(tab._logo_rows["cartridge"]) == {"game", "fallback"}
+        assert set(tab._logo_rows["cartridge"]) == {"top", "game", "fallback", "bottom"}
         tab._form.blur.set("44")
         tab._show_kind("box")
         self.settle(app, tab)
@@ -801,7 +842,7 @@ class TestControl:
         assert tab._path_rows["Outputbox"].winfo_manager() and not tab._path_rows["Outputcartridge"].winfo_manager()
         cart = tab._build_pipeline(tab._forms["cartridge"])
         assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
-        assert cart.logo_paths == {} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
+        assert set(cart.logo_paths) == {"top", "bottom"} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
 
     def test_the_disc_has_its_own_options(self, app, both, tmp_path):
         tab = both
@@ -816,7 +857,7 @@ class TestControl:
             assert tab._path_rows["Disc art"].winfo_manager() and not tab._path_rows["Labels"].winfo_manager()
             disc, cart = tab._build_pipeline(), tab._build_pipeline(tab._forms["cartridge"])
             assert disc.labels_dir == tmp_path / "art" and cart.labels_dir != disc.labels_dir
-            assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"game", "fallback"}
+            assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"top", "game", "fallback", "bottom"}
             self.render(app, tab)
             assert (tmp_path / "discs" / "a.webp").is_file()
             assert tab._head_lbl.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"

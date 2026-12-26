@@ -31,7 +31,7 @@ class Form:
         self.spine_source = text(value="auto")   # the spine is only on a box
         self.spine_art    = flag(value=True)
         self.title_text   = flag(value=kind == "cartridge")  # the title when there is no logo
-        self.logos        = {slot: flag(value=True) for slot in (("top", "game", "bottom") if box else ("game",))}
+        self.logos        = {slot: flag(value=True) for slot in ("top", "game", "bottom")}
         self.shadow       = flag(value=False)
         self.reflection   = flag(value=False)
 

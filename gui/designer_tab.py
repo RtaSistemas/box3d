@@ -84,7 +84,6 @@ class DesignerTab:
 
         self._form = {key: ctk.StringVar(value=value) for key, value in _NEW.items()}
         self._author = ""                     # not shown; kept from an opened profile
-        self._cover_logo: dict | None = None  # the same: the logo space of a label
         self._template: bytes | None = None   # contents of the image file
         self._folder:   Path | None  = None   # of the opened profile; its logos are there
         self._replaced  = ""                  # the profile that the user agreed to replace
@@ -144,10 +143,12 @@ class DesignerTab:
                                   height=24)
         self._btn_remove.pack(side="right")
         self._items: dict[str, ctk.CTkButton] = {}
+        self._lines: dict[str, ctk.CTkFrame] = {}
+        ctk.CTkFrame(card, height=6, fg_color="transparent").pack()   # the order of the lines can change
         for name in ("cover", "spine", *SLOTS):
             is_slot = name in SLOTS
-            line = ctk.CTkFrame(card, fg_color="transparent")
-            line.pack(fill="x", padx=(28 if is_slot else 8, 8), pady=(6 if name == "cover" else 0, 0))
+            line = self._lines[name] = ctk.CTkFrame(card, fg_color="transparent")
+            line.pack(fill="x", padx=(28 if is_slot else 8, 8))
             ctk.CTkFrame(line, width=11, height=11, corner_radius=3,
                          fg_color=_DSN_COLORS["slot" if is_slot else name]).pack(side="left", padx=(6, 2))
             self._items[name] = ctk.CTkButton(
@@ -311,25 +312,32 @@ class DesignerTab:
                 var.trace_add("write", lambda *_, c=corner, a=axis: self._corner_typed(c, a))
 
         card = section(self._parts["logos"], "Logos on the spine")
+        self._logos_title = card.title
+        card.title.configure(text="")   # _show_face() fills it in
         table = ctk.CTkFrame(card, fg_color="transparent")
         table.pack(fill="x", padx=10, pady=(4, 0))
-        table.grid_columnconfigure((1, 2, 3, 4), weight=1)
+        table.grid_columnconfigure((1, 2, 3, 4, 5), weight=1)
         self._slot_vars: dict[str, dict[str, ctk.StringVar]] = {name: {} for name in SLOTS}
         self._slot_names:   dict[str, ctk.CTkLabel] = {}
         self._slot_entries: dict[str, list[ctk.CTkEntry]]    = {name: [] for name in SLOTS}
-        for column, (key, text) in enumerate((("max_w", "Max W"), ("max_h", "Max H"),
-                                              ("center_y", "Y center"), ("rotate", "Rotate")), start=1):
-            ctk.CTkLabel(table, text=text, font=F(11), text_color=_DIM, height=16).grid(row=0, column=column)
+        for column, (key, text) in enumerate((("max_w", "Max W"), ("max_h", "Max H"), ("center_x", "X"),
+                                              ("center_y", "Y"), ("rotate", "Rotate")), start=1):
+            heading = ctk.CTkLabel(table, text=text, font=F(11), text_color=_DIM, height=16)
+            heading.grid(row=0, column=column)
+            if key == "center_x":
+                self._x_column = [heading]
             for line, name in enumerate(SLOTS, start=1):
                 var   = self._slot_vars[name][key] = ctk.StringVar()
                 entry = self._entry(table, var, center=True)
                 entry.grid(row=line, column=column, sticky="ew", padx=2, pady=2)
                 self._slot_entries[name].append(entry)
+                if key == "center_x":
+                    self._x_column.append(entry)
                 var.trace_add("write", lambda *_, n=name, k=key: self._slot_typed(n, k))
         for line, name in enumerate(SLOTS, start=1):
             self._slot_names[name] = self._label(table, name.capitalize(), 48)
             self._slot_names[name].grid(row=line, column=0)
-        line = row(card)
+        line = self._opacity_line = row(card)
         self._label(line, "Logo opacity (0–1)", 130).pack(side="left")
         self._entry(line, self._form["logo_alpha"], 60, center=True).pack(side="left")
 
@@ -536,7 +544,7 @@ class DesignerTab:
     def _selected(self) -> None:
         self._fill_fields()
         self._show_objects()
-        self._start_preview()   # it shows sample logos while the spine is selected
+        self._start_preview()   # it shows sample logos while their face is selected
 
     def _show_objects(self) -> None:
         """The list of pieces, and the sections on the right that suit the selected one."""
@@ -549,6 +557,7 @@ class DesignerTab:
             add.configure(state="disabled" if e.find(name) else "normal")
         self._btn_remove.configure(state="normal" if e.selected in ("cover", "spine") else "disabled")
 
+        self._show_face(e.find("spine") is not None or not e.find("cover"))
         piece = e.current
         self._numbers.pack_forget()
         self._hint.pack_forget()
@@ -556,7 +565,7 @@ class DesignerTab:
             title = piece["type"].capitalize()
             slot  = e.selected in SLOTS
             self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {e.selected.capitalize()} logo" if slot else ""))
-            self._hint.configure(text=("Values of the spine. " if slot else "") + "W × H: flat, no perspective")
+            self._hint.configure(text=(f"Values of the {piece['type']}. " if slot else "") + "W × H: flat, no perspective")
             self._numbers.pack(fill="x", pady=(5, 0))
         else:
             self._selected_lbl.configure(text="Selected: nothing")
@@ -568,12 +577,27 @@ class DesignerTab:
                 entry.configure(border_color=_ACCENT if name == e.selected else _BORDER)
 
         wanted = [n for n in self._parts
-                  if (n != "corners" or piece) and (n != "logos" or (piece and piece["type"] == "spine"))]
+                  if (n != "corners" or piece) and (n != "logos" or (piece and piece is e.face))]
         if wanted != [n for n, part in self._parts.items() if part.winfo_manager()]:
             for part in self._parts.values():
                 part.pack_forget()
             for name in wanted:
                 self._parts[name].pack(fill="x", pady=(0, 10 if name == "json" else 0))
+
+    def _show_face(self, spine: bool) -> None:
+        """The logos are on the spine; on a cartridge or a disc they are on the cover, and move sideways too."""
+        title = f"Logos on the {'spine' if spine else 'disc' if self._is_disc() else 'label'}"
+        if self._logos_title.cget("text") == title:
+            return
+        self._logos_title.configure(text=title)
+        self._lines["spine"].pack_configure(**{"after" if spine else "before": self._lines["cover"]})
+        for part in self._x_column:
+            part.grid_remove() if spine else part.grid()
+        self._x_column[0].master.grid_columnconfigure(3, weight=0 if spine else 1)
+        if spine:
+            self._opacity_line.pack(fill="x", padx=10, pady=4)
+        else:
+            self._opacity_line.pack_forget()   # it is only for the spine
 
     def _fill_fields(self) -> None:
         """Copy the numbers of the drawing to the fields."""
@@ -660,7 +684,7 @@ class DesignerTab:
             return
 
         logos = {slot: path for slot in SLOTS if (path := profile_logo(profile, slot))}
-        if self._engine.current and self._engine.current["type"] == "spine":
+        if self._engine.current and self._engine.current is self._engine.face:
             logos = dict.fromkeys(SLOTS, _SAMPLE_LOGO) | logos
         elif profile.geometry.cover_logo:
             logos = {"game": _SAMPLE_LOGO} | logos
@@ -743,7 +767,7 @@ class DesignerTab:
                 extras[key] = kind(extras[key].replace(",", ".")) if extras[key] else default
             except ValueError:
                 raise ValueError(f"{label}: {extras[key]!r} is not a number") from None
-        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author, "cover_logo": self._cover_logo})
+        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author})
 
     def confirm_discard(self) -> bool:
         """Ask what to do with changes not saved.  ``False``: stay with them."""
@@ -766,7 +790,6 @@ class DesignerTab:
         if not self.confirm_discard():
             return
         self._author, self._folder, self._replaced = "", None, ""
-        self._cover_logo = None
         self._engine.selected = None
         self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
         self._start_history()
@@ -794,7 +817,6 @@ class DesignerTab:
             template, picture = self._template, e.template_img   # loaded before the JSON
 
         self._author   = data.get("author", "")
-        self._cover_logo = data.get("cover_logo")
         self._folder   = path.parent if path.name == "profile.json" else None
         self._replaced = path.parent.name if path.parent.parent.parent == _PROFILES else ""
         self._template = template
@@ -814,8 +836,10 @@ class DesignerTab:
 
     def _parsed(self, data: dict, folder: Path) -> Profile:
         """The profile in *data*.  Nothing in it tells a disc from a cartridge: a copy of a disc is a disc."""
-        disc = self._folder is not None and self._folder.parent.name == KIND_FOLDERS["disc"] and "spine" not in data
-        return parse_profile(data, folder, "disc" if disc else None)
+        return parse_profile(data, folder, "disc" if self._is_disc() and "spine" not in data else None)
+
+    def _is_disc(self) -> bool:
+        return self._folder is not None and self._folder.parent.name == KIND_FOLDERS["disc"]
 
     def _save(self) -> bool:
         """Write the profile to ``profiles/``.  ``False`` when it was not saved."""

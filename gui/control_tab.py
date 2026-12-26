@@ -355,14 +355,13 @@ class ControlTab:
         if box:
             dropdown(row(card), "Source", form.spine_source, ["auto", "left", "right", "center"]).pack(fill="x")
 
-        card = section(right, {"box": "Spine logos", "cartridge": "Marquee on the label",
-                               "disc": "Marquee on the disc"}[form.kind])
-        if box:
-            button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
-                   fg_color="transparent", text_color=_ACCENT).pack(side="right")
+        card = section(right, {"box": "Spine logos", "cartridge": "Logos on the label",
+                               "disc": "Logos on the disc"}[form.kind])
+        button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
+               fg_color="transparent", text_color=_ACCENT).pack(side="right")
         self._logo_rows[form.kind] = {
             slot: self._logo_row(card, form, slot, slot.capitalize())
-            for slot in (("top", "game", "fallback", "bottom") if box else ("game", "fallback"))}
+            for slot in ("top", "game", "fallback", "bottom")}
 
         card = section(right, "Effects")
         switches(card, ("Shadow", form.shadow), ("Reflection", form.reflection))
@@ -897,7 +896,7 @@ class ControlTab:
             output_dir   = Path(output),
             options      = options,
             logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
-                            for slot in ("top", "bottom") if slot in form.logos and form.logos[slot].get()},
+                            for slot in ("top", "bottom") if form.logos[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
             labels_dir   = Path(labels) if labels and profile.uses_labels else None,
             no_game_logo = not form.logos["game"].get(),
