@@ -305,3 +305,28 @@ for the logo of the game, and the Designer did not show this space.
 
 - A profile without these values gets default spaces. The pictures change only when the profile has a top or bottom logo.
 - `--top-logo`, `--bottom-logo` and `--no-fixed-logos` are for all types. `--no-rotate` stays for the spine only.
+
+---
+
+## ADR-017: A mix uses the finished pieces
+
+**Date:** 2026-12
+
+**Problem.** Users want one picture with the box, the cartridge or the disc, the marquee and a screenshot. The types
+of profiles must stay separate (ADR-013), and two places with the same options cause errors.
+
+**Decision.**
+
+- `MixPipeline` gets the pieces from one `RenderPipeline` for each type. It does not draw boxes or cartridges.
+- A profile does not contain data about a mix, and a box does not know its cartridge.
+- The **Mix** tab has only the screenshots, the pieces and the output. The covers, the marquees and the options
+  of each type stay in the **Control** tab.
+- There is one layout, and its numbers are in `engine/mix.py`. There is no editor for the positions.
+- The size is always 1440 × 1080 pixels. The ground shadow and the reflection of a piece are off.
+
+**Result.**
+
+- A new profile operates in a mix without more work.
+- `RenderPipeline` and `MixPipeline` have the same base class. Thus the circuit breaker, **Skip existing** and
+  **Cancel** operate the same way.
+- A different layout, for example with a background, is a new function in `engine/mix.py`.

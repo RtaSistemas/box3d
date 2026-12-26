@@ -28,6 +28,7 @@ from core.models import RenderOptions
 from core.pipeline import _load_mask, load_template
 from core.registry import ProfileRegistry
 from engine.compositor import compose_cover
+from engine.mix import compose_mix
 from engine.spine_builder import build_spine
 from engine.perspective import fit_box, warp
 from engine.title import DEFAULT_FONT, render_title
@@ -169,6 +170,22 @@ def discs() -> Image:
         ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
         ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
     ], width=330, height=330)
+
+
+def mix() -> Image:
+    shot, marquee = load(ASSETS / "screenshot.png"), load(ASSETS / "marquee.webp")
+    game = ("game",)
+    return sheet([
+        ("Box and cartridge", "--box snes --cartridge snes-cart", compose_mix(
+            box=box("snes", logos=game), media=box("snes-cart", logos=game), marquee=marquee, screenshot=shot)),
+        ("Box and disc", "--box cd --disc cd-disc", compose_mix(
+            box=box("cd", logos=game), media=box("cd-disc", logos=game, cover_fit=None), marquee=marquee, screenshot=shot)),
+        ("No screenshot", "The pieces go to the center", compose_mix(
+            box=box("dvd", logos=game), media=box("dvd-disc", logos=game, cover_fit=None), marquee=marquee)),
+        ("No marquee", "Its place stays empty", compose_mix(
+            box=box("switch", logos=(), title="Iron Lion"), media=box("switch-cart", logos=(), cover_fit=None),
+            screenshot=shot)),
+    ], width=640, height=480, columns=2)
 
 
 def options_blur() -> Image:
@@ -365,7 +382,7 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,

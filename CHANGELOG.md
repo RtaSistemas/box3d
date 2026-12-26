@@ -23,6 +23,12 @@ These are all the changes after version 3.0.9RC.
 
 ### Added
 
+- **Mixes.** The new **Mix** tab and `box3d mix` make one picture for each game: its box, its cartridge or disc,
+  its marquee and a screenshot. The picture is 1440 × 1080 pixels, and its background is transparent.
+- **Screenshots.** Put them in `data/inputs/screenshots`, with the file names of the covers. A game without a
+  screenshot also gets a mix: its pieces go to the center and become larger.
+- A mix uses the profiles and the options of the **Control** tab. In the command line, the color of each piece has its
+  own option.
 - **Discs.** The new profiles `cd-disc`, `dvd-disc` and `mini-disc` show a disc from the front.
   The disc shows the real art, the marquee on a blurred cover, or the cover.
 - **Disc** is the third type in the window. It has its own profile, options and output folder.

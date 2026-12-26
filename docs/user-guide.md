@@ -25,6 +25,8 @@ This guide tells you how to make 3D boxes with the window and with the command l
 | Cartridge | The part with the game. It has a label, but no spine |
 | Label | The picture on a cartridge |
 | Disc art | The real picture that is printed on a disc |
+| Screenshot | A picture of the game while it runs |
+| Mix | One picture with the box, the cartridge or the disc, the marquee and a screenshot of a game |
 | Profile | A drawing of a box, a cartridge or a disc, for example `dvd`, `snes-cart` or `cd-disc` |
 | Template | The picture of the empty box, cartridge or disc in a profile |
 | Render | To make the pictures |
@@ -41,11 +43,13 @@ data/
 │   ├── covers/       your covers
 │   ├── marquees/     your game logos (optional)
 │   ├── labels/       your cartridge labels (optional)
-│   └── discs/        your disc art (optional)
+│   ├── discs/        your disc art (optional)
+│   └── screenshots/  your screenshots, for mixes (optional)
 └── output/
     ├── converted/    the finished boxes
     ├── cartridges/   the finished cartridges
     ├── discs/        the finished discs
+    ├── mixes/        the finished mixes
     └── logs/         reports
 ```
 
@@ -65,10 +69,11 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 
 ## 3. Use the window
 
-Start `box3d-gui`. The window has two tabs:
+Start `box3d-gui`. The window has three tabs:
 
 - **Control** makes the boxes, the cartridges and the discs.
 - **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
+- **Mix** makes one picture with all the pieces of a game. Refer to [Make a mix](#make-a-mix).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
 
@@ -115,6 +120,24 @@ Correct the file, then click **Retry failed**. box3d then renders only these cov
 ![One cover failed: the log shows the cause and the button Retry failed](images/gui-done.webp)
 
 To stop a render, click **Cancel**. The pictures that are complete stay in the output folder.
+
+### Make a mix
+
+The **Mix** tab makes one picture for each game: its box, its cartridge or disc, its marquee and a screenshot.
+
+![The Mix tab with a box, a cartridge, a marquee and a screenshot](images/gui-mix.webp)
+
+1. In the **Control** tab, select the folders for the covers and the marquees. The Mix tab uses the same folders.
+2. In the **Mix** tab, select the folder with the screenshots. Give each screenshot the file name of its cover.
+3. In **Pieces**, turn on the pieces that you want. Select **Cartridge** or **Disc**.
+   To select a different profile, click **Change**. The Control tab then uses the same profile.
+4. Click a cover in the list to see its mix. The list shows the covers without a screenshot.
+5. Click **Start render**. The mixes go to `data/output/mixes/`.
+
+The box, the cartridge and the disc use their options of the Control tab, for example the color of the plastic
+and the logos. **Shadow** and **Reflection** of the Control tab do not apply: a mix has its own shadow.
+
+If a game has no screenshot, its pieces go to the center and become larger.
 
 ### Set the logos
 
@@ -287,6 +310,28 @@ box3d makes the disc from the first item that it finds:
 - `--top-logo` and `--bottom-logo` put a logo on the disc. box3d does not draw it on the real art.
 - box3d refuses the options of the spine, and `--labels-dir`.
 
+### Mix
+
+A mix is one picture for each game. The screenshot is behind. The box, the cartridge or the disc, and the marquee
+are in front of it:
+
+```bash
+box3d mix --box snes --cartridge snes-cart     # mixes, in data/output/mixes
+box3d mix --box cd --disc cd-disc
+```
+
+![Four mixes: with a cartridge, with a disc, without a screenshot and without a marquee](images/mix.webp)
+
+- Each mix is 1440 × 1080 pixels, and its background is transparent.
+- Put the screenshots in `data/inputs/screenshots/`. Give each one the file name of its cover.
+- Only the cover is necessary. If a game has no screenshot, its pieces become larger and go to the center.
+  If a game has no marquee, its place stays empty.
+- Give the profile of the box, of the cartridge or of the disc. You can also give a box with one of the other two.
+- `--box-color`, `--cartridge-color` and `--disc-color` change the color of the plastic.
+  `--box-rgb` changes the color of a box without plastic.
+- `--no-marquee` and `--no-screenshot` leave a piece out. `--no-shadow` and `--no-frame` remove the effects.
+- The shadow and the frame are parts of the mix. Thus `--shadow` and `--reflection` are only for `box3d render`.
+
 ### Shadow and reflection
 
 **`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
@@ -396,6 +441,51 @@ Example: `box3d --verbose render -p mvs`.
 | `--dry-run` | Show the list, make no boxes | Off |
 | `--test [GAME]` | Render one cover, then stop | Off |
 
+### `box3d mix`
+
+Give one or more of the first three options. You cannot use `--cartridge` and `--disc` together.
+
+| Option | Function | Default |
+|---|---|---|
+| `--box <profile>` | Box | |
+| `--cartridge <profile>` | Cartridge | |
+| `--disc <profile>` | Disc | |
+| `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `-o`, `--output <dir>` | Folder for the mixes | `data/output/mixes` |
+| `--screenshots-dir <dir>` | Folder with the screenshots | `data/inputs/screenshots` |
+| `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--labels-dir <dir>` | Folder with real labels, for the cartridge | `data/inputs/labels` |
+| `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
+| `--box-color <RRGGBB>` | Color of the plastic of the box | Set by the profile |
+| `--box-rgb <R,G,B>` | Color of a box without plastic. 0 to 5 for each value | `1,1,1` |
+| `--cartridge-color <RRGGBB>` | Color of the plastic of the cartridge | Set by the profile |
+| `--disc-color <RRGGBB>` | Color of the ring of the disc | Set by the profile |
+| `--no-marquee` | No marquee in the mix. The pieces keep their logos | Off |
+| `--no-screenshot` | No screenshot. The pieces go to the center | Off |
+| `--no-shadow` | No shadow behind the pieces | Off |
+| `--no-frame` | No frame around the screenshot | Off |
+
+These options are the same as for `box3d render`. They apply to the box, the cartridge and the disc:
+
+| Option | Function | Default |
+|---|---|---|
+| `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
+| `-b`, `--blur-radius <n>` | Blur of the background of the spine or label, 0 to 100 | 20 |
+| `-d`, `--darken <n>` | Dark layer on this background, 0 to 255 | Set by the profile, usually 180 |
+| `-l`, `--no-logos` | No logos on the pieces | Off |
+| `--no-game-logo` | No game logo and no title on the pieces | Off |
+| `--no-fixed-logos` | No top and bottom logos on the pieces | Off |
+| `--spine-title` | Write the game title when there is no game logo | Off. Always on for a cartridge |
+| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
+| `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
+| `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
+| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
+| `-s`, `--skip-existing` | Skip the covers that have a mix | Off |
+| `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
+| `--dry-run` | Show the list, make no mixes | Off |
+| `--test [GAME]` | Render one cover, then stop | Off |
+
 ### `box3d check`
 
 | Option | Function | Default |
@@ -418,6 +508,7 @@ Example: `box3d --verbose render -p mvs`.
 | The game logo is not on the spine | The file names are different. The logo and the cover must have the same name |
 | The title is not on the spine | The game has a logo, or the font does not have the characters. Use `--title-font` |
 | The cover looks too wide or too narrow | Use `--cover-fit crop` |
+| The screenshot is not in the mix | The file names are different. The screenshot and the cover must have the same name |
 | The boxes did not change after a new option | Remove `--skip-existing`, or set **Skip existing** to off |
 | "Too many errors: the batch was stopped" | Many covers have an error. Read the log and correct the first one |
 

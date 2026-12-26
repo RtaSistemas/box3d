@@ -24,6 +24,11 @@ QUICK START
      the cartridges in data/output/cartridges/
      and the discs in data/output/discs/.
 
+  To make one picture with all the pieces of a game, use the Mix tab, or:
+  box3d mix --box snes --cartridge snes-cart
+  Put the screenshots in data/inputs/screenshots/, with the file names of the
+  covers. The mixes are in data/output/mixes/.
+
 FOLDERS
 -------
 
@@ -46,11 +51,13 @@ FOLDERS
       │   ├── covers/       your covers (WebP, PNG, JPG, BMP or TIFF)
       │   ├── marquees/     your game logos
       │   ├── labels/       your cartridge labels
-      │   └── discs/        your disc art
+      │   ├── discs/        your disc art
+      │   └── screenshots/  your screenshots, for mixes
       └── output/
           ├── converted/    the boxes
           ├── cartridges/   the cartridges
           ├── discs/        the discs
+          ├── mixes/        the mixes
           └── logs/         reports and log files
 
   A new version of box3d adds new profiles and updates the profiles that you
@@ -60,6 +67,7 @@ COMMANDS
 --------
 
   box3d render -p <profile>   Make a 3D box, a cartridge or a disc from each cover
+  box3d mix --box <profile>   Make one picture with all the pieces of a game
   box3d check  -p <profile>   Find covers that give a bad result
   box3d profiles list         Show the profiles
   box3d profiles validate     Find the profiles that have a problem
@@ -129,6 +137,36 @@ OPTIONS OF "RENDER"
         --dry-run              List the covers, but do not make boxes
     -w, --workers <n>          Covers at the same time, or "auto" (default: 4)
 
+OPTIONS OF "MIX"
+----------------
+
+  Pieces (give one or more; not a cartridge and a disc together)
+        --box <profile>        Box
+        --cartridge <profile>  Cartridge
+        --disc <profile>       Disc
+        --no-marquee           Leave out the marquee
+        --no-screenshot        Leave out the screenshot
+
+  Files
+    -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
+    -o, --output <dir>         Folder for the mixes (default: data/output/mixes)
+        --screenshots-dir <dir>  Folder with the screenshots
+                               (default: data/inputs/screenshots)
+
+  Colors and effects
+        --box-color <RRGGBB>   Color of the plastic of the box
+        --box-rgb <R,G,B>      Color of a box without plastic, 0 to 5
+        --cartridge-color <RRGGBB>  Color of the plastic of the cartridge
+        --disc-color <RRGGBB>  Color of the ring of the disc
+        --no-shadow            No shadow behind the pieces
+        --no-frame             No frame around the screenshot
+
+  These options of "render" are also for "mix":
+    --marquees-dir, --labels-dir, --discs-dir, --output-format,
+    --skip-existing, --cover-fit, --template-opacity, --warp-kernel,
+    --blur-radius, --darken, --no-logos, --no-game-logo, --no-fixed-logos,
+    --spine-title, --title-names, --title-font, --test, --dry-run, --workers
+
 OPTIONS OF "CHECK"
 ------------------
 
@@ -148,6 +186,9 @@ EXAMPLES
   # A white DVD case and a red cartridge
   box3d render -p dvd --plastic-color f4f4f4
   box3d render -p gb-cart --plastic-color c02020
+
+  # A DVD case, its disc, the marquee and a screenshot in one picture
+  box3d mix --box dvd --disc dvd-disc
 
   # Look at one box before you make all boxes
   box3d render -p mvs --test

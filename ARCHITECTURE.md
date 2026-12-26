@@ -27,7 +27,7 @@ flowchart TD
     U2([Window]) --> GUI
     subgraph entry [Entry points]
         CLI["cli/<br/>options, messages, first start"]
-        GUI["gui/<br/>Control and Designer tabs"]
+        GUI["gui/<br/>Control, Designer and Mix tabs"]
     end
     CLI --> CORE
     GUI --> CORE
@@ -61,9 +61,11 @@ flowchart LR
         app[app.py]
         control[control_tab.py]
         designer[designer_tab.py]
+        mixtab[mix_tab.py]
         canvas[designer_engine.py]
         forms[forms.py]
         picker[profile_picker.py]
+        panel[batch_panel.py]
         widgets[widgets.py]
         jobs[jobs.py]
     end
@@ -81,18 +83,22 @@ flowchart LR
         blend[blending.py]
         title[title.py]
         ground[ground.py]
+        mix[mix.py]
         meas[measure.py]
     end
     main --> boot & im & diag
     main --> registry & pipeline
-    app --> control & designer
-    control --> forms & picker & widgets & jobs
+    app --> control & designer & mixtab
+    control --> forms & picker & widgets & jobs & panel
+    mixtab --> control & widgets & jobs & panel
+    mixtab --> pipeline
     designer --> canvas & widgets & jobs
     control --> registry & pipeline
     designer --> registry & pipeline
     registry --> models
     pipeline --> models & triage & titles
-    pipeline --> compositor & meas
+    pipeline --> compositor & meas & mix
+    mix --> blend & ground
     compositor --> spine & persp & blend & title & ground
     spine --> blend
     ground --> blend
@@ -100,9 +106,9 @@ flowchart LR
 
 | Module | Task |
 |---|---|
-| `core/models.py` | Data types: `Profile`, `RenderOptions`, `CoverResult`, `RenderSummary` |
+| `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `CoverResult`, `RenderSummary` |
 | `core/registry.py` | Finds the profiles and examines each `profile.json` |
-| `core/pipeline.py` | Batch, preview, cover check, and all reads and writes of images |
+| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes. Batch, preview, cover check, and all reads and writes of images |
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
@@ -111,6 +117,7 @@ flowchart LR
 | `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color |
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
+| `engine/mix.py` | `compose_mix()` puts the finished pieces of one game on one picture |
 | `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |
 
 ---
@@ -153,6 +160,18 @@ The result is visible where the spine, the cover or the template is visible.
 **Ground.** `add_ground()` finds the lowest visible pixel in each column. Thus the shadow follows the base of
 any box, and a profile does not need more data.
 
+**Mix.** `MixPipeline` has one `RenderPipeline` for the box and one for the cartridge or the disc. Thus a piece in a
+mix is the same as the piece from `box3d render`, but without the shadow and the reflection on the ground:
+
+```mermaid
+flowchart LR
+    COVER[/Cover/] --> B["RenderPipeline<br/>box"] --> MIX
+    COVER --> M["RenderPipeline<br/>cartridge or disc"] --> MIX
+    MARQUEE[/Marquee/] --> MIX
+    SHOT[/Screenshot/] --> MIX["compose_mix()<br/>size, position, shadow, frame"]
+    MIX --> OUT[/"Mix, 1440 × 1080"/]
+```
+
 ---
 
 ## 4. A batch from the command line
@@ -188,7 +207,8 @@ sequenceDiagram
 - `_validate()` stops the batch before the first cover if a file or a folder is not correct.
 - All images between these steps stay in memory. There are no temporary images on the disk.
 - box3d writes the result to a `.tmp` file and then renames it. Thus a crash cannot leave a damaged box.
-- The window uses the same class. `render_preview()` returns the pixels of one box and writes nothing.
+- `RenderPipeline` and `MixPipeline` have the same base, `_Batch`: the sequence, the files and the errors.
+- The window uses the same classes. `render_preview()` returns the pixels of one box and writes nothing.
 
 ---
 
@@ -382,13 +402,16 @@ flowchart TD
     APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py"]
     APP --> DT["designer_tab.py"]
     CT --> FO["forms.py<br/>one Form for each type"]
-    CT --> CL["CoverList"]
+    APP --> MT["mix_tab.py"]
+    MT -- "folders, profiles, options" --> CT
+    CT & MT --> CL["CoverList"]
+    CT & MT --> BP["BatchPanel"]
     CT --> PP["PreviewPane"]
     CT --> PI["ProfilePicker"]
-    DT --> PP
+    DT & MT --> PP
     DT --> PI
     DT --> DE["designer_engine.py<br/>drag, zoom, hit test"]
-    CT & DT --> J["jobs.py<br/>in_background()"]
+    CT & DT & MT --> J["jobs.py<br/>in_background()"]
     J --> PL["core/pipeline.py"]
 ```
 
@@ -415,6 +438,7 @@ sequenceDiagram
 - The batch runs in its own thread. It sends each result through a queue, and the window reads the queue every 100 ms.
 - A thread that uses ImageMagick is not a daemon thread. Python would stop a daemon thread during an operation,
   and that crashed the program.
+- The Mix tab keeps no profiles and no options of a type. It asks the Control tab for them, each time that it shows a mix.
 - The Designer keeps all values that you can change in one state. Undo, redo and the "not saved" mark compare states.
 - `designer_engine.py` contains no CustomTkinter widgets. Thus the tests can use it without the full window.
 - Pillow only shows images in the window. Tk cannot show ImageMagick images directly.

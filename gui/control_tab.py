@@ -11,14 +11,10 @@ from __future__ import annotations
 
 import logging
 import os
-import platform
 import queue
-import subprocess
 import sys
 import threading
-import time
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -40,19 +36,20 @@ from core.pipeline import (                          # noqa: E402
     RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
 from core.registry import ProfileRegistry            # noqa: E402
-from core.version import __version__                  # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
 
+from .batch_panel import BatchPanel, clock           # noqa: E402
 from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
     _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
 from .forms import Form                          # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
-from .jobs import in_background, system_environment                  # noqa: E402
+from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
-    ColorField, CoverList, PreviewPane, ValueSlider, button, dropdown, fitted, row, section, switch, switches,
+    ColorField, CoverList, PreviewPane, ValueSlider, browse_folder, button, count_covers, dropdown, fitted,
+    path_row, row, section, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
@@ -60,17 +57,6 @@ log = logging.getLogger(__name__)
 _SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
 _SAMPLE_LOGO  = Path(__file__).with_name("sample_logo.webp")
 _IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
-
-
-def _clock(seconds: float) -> str:
-    """12.3 → ``0:12``; 3725 → ``1:02:05``."""
-    minutes, s = divmod(int(seconds), 60)
-    hours, m   = divmod(minutes, 60)
-    return f"{hours}:{m:02}:{s:02}" if hours else f"{m}:{s:02}"
-
-
-def _covers(number: int) -> str:
-    return f"{number} cover{'' if number == 1 else 's'}"
 
 
 class ControlTab:
@@ -90,8 +76,6 @@ class ControlTab:
         self._rendering    = False
         self._cancel_event = threading.Event()
         self._queue: queue.Queue[dict] = queue.Queue()
-        self._started      = 0.0            # time.monotonic() when the work began
-        self._progress     = (0, 0)         # covers done, total
         self._failed: dict[tuple[str, str], str] = {}   # type, CoverResult.stem → reason; for the retry
         self._making: list[str] = []        # types in this batch
         self._current_format  = "webp"
@@ -102,6 +86,7 @@ class ControlTab:
         self._skipped:      dict[str, str]        = {}
         self._pictures:     dict[str, Image.Image] = {}
         self._picker: ProfilePicker | None = None
+        self.on_picture: Callable[[str], None] = lambda name: None   # the picture of a profile is ready
 
         # Delayed work: started when the user stops typing or sliding
         self._timers: dict[str, str] = {}
@@ -201,24 +186,15 @@ class ControlTab:
         paths = section(left, "Paths")
         self._path_rows: dict[str, ctk.CTkFrame] = {}
         for label, var, browse in [
-            ("Covers",     self._covers_var,   self._browse_dir),
-            *(("Output",   form.output,        self._browse_dir) for form in self._forms.values()),
-            ("Marquees",   self._marquees_var, self._browse_dir),
-            ("Labels",     self._labels_var,   self._browse_dir),
-            ("Disc art",   self._discs_var,    self._browse_dir),
+            ("Covers",     self._covers_var,   browse_folder),
+            *(("Output",   form.output,        browse_folder) for form in self._forms.values()),
+            ("Marquees",   self._marquees_var, browse_folder),
+            ("Labels",     self._labels_var,   browse_folder),
+            ("Disc art",   self._discs_var,    browse_folder),
             ("Names list", self._names_var,    self._browse_names),
         ]:
-            line = row(paths)
             kind = next((f.kind for f in self._forms.values() if f.output is var), "")
-            self._path_rows[label + kind] = line
-            ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=66, anchor="w").pack(side="left")
-            button(line, "…", lambda b=browse, v=var: b(v), width=28, height=26).pack(side="right", padx=(6, 0))
-            entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
-                                 border_width=1, text_color=_TEXT, font=F(12))
-            entry.pack(side="left", fill="x", expand=True)
-            # The end of a long path says more than its beginning.
-            entry.bind("<Configure>", lambda _e, e=entry: e.xview_moveto(1), add="+")
-            entry.bind("<FocusOut>",  lambda _e, e=entry: e.xview_moveto(1), add="+")
+            self._path_rows[label + kind] = path_row(paths, label, var, browse)
 
         header = ctk.CTkFrame(left, fg_color="transparent")
         header.pack(fill="x", padx=12, pady=(8, 4))
@@ -263,52 +239,10 @@ class ControlTab:
         self._preview = PreviewPane(centre)
         self._preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
 
-        bar = ctk.CTkFrame(centre, fg_color=_PANEL, corner_radius=10)
-        bar.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 12))
-        bar.grid_columnconfigure(1, weight=1)
-
-        self._head_lbl = ctk.CTkLabel(bar, text="", font=F(15, "bold"), text_color=_TEXT, height=24)
-        self._head_lbl.grid(row=0, column=0, sticky="w", padx=(14, 8), pady=(10, 0))
-        self._failed_lbl = ctk.CTkLabel(bar, text="", font=F(15, "bold"), text_color=_ERROR, height=24)
-        self._failed_lbl.grid(row=0, column=1, sticky="w", pady=(10, 0))
-        self._elapsed_lbl = ctk.CTkLabel(bar, text="", font=F(12), text_color=_DIM, height=18)
-        self._elapsed_lbl.grid(row=1, column=0, columnspan=2, sticky="w", padx=14)
-
-        self._bar     = bar
-        self._actions = ctk.CTkFrame(bar, fg_color="transparent")
-        self._btn_render = ctk.CTkButton(
-            self._actions, height=42, width=130, corner_radius=6, font=F(15, "bold"), border_width=1)
-        self._btn_render.pack(side="right")
-        button(self._actions, "Open output", self._open_output_folder, height=32).pack(side="right", padx=8)
-        button(self._actions, "Save log…", self._save_log, height=32).pack(side="right")
-        self._btn_retry = button(bar, "", self._retry_failed, height=32)
-        self._btn_retry.grid(row=0, column=2, rowspan=2, padx=(0, 14), pady=(10, 0), sticky="e")
-        self._btn_retry.grid_remove()
-        bar.bind("<Configure>", self._place_actions)
-
-        self._progress_bar = ctk.CTkProgressBar(bar, height=6, progress_color=_ACCENT, fg_color=_BORDER)
-        self._progress_bar.set(0)
-        self._progress_bar.grid(row=3, column=0, columnspan=4, sticky="ew", padx=14, pady=10)
-
-        self._log_box = ctk.CTkTextbox(
-            bar, height=96, fg_color=_BG, text_color=_DIM, border_width=1, border_color=_BORDER,
-            corner_radius=6, wrap="none", state="disabled", font=F(12),
-        )
-        self._log_box.grid(row=4, column=0, columnspan=4, sticky="ew", padx=14, pady=(0, 12))
-        self._log_box.tag_config("error", foreground=_ERROR)
-        self._log_box.tag_config("warn",  foreground=_WARN)
-        self._show_start_button()
-
-    def _place_actions(self, _event: object = None) -> None:
-        """Buttons beside the text, or below it when the window is narrow or the text large."""
-        scale = ctk.ScalingTracker.get_widget_scaling(self._bar)
-        text  = 320 * get_scale() * scale
-        if self._btn_retry.winfo_manager():
-            text += self._btn_retry.winfo_reqwidth()
-        if self._bar.winfo_width() >= self._actions.winfo_reqwidth() + text:
-            self._actions.grid(row=0, column=3, rowspan=2, columnspan=1, padx=(0, 14), pady=(10, 0), sticky="e")
-        else:
-            self._actions.grid(row=2, column=0, rowspan=1, columnspan=4, padx=14, pady=(6, 0), sticky="e")
+        self._bar = BatchPanel(centre, self._start_render, self._cancel_render, self._retry_failed,
+                               lambda: self._last_output.get(self._kind) or Path(self._form.output.get()))
+        self._bar.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 12))
+        self._log = self._bar.log
 
     def _fit_columns(self) -> None:
         """Wider side columns for larger text."""
@@ -316,11 +250,6 @@ class ControlTab:
         self._left.configure(width=round(316 * grow))
         for panel in self._right.values():
             panel.configure(width=round(344 * grow))
-
-    def _show_start_button(self) -> None:
-        self._btn_render.configure(
-            state="normal", text="Start render", command=self._start_render,
-            fg_color=_ACCENT, hover_color="#7df4ff", border_color=_ACCENT, text_color="#06222a")
 
     # =========================================================================
     # Right: options
@@ -459,6 +388,26 @@ class ControlTab:
     def profile_file(self, name: str) -> Path:
         return self._profiles_map[name].root / "profile.json"
 
+    # ── For the Mix tab ──────────────────────────────────────────────────
+
+    @property
+    def folders(self) -> tuple[str, str]:
+        """The folders of the covers and of the marquees, as typed."""
+        return self._covers_var.get().strip(), self._marquees_var.get().strip()
+
+    def form(self, kind: str) -> Form:
+        return self._forms[kind]
+
+    def picture(self, name: str) -> Image.Image | None:
+        """The picture of a profile, when it is ready.  Later, ``on_picture`` tells its name."""
+        return self._pictures.get(name)
+
+    def pipeline(self, kind: str, output: str) -> RenderPipeline:
+        """Make *kind* with its options.  Raises ``ValueError`` with a message for the user."""
+        return self._build_pipeline(self._forms[kind], output=output)
+
+    # ── For the Designer tab ─────────────────────────────────────────────────
+
     @property
     def chosen_cover(self) -> Path | None:
         cover = self._covers.selected
@@ -498,12 +447,18 @@ class ControlTab:
 
     def _select_profile(self, name: str) -> None:
         """Choose the profile of its type, to make this type and to show it."""
+        self._kind = self._profiles_map[name].kind
+        self._form.make.set(True)
+        self.choose_profile(name)
+
+    def choose_profile(self, name: str) -> None:
+        """Choose the profile of its type.  The mix uses it too."""
         form = self._forms[self._profiles_map[name].kind]
         if name != form.profile.get():
             form.plastic.set("auto")   # each profile starts with its own color
         form.profile.set(name)
-        form.make.set(True)
-        self._show_kind(form.kind)
+        if form.kind == self._kind:
+            self._show_kind(form.kind)
         self._load_pictures([name])
 
     def _show_kind(self, kind: str) -> None:
@@ -550,7 +505,8 @@ class ControlTab:
                 {n: p for n, p in self._profiles_map.items() if p.kind == form.kind}
             for form in self._forms.values() if kind in (None, form.kind)}
         self._picker = ProfilePicker(
-            parent, title, groups, self._skipped, self._form.profile.get(),
+            parent, title, groups, self._skipped,
+            self._forms[kind or self._kind].profile.get(),
             on_choose=on_choose, on_edit=on_edit, on_reload=reload)
         for name, image in self._pictures.items():
             self._picker.set_picture(name, image)
@@ -581,6 +537,7 @@ class ControlTab:
                     self._kind_rows[profile.kind]["picture"].configure(image=fitted(image, 46, 46))
                 if self._picker is not None and self._picker.winfo_exists():
                     self._picker.set_picture(name, image)
+                self.on_picture(name)
             self._load_pictures(rest)
 
         if name in self._pictures:
@@ -615,18 +572,11 @@ class ControlTab:
                 note, action = ("saved in the profile", "Remove") if path else (empty, "Choose…")
             parts["note"].configure(text=note)
             parts["button"].configure(text=action)
-            picture = None
-            if path is not None:
-                try:
-                    with Image.open(path, formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
-                        picture = fitted(img.convert("RGBA"), 50, 26)
-                except Exception as exc:
-                    log.warning("Cannot show %s: %s", path, exc)
-            parts["picture"].configure(image=picture or "", text="" if picture else "?" if path else "none")
+            show_file(parts["picture"], path, 50, 26)
 
     def _change_logo(self, slot: str) -> None:
         if slot == "game":
-            self._browse_dir(self._marquees_var)
+            browse_folder(self._marquees_var)
             return
         profile = self._profile
         if profile is None:
@@ -663,39 +613,11 @@ class ControlTab:
     # Filesystem helpers
     # =========================================================================
 
-    def _browse_dir(self, var: ctk.StringVar) -> None:
-        current = var.get()
-        initial = current if Path(current).is_dir() else str(Path.home())
-        chosen  = filedialog.askdirectory(initialdir=initial)
-        if chosen:
-            var.set(chosen)
-
     def _browse_names(self, var: ctk.StringVar) -> None:
         chosen = filedialog.askopenfilename(
             filetypes=[("Names list", "*.xml *.dat"), ("All files", "*")])
         if chosen:
             var.set(chosen)
-
-    def _open_output_folder(self) -> None:
-        path   = self._last_output.get(self._kind) or Path(self._form.output.get())
-        if not path.is_dir():
-            messagebox.showinfo("Info", f"Directory not found:\n{path}")
-            return
-        path = path.resolve()
-
-        def work() -> None:
-            system = platform.system()
-            if system == "Windows":
-                os.startfile(str(path))                        # type: ignore[attr-defined]
-            else:
-                subprocess.run(["open" if system == "Darwin" else "xdg-open", str(path)], check=True,
-                               env=system_environment(), stdin=subprocess.DEVNULL)
-
-        def done(error: object) -> None:
-            if error:
-                messagebox.showerror("Error", f"Cannot open the folder:\n{path}\n\n{error}")
-
-        in_background(self._parent, work, done, daemon=True)   # it can wait until the folder is closed
 
     # =========================================================================
     # Startup diagnostic
@@ -712,37 +634,6 @@ class ControlTab:
                 self._log(f"✔  Engine: {get_backend_label(self._warp_kernel_var.get())}")
         except Exception as exc:
             self._log(f"⚠  Diagnostic error: {exc}")
-
-    # =========================================================================
-    # Log helpers
-    # =========================================================================
-
-    def _log(self, text: str, tag: str | None = None) -> None:
-        self._log_box.configure(state="normal")
-        self._log_box.insert("end", text + "\n", tag)
-        self._log_box.see("end")
-        self._log_box.configure(state="disabled")
-
-    def _clear_log(self) -> None:
-        self._log_box.configure(state="normal")
-        self._log_box.delete("1.0", "end")
-        self._log_box.configure(state="disabled")
-
-    def _save_log(self) -> None:
-        """Write the messages to a text file; the next batch removes them from the window."""
-        now    = datetime.now()
-        chosen = filedialog.asksaveasfilename(
-            title="Save the log", initialfile=f"box3d-log-{now:%Y-%m-%d-%H%M}.txt",
-            defaultextension=".txt", filetypes=[("Text", "*.txt")])
-        if not chosen:
-            return
-        head = f"box3d v{__version__}  ·  {platform.platform()}  ·  {now:%Y-%m-%d %H:%M}\n\n"
-        try:
-            Path(chosen).write_text(head + self._log_box.get("1.0", "end").strip() + "\n", encoding="utf-8")
-        except OSError as exc:
-            messagebox.showerror("Log not saved", str(exc))
-            return
-        self._log(f"✔  Log saved: {chosen}")
 
     # =========================================================================
     # Covers and marquees
@@ -777,7 +668,7 @@ class ControlTab:
             for cover in self._covers.marquees:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
             if not self._rendering:
-                self._head_lbl.configure(text=str(answer)) if failed else self._show_plan()
+                self._bar.head.configure(text=str(answer)) if failed else self._show_plan()
             self._refresh_logos()
             self._request_preview()
 
@@ -789,7 +680,7 @@ class ControlTab:
         if self._rendering or not number:
             return
         plan = [f"{number} {form.plural if number > 1 else form.kind}" for form in self._forms.values() if form.make.get()]
-        self._head_lbl.configure(text=f"{_covers(number)}: {', '.join(plan) or 'nothing to make'}")
+        self._bar.head.configure(text=f"{count_covers(number)}: {', '.join(plan) or 'nothing to make'}")
 
     def _cover_chosen(self, _cover: Path) -> None:
         self._refresh_logos()
@@ -838,8 +729,13 @@ class ControlTab:
     # Render
     # =========================================================================
 
-    def _build_pipeline(self, form: Form | None = None, only: set[str] | None = None) -> RenderPipeline:
-        """Read a form, or the one that the window shows.  Raises ``ValueError`` with a message for the user."""
+    def _build_pipeline(self, form: Form | None = None, only: set[str] | None = None,
+                        output: str | None = None) -> RenderPipeline:
+        """
+        Read a form, or the one that the window shows.
+
+        *output* replaces its output folder.  Raises ``ValueError`` with a message for the user.
+        """
         form    = form or self._form
         profile = self._profile_of(form)
         if profile is None:
@@ -849,7 +745,7 @@ class ControlTab:
             raise ValueError("Covers directory cannot be empty.")
         if not Path(covers).is_dir():
             raise ValueError(f"Covers directory does not exist:\n{covers}")
-        output = form.output.get().strip()
+        output = form.output.get().strip() if output is None else output.strip()
         if not output:
             raise ValueError("Output directory cannot be empty.")
 
@@ -926,8 +822,7 @@ class ControlTab:
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
         self._failed = {}
-        self._btn_retry.grid_remove()
-        self._place_actions()
+        self._bar.offer_retry(0)
         self._log(f"▶  Covers: {self._covers_var.get().strip()}")
         for kind, pipeline in pipelines.items():
             self._log(f"▶  {self._forms[kind].title}: {pipeline.profile.name}  →  {pipeline.output_dir}")
@@ -966,27 +861,18 @@ class ControlTab:
         self._queue.put({"type": "cancelled" if self._cancel_event.is_set() else "done", "reports": reports})
 
     def _set_busy(self, status: str) -> None:
-        """Reset the progress panel and turn the render button into Cancel."""
         self._rendering = True
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
         self._btn_copy.configure(state="disabled")
-        self._btn_render.configure(
-            state="normal", text="Cancel", command=self._cancel_render,
-            fg_color=_PANEL2, hover_color=_BORDER, border_color=_ERROR, text_color=_ERROR)
         self._on_status(status, _WARN)
-        self._progress_bar.set(0)
-        self._head_lbl.configure(text="Starting…")
-        self._failed_lbl.configure(text="")
-        self._started  = time.monotonic()
-        self._progress = (0, 0)
-        self._clear_log()
+        self._bar.begin()
 
     def _set_idle(self) -> None:
         self._rendering = False
         self._btn_check.configure(state="normal")
         self._btn_copy.configure(state="normal")
-        self._show_start_button()
+        self._bar.show_start()
         if self._preview_stale:
             self._request_preview()
 
@@ -1037,7 +923,7 @@ class ControlTab:
 
     def _cancel_render(self) -> None:
         self.stop()
-        self._btn_render.configure(state="disabled", text="Cancelling…")
+        self._bar.show_cancelling()
         self._on_status("● CANCELLING…", _WARN)
 
     def _poll_queue(self) -> None:
@@ -1055,38 +941,24 @@ class ControlTab:
         if latest is not None and self._rendering:
             self._show_finished(*latest)
         if self._rendering:
-            self._show_time()
+            self._bar.show_time()
             self._parent.after(100, self._poll_queue)
-
-    def _show_time(self) -> None:
-        """Time since the start and an estimate of what is left."""
-        elapsed     = time.monotonic() - self._started
-        done, total = self._progress
-        text        = _clock(elapsed)
-        if 0 < done < total:
-            text += f"  ·  about {_clock(elapsed / done * (total - done))} left"
-        self._elapsed_lbl.configure(text=text)
-
-    def _set_progress(self, done: int, total: int) -> None:
-        self._progress = (done, total)
-        self._head_lbl.configure(text=f"{done} / {total}  ·  {int(done / total * 100)}%")
-        self._progress_bar.set(done / total)
 
     def _handle_event(self, event: dict) -> None:
         etype = event["type"]
 
         if etype == "check_progress":
-            self._set_progress(event["done"], event["total"])
+            self._bar.set_progress(event["done"], event["total"])
         elif etype == "progress":
             self._show_result(event["kind"], event["result"])
-            self._set_progress(event["done"], event["total"])
+            self._bar.set_progress(event["done"], event["total"])
         elif etype == "checked":
             self._show_check(event["report"])
         elif etype in ("done", "cancelled"):
             self._show_summary(event["reports"], cancelled=etype == "cancelled")
         elif etype == "fatal":
             self._set_idle()
-            self._head_lbl.configure(text="Stopped")
+            self._bar.head.configure(text="Stopped")
             self._on_status("● ERROR", _ERROR)
             self._log(f"✘  {event['message']}", "error")
 
@@ -1098,7 +970,7 @@ class ControlTab:
         name = self._name_of(kind, result.stem)
         if result.status == "error":
             self._failed[kind, result.stem] = result.error or ""
-            self._failed_lbl.configure(text=f"{len(self._failed)} failed")
+            self._bar.failed.configure(text=f"{len(self._failed)} failed")
             self._log(f"✘  {name}: {result.error}", "error")
         else:
             icon = {"ok": "✔", "skip": "⊘", "dry": "◌"}[result.status]
@@ -1113,8 +985,8 @@ class ControlTab:
         self._set_idle()
         self._covers.set_problems({
             Path(path): found[0].split(" (")[0].split(" for ")[0] for path, found in report.problems.items()})
-        self._head_lbl.configure(text=f"{_covers(report.total)} checked")
-        self._elapsed_lbl.configure(text="")
+        self._bar.head.configure(text=f"{count_covers(report.total)} checked")
+        self._bar.note.configure(text="")
         self._on_status("● CHECKED" if report.clean else "● CHECKED (SEE LOG)", _OK if report.clean else _WARN)
         for line in report.lines():
             self._log(line, "warn" if line.startswith("⚠") else None)
@@ -1128,10 +1000,10 @@ class ControlTab:
         dry     = sum(r.dry for r in made)
         parts   = ([", ".join(ready) + " ready"] if ready else []) + \
                   [f"{n} {what}" for n, what in ((skipped, "skipped"), (dry, "dry run")) if n]
-        self._head_lbl.configure(text=", ".join(parts) or "Nothing rendered")
-        self._elapsed_lbl.configure(
+        self._bar.head.configure(text=", ".join(parts) or "Nothing rendered")
+        self._bar.note.configure(
             text=f"{sum(r.total for r in made)} in total, {'cancelled' if cancelled else 'finished'} "
-                 f"in {_clock(sum(r.elapsed_time for r in made))}")
+                 f"in {clock(sum(r.elapsed_time for r in made))}")
         for kind, report in reports.items():
             title = f"{self._forms[kind].title}: " if len(made) > 1 else ""
             if not report.total:   # the batch could not start: the reasons were not logged yet
@@ -1143,14 +1015,11 @@ class ControlTab:
             self._log("Failed:", "error")   # again: the lines above have scrolled away
             for (kind, stem), reason in self._failed.items():
                 self._log(f"✘  {self._name_of(kind, stem)}: {reason}", "error")
-            self._btn_retry.configure(text=f"Retry failed ({len(self._failed)})")
-            self._btn_retry.grid()
-            self._bar.update_idletasks()
-            self._place_actions()
+            self._bar.offer_retry(len(self._failed))
         if cancelled:
             self._on_status("● CANCELLED", _WARN)
             return
-        self._progress_bar.set(1.0)
+        self._bar.fill()
         ok = not any(r.errors or r.breaker_tripped for r in made)
         self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
 

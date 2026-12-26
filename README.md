@@ -13,6 +13,7 @@ Put your covers in a folder and select a box type. box3d makes one box for each 
 You can use a desktop window or the command line.
 
 - **14 box types, 10 cartridges and 3 discs.** Each one is a profile. You can make your own profiles.
+- **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
@@ -78,9 +79,19 @@ box3d check  -p dvd                                        # find covers that gi
 box3d render -p dvd --test                                 # make one box and look at it
 box3d render -p dvd --shadow --reflection --spine-title    # effects and game title
 box3d render -p dvd --skip-existing                        # make only the new boxes
+box3d mix --box snes --cartridge snes-cart                 # one picture with all the pieces of a game
 ```
 
 The [user guide](docs/user-guide.md) shows each option with a picture.
+
+---
+
+## Mixes
+
+A mix shows a game in one picture. The background is transparent, and each picture is 1440 × 1080 pixels.
+Make it in the **Mix** tab, or with `box3d mix`. The [user guide](docs/user-guide.md#mix) tells you how.
+
+![Mixes with a box, a cartridge or a disc, a marquee and a screenshot](docs/images/mix.webp)
 
 ---
 
