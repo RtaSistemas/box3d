@@ -108,7 +108,7 @@ class ProfileGeometry:
     cover_h: int
 
     # Warp targets on the template canvas
-    spine_quad: Quad | None   # None = only a cover face, e.g. the label of a cartridge
+    spine_quad: Quad | None   # None = only a cover face: a cartridge or a disc
     cover_quad: Quad
 
     # Sampling behaviour
@@ -129,8 +129,8 @@ class ProfileGeometry:
     # Opacity of the black layer over the blurred cover on the spine (0–255).
     spine_darken:      int = 180
 
-    # Space for the game logo on the label of a cartridge.  It is used when the shape of
-    # the cover does not suit the label; the cover is then a blurred background.
+    # Space for the game logo on a label or a disc; the cover is then a blurred background.
+    # On a label it is used only when the shape of the cover does not suit it.
     cover_logo:        LogoSlot | None = None
 
     def __post_init__(self):
@@ -189,7 +189,7 @@ class SpineLayout:
 
 
 # Type of a profile → its folder in ``profiles/``.  Each profile has one type.
-KIND_FOLDERS: dict[str, str] = {"box": "boxes", "cartridge": "cartridges"}
+KIND_FOLDERS: dict[str, str] = {"box": "boxes", "cartridge": "cartridges", "disc": "discs"}
 
 
 @dataclass(frozen=True)
@@ -223,8 +223,13 @@ class Profile:
 
     @property
     def uses_labels(self) -> bool:
-        """True when a real label can replace the cover."""
-        return self.kind == "cartridge"
+        """True when a real label, or the real art of a disc, can replace the cover."""
+        return self.kind != "box"
+
+    def needs_logo(self, width: int, height: int) -> bool:
+        """True when the game logo goes over the blurred cover.  On a disc, the hole would cut the title."""
+        geom = self.geometry
+        return geom.cover_logo is not None and (self.kind == "disc" or geom.needs_logo(width, height))
 
 
 # ---------------------------------------------------------------------------

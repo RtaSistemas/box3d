@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
@@ -386,7 +387,10 @@ def check_covers(
                 pool.shutdown(wait=False, cancel_futures=True)
                 break
 
-    report = build_report(stats, unreadable, profile.geometry)
+    geom = profile.geometry
+    if profile.kind == "disc":   # without a marquee, the disc shows the cover itself: it must be good
+        geom = replace(geom, cover_logo=None)
+    report = build_report(stats, unreadable, geom)
     if copy_small is not None and not (stop_event is not None and stop_event.is_set()):
         report.copied = _copy_small(report.small, covers_dir, copy_small)
     return report
@@ -420,7 +424,7 @@ class RenderPipeline:
         options:      RenderOptions,
         logo_paths:     dict[str, Path | None] | None = None,
         marquees_dir:   Path | None = None,
-        labels_dir:     Path | None = None,       # real labels, for profiles without a spine
+        labels_dir:     Path | None = None,       # real labels, or the real art of discs
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
@@ -440,8 +444,8 @@ class RenderPipeline:
         self._skip_fixed_logos = no_logos or no_fixed_logos
         self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
         self._lock  = Lock()
-        # Without the name of the game, a label with a blurred cover says nothing.
-        self._titles = (profile.geometry.cover_logo is not None if options.spine_title is None
+        # Without the name of the game, a label with a blurred cover says nothing.  A disc shows the cover.
+        self._titles = (profile.kind != "disc" and profile.geometry.cover_logo is not None if options.spine_title is None
                         else options.spine_title)
         self._names: dict[str, str] = {}   # filled by run() from options.title_names
 

@@ -77,15 +77,15 @@ The program with windows is box3d-gui. It also has the profile editor.
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
     # --- Render ---
-    render_p = subparsers.add_parser("render", help="Make a 3D box or a cartridge from each cover")
+    render_p = subparsers.add_parser("render", help="Make a 3D box, a cartridge or a disc from each cover")
     render_p.add_argument("--profile", "-p", required=True,
-                          help="Profile name. The profile sets the type: for example, snes makes boxes and "
-                               "snes-cart makes cartridges (see: box3d profiles list)")
+                          help="Profile name. The profile sets the type: for example, snes makes boxes, "
+                               "snes-cart makes cartridges and cd-disc makes discs (see: box3d profiles list)")
     render_p.add_argument("--input", "-i", type=str,
                           help="Folder with the covers (default: data/inputs/covers)")
     render_p.add_argument("--output", "-o", type=str,
                           help="Output folder (default: data/output/converted for boxes, "
-                               "data/output/cartridges for cartridges)")
+                               "data/output/cartridges for cartridges, data/output/discs for discs)")
     render_p.add_argument("--blur-radius", "-b", type=int, default=20,
                           help="Blur of the spine background, 0-100 (default: 20)")
     render_p.add_argument("--darken", "-d", type=int,
@@ -94,7 +94,7 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
                                "(default: 1,1,1)")
     render_p.add_argument("--plastic-color", type=str, metavar="RRGGBB",
-                          help="Color of the plastic of a case or a cartridge, for example c02020 "
+                          help="Color of the plastic of a case or a cartridge, or of the ring of a disc, for example c02020 "
                                "(default: set by the profile)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Part of the cover that makes the spine background (default: set by the profile)")
@@ -115,13 +115,13 @@ The program with windows is box3d-gui. It also has the profile editor.
     render_p.add_argument("--reflection", action="store_true",
                           help="Add a reflection below the box (the picture becomes larger)")
     render_p.add_argument("--no-logos", "-l", action="store_true",
-                          help="Do not draw logos on the spine or on the label")
+                          help="Do not draw logos on the spine, the label or the disc")
     render_p.add_argument("--no-game-logo", action="store_true",
                           help="Do not draw the game logo; keep the top and bottom logos")
     render_p.add_argument("--no-fixed-logos", action="store_true",
                           help="Do not draw the top and bottom logos; keep the game logo")
     render_p.add_argument("--spine-title", action="store_true",
-                          help="Write the game title on a spine that has no game logo (cartridges always do)")
+                          help="Write the game title on a spine or a disc that has no game logo (cartridges always do)")
     render_p.add_argument("--title-names", type=str,
                           help="gamelist.xml or MAME DAT (XML) file with the full game names "
                                "(also sets --spine-title)")
@@ -136,6 +136,9 @@ The program with windows is box3d-gui. It also has the profile editor.
     render_p.add_argument("--labels-dir", type=str,
                           help="Folder with real labels for cartridges. A label replaces the cover with the "
                                "same file name (default: data/inputs/labels)")
+    render_p.add_argument("--discs-dir", type=str,
+                          help="Folder with the real art of discs. It replaces the cover with the "
+                               "same file name (default: data/inputs/discs)")
     render_p.add_argument("--output-format", "-f", choices=["webp", "png"],
                           default="webp", help="File format of the boxes (default: webp)")
     render_p.add_argument("--skip-existing", "-s", action="store_true",
@@ -227,7 +230,11 @@ _ONLY_FOR = {
     "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
                   "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo"},
     "cartridge": {"labels_dir": "--labels-dir"},
+    "disc":      {"discs_dir": "--discs-dir"},
 }
+
+# Default folder of each type in data/output
+_OUTPUT = {"box": "converted", "cartridge": "cartridges", "disc": "discs"}
 
 
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
@@ -239,7 +246,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
     covers_dir = Path(args.input)  if args.input  else _DATA / "inputs"  / "covers"
     output_dir = Path(args.output) if args.output else (
-        _DATA / "output" / ("cartridges" if profile.kind == "cartridge" else "converted"))
+        _DATA / "output" / _OUTPUT[profile.kind])
 
     for kind, options_of_kind in _ONLY_FOR.items():
         wrong = [option for name, option in options_of_kind.items() if getattr(args, name, None)]
@@ -313,6 +320,9 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         dry_run          = args.dry_run,
     )
 
+    # Real art of a disc or real labels; a box uses neither.
+    art = (args.discs_dir, "discs") if profile.kind == "disc" else (args.labels_dir, "labels")
+
     from core.pipeline import RenderPipeline, write_atomic
     pipeline = RenderPipeline(
         profile        = profile,
@@ -321,7 +331,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         options        = options,
         logo_paths     = logo_paths,
         marquees_dir   = marquees_dir,
-        labels_dir     = Path(args.labels_dir) if args.labels_dir else _DATA / "inputs" / "labels",
+        labels_dir     = Path(art[0]) if art[0] else _DATA / "inputs" / art[1],
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
@@ -389,7 +399,7 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
 
 def cmd_profiles_list(registry: ProfileRegistry) -> int:
-    for kind, title in (("box", "3D boxes"), ("cartridge", "Cartridges")):
+    for kind, title in (("box", "3D boxes"), ("cartridge", "Cartridges"), ("disc", "Discs")):
         print(f"\n{title}:")
         for name in registry.names(kind):
             prof = registry.get(name)

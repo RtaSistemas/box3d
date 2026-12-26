@@ -108,7 +108,7 @@ class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES}
+        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES, *TestDiscs.NAMES}
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -2797,8 +2797,9 @@ class TestProfileTypes:
     def test_each_type_has_its_folder(self):
         reg = ProfileRegistry(PROFILES).load()
         assert set(reg.names("cartridge")) == set(CARTRIDGES)
-        assert sorted(reg.names("box") + reg.names("cartridge")) == reg.names()
-        assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges"}[p.kind] for p in reg.all())
+        assert reg.names("disc") == ["cd-disc", "dvd-disc", "mini-disc"]
+        assert sorted(reg.names("box") + reg.names("cartridge") + reg.names("disc")) == reg.names()
+        assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges", "disc": "discs"}[p.kind] for p in reg.all())
 
     def test_a_profile_in_the_wrong_place_is_reported(self, tmp_path):
         for source, target in (("boxes/mvs", "cartridges/a"), ("cartridges/n64-cart", "boxes/b"), ("boxes/dvd", "dvd")):
@@ -2840,7 +2841,9 @@ class TestProfileTypes:
     @pytest.mark.parametrize("profile, option, refused", [
         ("snes-cart", ["--no-spine"], True), ("snes-cart", ["--spine-source", "left"], True),
         ("snes-cart", ["--top-logo", "x.png"], True), ("snes-cart", ["--no-logos"], False),
-        ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False)])
+        ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False),
+        ("cd-disc", ["--discs-dir", "x"], False), ("cd-disc", ["--labels-dir", "x"], True), ("cd-disc", ["--no-spine"], True),
+        ("mvs", ["--discs-dir", "x"], True), ("snes-cart", ["--discs-dir", "x"], True)])
     def test_options_of_the_other_type_are_refused(self, tmp_path, caplog, profile, option, refused):
         from cli.main import build_parser, cmd_render
         args = build_parser().parse_args(["render", "-p", profile, "-i", str(ASSETS), "-o", str(tmp_path / "out"),
@@ -2848,17 +2851,18 @@ class TestProfileTypes:
         assert cmd_render(args, ProfileRegistry(PROFILES).load()) == int(refused)
         assert ("These options are only for a" in caplog.text and option[0] in caplog.text) is refused
 
-    def test_the_two_types_do_not_share_the_output_folder(self, tmp_path, monkeypatch):
+    def test_the_types_do_not_share_the_output_folder(self, tmp_path, monkeypatch):
         """The box and the cartridge of a game have the same file name: one replaced the other."""
         import cli.main as cm
         monkeypatch.setattr(cm, "_DATA", tmp_path)
         (tmp_path / "in").mkdir()
         shutil.copy(ASSETS / "cover.webp", tmp_path / "in" / "game.webp")
-        for profile in ("mvs", "nes-cart"):
+        for profile in ("mvs", "nes-cart", "cd-disc"):
             args = cm.build_parser().parse_args(["render", "-p", profile, "-i", str(tmp_path / "in")])
             assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
         assert (tmp_path / "output" / "converted" / "game.webp").exists()
         assert (tmp_path / "output" / "cartridges" / "game.webp").exists()
+        assert (tmp_path / "output" / "discs" / "game.webp").exists()
 
 
 class TestLogoFormats:
@@ -2873,6 +2877,75 @@ class TestLogoFormats:
             logo.touch()
             assert auto_logo(tmp_path / "assets", "logo_top") == profile_logo(profile, "top") == logo
             logo.unlink()
+
+
+class TestDiscs:
+    """A round face with a hole: the marquee, or the cover, or the real art."""
+
+    RED, BLUE = (200, 30, 30, 255), (30, 30, 200, 255)
+    NAMES = ["cd-disc", "dvd-disc", "mini-disc"]
+
+    def render(self, tmp_path, name="cd-disc", size=(700, 1000), **kwargs):
+        from core.pipeline import RenderPipeline, _decode
+        (tmp_path / "covers").mkdir(exist_ok=True)
+        solid(size, self.RED).save(filename=str(tmp_path / "covers" / "game.png"))
+        options = kwargs.pop("options", RenderOptions(output_format="png"))
+        pipe = RenderPipeline(ProfileRegistry(PROFILES).load().get(name), tmp_path / "covers", tmp_path / "out",
+                              options, marquees_dir=tmp_path / "marquees", **kwargs)
+        return pixels(_decode(pipe.render_test()[1], "test")).astype(int)
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_the_disc_is_round_and_has_a_hole(self, tmp_path, name):
+        out = self.render(tmp_path, name)
+        h, w = out.shape[:2]
+        assert w == h and out[h // 2, w // 2, 3] == 0 and out[30, 30, 3] == 0
+        art = out[h // 2, w - 200]
+        assert art[3] == 255 and art[0] > 180 and art[1] < 90           # the sharp cover, not darkened
+        ring = out[h // 2, w // 2 + round(w / 2 * (9 / (40 if name == "mini-disc" else 60)))]
+        assert 100 < ring[3] < 255 and np.ptp(ring[:3]) < 30            # clear plastic
+        # Without the light, the picture is the same on both sides.
+        assert abs(out[..., 3] - out[:, ::-1, 3]).max() <= 3 and abs(out[..., 3] - out[::-1, :, 3]).max() <= 3
+
+    def test_the_marquee_goes_over_every_cover(self, tmp_path):
+        """A square cover fits a label, but the hole of a disc would cut its title."""
+        (tmp_path / "marquees").mkdir()
+        solid((400, 100), self.BLUE).save(filename=str(tmp_path / "marquees" / "game.png"))
+        for size in ((700, 1000), (1000, 1000)):
+            out = self.render(tmp_path, size=size)
+            blue = out[..., 2] > 150
+            blue &= out[..., 0] < 100
+            rows = np.flatnonzero(blue.any(axis=1))
+            assert 40 < rows[0] and rows[-1] < 820 - 18 / 60 * 800      # above the clear ring
+            assert out[1200, 820, 0] < 160                              # the cover is darker behind it
+
+    def test_the_title_only_when_it_is_asked_for(self, tmp_path):
+        plain  = self.render(tmp_path)
+        titled = self.render(tmp_path, options=RenderOptions(output_format="png", spine_title=True))
+        assert (titled[100:560, 500:1100, :3].min(axis=2) > 240).any()
+        assert not (plain[100:560, 500:1100, :3].min(axis=2) > 240).any()
+
+    def test_the_real_art_replaces_the_cover(self, tmp_path):
+        for folder in ("art", "marquees"):
+            (tmp_path / folder).mkdir()
+        solid((900, 900), self.BLUE).save(filename=str(tmp_path / "art" / "GAME.png"))
+        solid((400, 100), (255, 255, 255, 255)).save(filename=str(tmp_path / "marquees" / "game.png"))
+        out = self.render(tmp_path, labels_dir=tmp_path / "art")
+        assert out[1200, 820, 2] > 180 and out[1200, 820, 0] < 90
+        assert not (out[100:560, 500:1100, :3].min(axis=2) > 240).any()   # no marquee on it
+
+    def test_the_ring_has_the_color_that_was_asked_for(self, tmp_path):
+        own  = self.render(tmp_path)
+        blue = self.render(tmp_path, options=RenderOptions(output_format="png", plastic_color="#2030a0"))
+        assert blue[820, 820 + 170, 2] > blue[820, 820 + 170, 0] + 60
+        assert (own[820, 1200:1500] == blue[820, 1200:1500]).all()        # the art does not change
+
+    def test_the_check_looks_at_the_cover(self, tmp_path):
+        """Without a marquee, the disc shows the cover itself."""
+        from core.pipeline import check_covers
+        with Image(width=70, height=100, pseudo="gradient:red-blue") as cover:
+            cover.save(filename=str(tmp_path / "game.png"))
+        report = check_covers(tmp_path, ProfileRegistry(PROFILES).load().get("cd-disc"))
+        assert "small" in report.problems["game.png"][0]
 
 
 class TestCartridges:

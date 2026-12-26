@@ -6,7 +6,7 @@ Discovers, loads, and caches profiles from the ``profiles/`` directory.
 The type of a profile is the folder that it is in.  Each profile lives in its
 own subdirectory and must contain:
 
-    profiles/boxes/<name>/   or   profiles/cartridges/<name>/
+    profiles/boxes/<name>/   profiles/cartridges/<name>/   profiles/discs/<name>/
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
         cover_mask.png   ← optional: where the cover shows
@@ -51,7 +51,7 @@ class ProfileRegistry:
         folders = {self._dir / folder: kind for kind, folder in KIND_FOLDERS.items()}
         for entry in sorted(self._dir.iterdir()):
             if entry not in folders and (entry / "profile.json").exists():
-                self._skip(entry.name, f"move it to {self._dir.name}/boxes or {self._dir.name}/cartridges")
+                self._skip(entry.name, "move it to " + " or ".join(f"{self._dir.name}/{folder}" for folder in KIND_FOLDERS.values()))
 
         found = [(entry, kind) for folder, kind in folders.items() if folder.is_dir()
                  for entry in sorted(folder.iterdir()) if entry.is_dir()]
@@ -127,7 +127,8 @@ def parse_profile(data: object, directory: Path, kind: str | None = None) -> Pro
     """
     The profile described by the contents of its ``profile.json``, kept in *directory*.
 
-    Without *kind*, a profile that has a spine is a box and one without is a cartridge.
+    Without *kind*, a profile that has a spine is a box and one without is a cartridge:
+    only the folder tells that it is a disc.
     """
     json_path = directory / "profile.json"
     if not isinstance(data, dict):
@@ -150,7 +151,7 @@ def parse_profile(data: object, directory: Path, kind: str | None = None) -> Pro
     has_spine = geometry.spine_quad is not None
     kind = kind or ("box" if has_spine else "cartridge")
     if has_spine != (kind == "box"):
-        raise ProfileError("it has no spine, so it is not a box: move it to cartridges" if kind == "box" else
+        raise ProfileError("it has no spine, so it is not a box: move it to cartridges or discs" if kind == "box" else
                            "it has a spine, so it is a box: move it to boxes")
 
     return Profile(name=name, root=directory,
@@ -159,7 +160,7 @@ def parse_profile(data: object, directory: Path, kind: str | None = None) -> Pro
 
 def _parse_geometry(data: dict) -> ProfileGeometry:
     tmpl = data["template_size"]
-    # A cartridge has no spine: then both keys are absent.
+    # Cartridges and discs have no spine: then both keys are absent.
     has_spine = "spine" in data or "spine_quad" in data
     sp   = data["spine"] if has_spine else {"width": 0, "height": 0}
     cv   = data["cover"]

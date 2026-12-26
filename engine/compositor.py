@@ -38,7 +38,7 @@ def compose_cover(
     mask_img:     Image | None = None,
 ) -> Image:
     """
-    Compose a complete 3-D box, or a cartridge, from pre-loaded images.
+    Compose a complete 3-D box, a cartridge or a disc, from pre-loaded images.
 
     *title* is written on the spine, or on the label, when there is no *game_logo*.
     The alpha channel of *mask_img* tells where the cover shows (``None`` = everywhere).
@@ -85,7 +85,7 @@ def compose_cover(
             bottom_logo  = bottom_logo,
         )
 
-    if geom.needs_logo(*cover_img.size):
+    if profile.needs_logo(*cover_img.size):
         slot = geom.cover_logo
         logo = game_logo or (render_title(title, slot.max_w, slot.max_h, options.title_font)
                              if title else None)
