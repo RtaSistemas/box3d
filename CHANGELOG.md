@@ -7,6 +7,12 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reflection** works in the executables. In version 3.0.9RC it stopped with the error `UnableToOpenBlob`.
+- Covers that you copy to the folder while the window is open now appear in the list.
+- **Open output** starts the file manager from the Linux executable. If it cannot, a message shows the cause.
+
 ---
 
 ## [3.0.9RC] — 2026-12

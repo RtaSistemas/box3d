@@ -909,6 +909,56 @@ class TestControl:
         assert tab._forms["box"].blur.get() == "20"
         form.plastic.set("auto")
 
+    def test_covers_copied_while_the_window_is_open(self, app, tab, tmp_path):
+        """They appear when the user comes back to the window; what was chosen stays."""
+        tab._covers.tree.selection_set("b.webp")
+        app.update()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / "c.webp")
+        app.event_generate("<FocusIn>")
+        wait(app, lambda: len(tab._covers.marquees) == 3)
+        assert tab._covers.selected.name == "b.webp"
+        self.settle(app, tab)
+        drawn = []
+        tab._request_preview, real = lambda *_: drawn.append(1), tab._request_preview
+        try:
+            app.event_generate("<FocusIn>")   # nothing is new: nothing is drawn again
+            wait(app, lambda: "scan" in tab._timers)
+            wait(app, lambda: "scan" not in tab._timers)
+            for _ in range(20):
+                app.update()
+                time.sleep(.01)
+        finally:
+            tab._request_preview = real
+        tab._covers.tree.selection_set("a.webp")
+        app.update()
+        assert not drawn
+
+    def test_open_output(self, app, tab, tmp_path, monkeypatch):
+        """The file manager must not get the libraries of the executable."""
+        import gui.control_tab as ct
+        calls, errors = [], []
+        monkeypatch.setattr(ct.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(ct.messagebox, "showerror", lambda _title, text: errors.append(text))
+        monkeypatch.setattr(ct.subprocess, "run", lambda args, **options: calls.append((args, options["env"])))
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        for name, value in {"LD_LIBRARY_PATH": "/bundle", "LD_LIBRARY_PATH_ORIG": "/mine",
+                            "MAGICK_CONFIGURE_PATH": "/bundle/imagemagick"}.items():
+            monkeypatch.setenv(name, value)
+        (tmp_path / "out").mkdir()
+        tab._last_output.clear()
+        tab._open_output_folder()
+        wait(app, lambda: calls)
+        (args, env), = calls
+        assert args == ["xdg-open", str((tmp_path / "out").resolve())]
+        assert env["LD_LIBRARY_PATH"] == "/mine" and not {"LD_LIBRARY_PATH_ORIG", "MAGICK_CONFIGURE_PATH"} & set(env)
+
+        def broken(*_args, **_options):
+            raise ct.subprocess.CalledProcessError(4, "xdg-open")
+        monkeypatch.setattr(ct.subprocess, "run", broken)
+        tab._open_output_folder()
+        wait(app, lambda: errors)
+        assert "Cannot open the folder" in errors[0]
+
     # ── Batch ────────────────────────────────────────────────────────────────
 
     def test_render_from_the_window(self, app, tab, tmp_path):
