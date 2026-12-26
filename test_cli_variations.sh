@@ -10,8 +10,11 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/covers"
 cp "${SCRIPT_DIR}/tests/assets/cover.webp" "$TMP/covers/game.webp"
+mkdir "$TMP/screens"
+cp "${SCRIPT_DIR}/tests/assets/screenshot.png" "$TMP/screens/game.png"
 
 box3d()  { PYTHONPATH="${SCRIPT_DIR}" python3 "${SCRIPT_DIR}/cli/main.py" "$@"; }
+mix()    { box3d mix --input "$TMP/covers" --output "$TMP/mixes" --screenshots-dir "$TMP/screens" "$@"; }
 render() { box3d render --input "$TMP/covers" --output "$TMP/boxes" "$@"; }
 
 accept() { echo "  OK expected:     $*"; "$@" > "$TMP/log" 2>&1 || { cat "$TMP/log"; echo "FAILED: $*"; exit 1; }; }
@@ -27,6 +30,9 @@ refuse render --profile mvs --workers 0
 refuse render --profile mvs --top-logo missing.png
 refuse render --profile no-such-profile
 refuse box3d render --profile mvs --input missing-folder
+refuse mix
+refuse mix --box snes-cart
+refuse mix --cartridge snes-cart --disc cd-disc
 
 echo "[2/3] Commands without a render"
 accept box3d profiles list
@@ -44,6 +50,8 @@ accept render --profile mvs --shadow --reflection --warp-kernel catrom --dry-run
 accept render --profile gba --spine-title --no-game-logo --no-fixed-logos --dry-run
 accept render --profile snes --no-spine --template-opacity 0.5 --dry-run
 accept render --profile dvd --test game
+accept mix --box snes --cartridge snes-cart --cartridge-color c02020
+accept mix --disc cd-disc --no-screenshot --no-marquee --dry-run
 
-test -s "$TMP/boxes/game.webp" && test -s "$TMP/boxes/box3d-test.webp"
+test -s "$TMP/boxes/game.webp" && test -s "$TMP/boxes/box3d-test.webp" && test -s "$TMP/mixes/game.webp"
 echo "All CLI tests passed."

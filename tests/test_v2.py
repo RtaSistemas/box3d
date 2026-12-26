@@ -2469,7 +2469,7 @@ class TestTestCover:
             _pick_cover(tmp_path / "missing", "")
 
     def test_bad_assets_raise(self, covers, tmp_path):
-        with pytest.raises(OSError):
+        with pytest.raises(ValueError, match="Names list .*none.xml"):
             self._pipeline(covers, tmp_path, spine_title=True,
                            title_names=tmp_path / "none.xml").render_test()
 
@@ -2600,12 +2600,12 @@ class TestReviewFixes:
         assert (dest / "boxes" / "dvd" / "template.png").read_bytes() == new
 
     def test_fast_shadow_blur_looks_like_the_exact_one(self):
-        from engine.ground import _blur
+        from engine.ground import soft_blur
         with solid((400, 300), (0, 0, 0, 0)) as exact:
             with solid((200, 40), (0, 0, 0, 255)) as band:
                 exact.composite(band, left=100, top=130)
             with exact.clone() as fast:
-                _blur(fast, 20)
+                soft_blur(fast, 20)
                 exact.blur(radius=0, sigma=20)
                 assert fast.size == exact.size
                 difference = pixels(fast).astype(int) - pixels(exact)

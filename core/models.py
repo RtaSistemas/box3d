@@ -309,6 +309,18 @@ class RenderOptions:
 
 
 @dataclass
+class MixOptions:
+    """Parameters of a mix.  Its box, cartridge or disc has ``RenderOptions`` of its own."""
+    shadow:         bool      = True    # soft shadow behind each piece
+    frame:          bool      = True    # light frame around the screenshot
+
+    output_format:  OutFormat = "webp"
+    skip_existing:  bool      = False
+    workers:        int       = 4
+    dry_run:        bool      = False
+
+
+@dataclass
 class CoverResult:
     """Outcome record for a single cover processed by the pipeline."""
     stem:    str

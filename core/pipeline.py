@@ -1,7 +1,8 @@
 """
 core/pipeline.py — Rendering pipeline
 =======================================
-``RenderPipeline`` orchestrates the full processing run.
+``RenderPipeline`` makes a box, a cartridge or a disc from each cover.
+``MixPipeline`` puts all the pieces of a game in one picture.
 
 This module is the **sole I/O boundary** for disk reads.  All image
 assets (covers, logos, marquees, templates) are opened here with
@@ -18,6 +19,7 @@ import json
 import logging
 import os
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -29,7 +31,7 @@ from threading import Event, Lock
 from wand.image import Image
 from wand.resource import limits
 
-from core.models import CoverResult, Profile, RenderOptions, RenderSummary
+from core.models import CoverResult, MixOptions, Profile, RenderOptions, RenderSummary
 from core.registry import parse_profile
 from core.titles import read_names, title_from_stem
 from core.triage import CoverStats, TriageReport, build_report
@@ -415,7 +417,261 @@ def _copy_small(small: list[Path], covers_dir: Path, dest: Path) -> str:
     return f"→  {copied} small cover(s) copied to {dest}" + (f", {kept} already there" if kept else "")
 
 
-class RenderPipeline:
+class _Batch:
+    """
+    One picture for each cover of a folder: the files, the order of the work and the errors.
+
+    A subclass says what to draw: ``_prepare`` reads what all covers share, ``_draw``
+    makes the picture of one cover, and ``_validate`` finds what prevents the start.
+    """
+
+    def __init__(
+        self,
+        covers_dir: Path,
+        output_dir: Path,
+        options:    RenderOptions | MixOptions,
+        only:       set[str] | None = None,   # CoverResult.stem of the covers to render
+    ) -> None:
+        self.covers_dir = covers_dir
+        self.output_dir = output_dir
+        self.options    = options
+        self._only      = only
+
+    def _describe(self) -> list[tuple[str, str]]:
+        """Lines for the start of the log: ``(name, value)``."""
+        raise NotImplementedError
+
+    def _prepare(self, covers: list[Path]) -> None:
+        raise NotImplementedError
+
+    def _draw(self, cover_path: Path) -> Image:
+        raise NotImplementedError
+
+    def _validate(self) -> list[str]:
+        """Return the reasons why the batch cannot start; empty when it can."""
+        problems = []
+        if not self.covers_dir.exists():
+            problems.append(f"Covers directory not found: {self.covers_dir}")
+        elif self.output_dir.resolve().is_relative_to(self.covers_dir.resolve()):
+            # The boxes would replace the covers, or be taken for covers next time.
+            problems.append("The output directory must be outside the covers directory: "
+                            f"{self.output_dir}")
+        elif not any(f.is_file() and f.suffix.lower() in VALID_EXT
+                     for f in self.covers_dir.rglob("*")):
+            problems.append(f"No valid images in covers directory: {self.covers_dir}")
+        return problems
+
+    def _collect(self) -> list[Path]:
+        files = _find_covers(self.covers_dir)
+        if self._only is not None:
+            files = [f for f in files if _stem(f, self.covers_dir) in self._only]
+        log.info("Covers found: %d", len(files))
+        return files
+
+    # ------------------------------------------------------------------
+    # Test cover
+    # ------------------------------------------------------------------
+
+    def render_test(self, name: str = "") -> tuple[str, bytes]:
+        """
+        Render one cover exactly as ``run`` would and return ``(file name, encoded image)``.
+
+        Nothing is written: a test left in the output folder would be taken for a finished
+        cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
+        """
+        with _share_cpu():
+            cover, image = self._render_one(name)
+            return cover.name, _encode(image, self.options.output_format)
+
+    def render_preview(self, name: str = "") -> tuple[tuple[int, int], bytes]:
+        """Like ``render_test``, but return ``(size, RGBA pixels)``: encoding takes longer."""
+        with _share_cpu():
+            _, image = self._render_one(name)
+            image.depth = 8
+            return image.size, image.make_blob("rgba")
+
+    def _render_one(self, name: str) -> tuple[Path, Image]:
+        cover = _pick_cover(self.covers_dir, name)
+        if problems := self._validate():
+            raise ValueError("; ".join(problems))
+        self._prepare([cover])
+        return cover, self._draw(cover)
+
+    # ------------------------------------------------------------------
+    # Main run
+    # ------------------------------------------------------------------
+
+    def run(
+        self,
+        on_progress: Callable[[int, int, CoverResult], None] | None = None,
+        stop_event: Event | None = None,
+    ) -> RenderSummary:
+        """
+        Execute the full render batch.
+
+        Parameters
+        ----------
+        on_progress:
+            Optional callback invoked after each cover completes.
+            Signature: ``(done: int, total: int, result: CoverResult) -> None``.
+            Fired inside the ``as_completed`` loop so the caller receives
+            real-time updates (useful for progress bars, WebSocket pushes, …).
+
+        Returns
+        -------
+        RenderSummary
+            Structured result with counters, timing, and per-error details.
+            Call ``.to_dict()`` for JSON serialisation.
+        """
+        t_start = time.perf_counter()
+        errors: list[str] = []
+        counts: Counter[str] = Counter()
+
+        log.info("=" * 62)
+        log.info("box3d pipeline — starting")
+        for name, value in (*self._describe(),
+                            ("Covers", str(self.covers_dir)),
+                            ("Output", f"{self.output_dir}  [{self.options.output_format}]"),
+                            ("Workers", str(self.options.workers))):
+            log.info("  %-9s: %s", name, value)
+        log.info("=" * 62)
+
+        def not_started(reasons: list[str]) -> RenderSummary:
+            return RenderSummary(total=0, succeeded=0, skipped=0, failed=0, dry=0,
+                                 elapsed_time=time.perf_counter() - t_start, errors=reasons)
+
+        if problems := self._validate():
+            return not_started(problems)
+
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+        covers = self._collect()
+        if not covers:
+            log.warning("No cover images found in %s", self.covers_dir)
+            return not_started([])
+
+        total = len(covers)
+        log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
+
+        with _share_cpu(self.options.workers), ThreadPoolExecutor(max_workers=self.options.workers) as pool:
+            # --- Pre-load shared assets (once, before the threads need them) ---
+            try:
+                self._prepare(covers)
+            except (OSError, ValueError) as exc:
+                log.error("%s", exc)
+                return not_started([str(exc)])
+
+            # --- Circuit Breaker state ---
+            consecutive_errors = 0
+            # Minimum of 3 errors before the percentage branch activates, so a
+            # single bad file in a small batch (≤5 covers) doesn't abort the run.
+            error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
+            breaker_tripped    = False
+
+            futures = {
+                pool.submit(self._process_one, path, stop_event): path
+                for path in covers
+            }
+            done = 0
+            for future in as_completed(futures):
+                result: CoverResult = future.result()
+                done += 1
+                counts[result.status] += 1
+
+                if result.status == "error" and result.error:
+                    errors.append(f"{result.stem}: {result.error}")
+
+                # Notify caller BEFORE evaluating the circuit breaker so the
+                # item that causes the trip is still reported to the UI (BUG-04).
+                if on_progress is not None:
+                    on_progress(done, total, result)
+
+                # --- Cooperative stop: caller requested cancellation ---
+                if stop_event is not None and stop_event.is_set():
+                    cancelled = sum(1 for f in futures if f.cancel())
+                    log.info("Stop event received — cancelled %d pending task(s).", cancelled)
+                    break
+
+                # --- Circuit Breaker logic ---
+                if result.status == "error":
+                    consecutive_errors += 1
+                else:
+                    consecutive_errors = 0
+
+                if consecutive_errors > _CB_MAX_CONSECUTIVE or \
+                   counts["error"] > error_threshold:
+                    log.error("Too many errors: the batch was stopped "
+                              "(%d consecutive, %d in total, limit %d).",
+                              consecutive_errors, counts["error"], error_threshold)
+                    cancelled = sum(1 for f in futures if f.cancel())
+                    log.error("%d cover(s) were not started.", cancelled)
+                    breaker_tripped = True
+                    break
+
+        return RenderSummary(
+            total=total,
+            succeeded=counts["ok"],
+            skipped=counts["skip"],
+            failed=counts["error"],
+            dry=counts["dry"],
+            elapsed_time=time.perf_counter() - t_start,
+            errors=errors,
+            breaker_tripped=breaker_tripped,
+        )
+
+    def _process_one(
+        self,
+        cover_path: Path,
+        stop_event: Event | None = None,
+    ) -> CoverResult:
+        """
+        Process one cover: open, draw, save.
+        All disk I/O is concentrated here — engine/ is I/O-free.
+        Checks stop_event before starting work for cooperative cancellation.
+        """
+        rel  = cover_path.relative_to(self.covers_dir)
+        stem = _stem(cover_path, self.covers_dir)
+        t0   = time.perf_counter()
+
+        if stop_event is not None and stop_event.is_set():
+            return CoverResult(stem=stem, status="skip", elapsed=0.0)
+
+        output_path = self.output_dir / rel.with_suffix(f".{self.options.output_format}")
+
+        if self.options.dry_run:
+            log.info("[DRY-RUN] %s", rel)
+            return CoverResult(stem=stem, status="dry", elapsed=0.0)
+
+        if self.options.skip_existing and output_path.exists():
+            log.info("[SKIP]    %s — already exists", rel)
+            return CoverResult(stem=stem, status="skip", elapsed=0.0)
+
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+
+            result_img = self._draw(cover_path)
+
+            # --- Disk write: atomic temp+rename ---
+            # A crash mid-write must never leave a partial file at output_path,
+            # because --skip-existing would then accept it.
+            write_atomic(output_path, _encode(result_img, self.options.output_format),
+                         f"{cover_path.name}.tmp")
+
+            elapsed = time.perf_counter() - t0
+            log.info("✔  %-46s (%.2fs)", str(rel), elapsed)
+            return CoverResult(stem=stem, status="ok", elapsed=elapsed)
+
+        except Exception as exc:
+            elapsed = time.perf_counter() - t0
+            msg = str(exc).strip()
+            log.error("✘  %s: %s", rel, msg)
+            log.debug("Where the error occurred:", exc_info=True)   # --verbose
+            return CoverResult(stem=stem, status="error", elapsed=elapsed, error=msg)
+
+
+class RenderPipeline(_Batch):
+    """A box, a cartridge or a disc for each cover."""
+
     def __init__(
         self,
         profile:      Profile,
@@ -430,24 +686,19 @@ class RenderPipeline:
         no_fixed_logos: bool = False,
         only:           set[str] | None = None,   # CoverResult.stem of the covers to render
     ) -> None:
+        super().__init__(covers_dir, output_dir, options, only)
         self.profile      = profile
-        self.covers_dir   = covers_dir
-        self.output_dir   = output_dir
-        self.options      = options
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
         self.labels_dir   = labels_dir
         self._marquees_explicit  = marquees_dir is not None
-        self._only = only
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
         self._skip_game_logo   = no_logos or no_game_logo
         self._skip_fixed_logos = no_logos or no_fixed_logos
-        self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
-        self._lock  = Lock()
         # Without the name of the game, a label with a blurred cover says nothing.  A disc shows the cover.
         self._titles = (profile.kind != "disc" and profile.geometry.cover_logo is not None if options.spine_title is None
                         else options.spine_title)
-        self._names: dict[str, str] = {}   # filled by run() from options.title_names
+        self._names: dict[str, str] = {}   # filled by _prepare() from options.title_names
 
     # ------------------------------------------------------------------
     # Pre-load shared assets (logos)
@@ -520,205 +771,30 @@ class RenderPipeline:
             log.warning("Not in the names list, the file name is used instead: %s%s",
                         ", ".join(unknown[:10]), ", …" if len(unknown) > 10 else "")
 
-    # ------------------------------------------------------------------
-    # Test cover
-    # ------------------------------------------------------------------
-
-    def render_test(self, name: str = "") -> tuple[str, bytes]:
-        """
-        Render one cover exactly as ``run`` would and return ``(file name, encoded image)``.
-
-        Nothing is written: a test left in the output folder would be taken for a finished
-        cover by ``skip_existing``.  Raises when the cover or an asset cannot be used.
-        """
-        with _share_cpu():
-            cover, image = self._render_one(name)
-            return cover.name, _encode(image, self.options.output_format)
-
-    def render_preview(self, name: str = "") -> tuple[tuple[int, int], bytes]:
-        """Like ``render_test``, but return ``(size, RGBA pixels)``: encoding takes longer."""
-        with _share_cpu():
-            _, image = self._render_one(name)
-            image.depth = 8
-            return image.size, image.make_blob("rgba")
-
-    def _render_one(self, name: str) -> tuple[Path, Image]:
-        cover = _pick_cover(self.covers_dir, name)
-        if problems := self._validate():
-            raise ValueError("; ".join(problems))
-        if self._titles and self.options.title_names is not None:
-            self._load_names(self.options.title_names, [cover])
-        return cover, self._compose(
-            cover, load_template(self.profile, self.options.plastic_color),
-            None if self._skip_fixed_logos else self._load_logo("top"),
-            None if self._skip_fixed_logos else self._load_logo("bottom"),
-        )
-
-    # ------------------------------------------------------------------
-    # Main run
-    # ------------------------------------------------------------------
-
-    def run(
-        self,
-        on_progress: Callable[[int, int, CoverResult], None] | None = None,
-        stop_event: Event | None = None,
-    ) -> RenderSummary:
-        """
-        Execute the full render batch.
-
-        Parameters
-        ----------
-        on_progress:
-            Optional callback invoked after each cover completes.
-            Signature: ``(done: int, total: int, result: CoverResult) -> None``.
-            Fired inside the ``as_completed`` loop so the caller receives
-            real-time updates (useful for progress bars, WebSocket pushes, …).
-
-        Returns
-        -------
-        RenderSummary
-            Structured result with counters, timing, and per-error details.
-            Call ``.to_dict()`` for JSON serialisation.
-        """
-        t_start = time.perf_counter()
-        errors:  list[str] = []
-
-        log.info("=" * 62)
-        log.info("box3d pipeline — starting")
-        log.info("  Profile  : %s  (%dx%d)",
-                 self.profile.name,
-                 self.profile.geometry.template_w,
-                 self.profile.geometry.template_h)
-        log.info("  Covers   : %s", self.covers_dir)
-        log.info("  Output   : %s  [%s]",
-                 self.output_dir, self.options.output_format)
-        log.info("  Workers  : %d", self.options.workers)
+    def _describe(self) -> list[tuple[str, str]]:
         from engine.perspective import get_backend_label
-        log.info("  Warp     : %s", get_backend_label(self.options.warp_kernel))
-        log.info("=" * 62)
-
-        if problems := self._validate():
-            return RenderSummary(
-                total=0, succeeded=0, skipped=0, failed=0, dry=0,
-                elapsed_time=time.perf_counter() - t_start,
-                errors=problems,
-            )
 
         geom = self.profile.geometry
-        mode = self.options.cover_fit or geom.cover_fit
-        if mode != "stretch" and geom.cover_aspect is None:
+        return [("Profile", f"{self.profile.name}  ({geom.template_w}x{geom.template_h})"),
+                ("Warp", get_backend_label(self.options.warp_kernel))]
+
+    def _prepare(self, covers: list[Path]) -> None:
+        """Read the template, the logos of the profile and the list of names."""
+        mode = self.options.cover_fit or self.profile.geometry.cover_fit
+        if mode != "stretch" and self.profile.geometry.cover_aspect is None:
             log.warning("Profile %s has no cover_aspect: --cover-fit %s uses the on-screen "
                         "proportions, which perspective makes too narrow", self.profile.name, mode)
-
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-
-        covers = self._collect()
-        if not covers:
-            log.warning("No cover images found in %s", self.covers_dir)
-            return RenderSummary(
-                total=0, succeeded=0, skipped=0, failed=0, dry=0,
-                elapsed_time=time.perf_counter() - t_start,
-                errors=[],
-            )
-
         if self._titles and self.options.title_names is not None:
             try:
                 self._load_names(self.options.title_names, covers)
             except (OSError, ValueError) as exc:
-                msg = f"Names list {self.options.title_names}: {exc}"
-                log.error(msg)
-                return RenderSummary(
-                    total=0, succeeded=0, skipped=0, failed=0, dry=0,
-                    elapsed_time=time.perf_counter() - t_start,
-                    errors=[msg],
-                )
+                raise ValueError(f"Names list {self.options.title_names}: {exc}") from exc
+        self._template    = load_template(self.profile, self.options.plastic_color)
+        self._top_logo    = None if self._skip_fixed_logos else self._load_logo("top")
+        self._bottom_logo = None if self._skip_fixed_logos else self._load_logo("bottom")
+        self._mask   # read once, before the threads need it
 
-        total = len(covers)
-        log.info("Processing %d cover(s) with %d thread(s)…", total, self.options.workers)
-
-        with _share_cpu(self.options.workers), ThreadPoolExecutor(max_workers=self.options.workers) as pool:
-            # --- Pre-load shared assets (once) ---
-            log.info("Pre-loading profile template into memory...")
-            template_img = load_template(self.profile, self.options.plastic_color)
-            self._mask   # read once, before the threads need it
-
-            log.info("Pre-loading logos into memory...")
-            top_logo_img    = None if self._skip_fixed_logos else self._load_logo("top")
-            bottom_logo_img = None if self._skip_fixed_logos else self._load_logo("bottom")
-
-            # --- Circuit Breaker state ---
-            consecutive_errors = 0
-            # Minimum of 3 errors before the percentage branch activates, so a
-            # single bad file in a small batch (≤5 covers) doesn't abort the run.
-            error_threshold    = max(3, int(total * _CB_PCT_THRESHOLD))
-            breaker_tripped    = False
-
-            futures = {
-                pool.submit(
-                    self._process_one, path, template_img,
-                    top_logo_img, bottom_logo_img, stop_event
-                ): path
-                for path in covers
-            }
-            done = 0
-            for future in as_completed(futures):
-                result: CoverResult = future.result()
-                done += 1
-                with self._lock:
-                    self._stats[result.status] = \
-                        self._stats.get(result.status, 0) + 1
-
-                if result.status == "error" and result.error:
-                    errors.append(f"{result.stem}: {result.error}")
-
-                # Notify caller BEFORE evaluating the circuit breaker so the
-                # item that causes the trip is still reported to the UI (BUG-04).
-                if on_progress is not None:
-                    on_progress(done, total, result)
-
-                # --- Cooperative stop: caller requested cancellation ---
-                if stop_event is not None and stop_event.is_set():
-                    cancelled = sum(1 for f in futures if f.cancel())
-                    log.info("Stop event received — cancelled %d pending task(s).", cancelled)
-                    break
-
-                # --- Circuit Breaker logic ---
-                if result.status == "error":
-                    consecutive_errors += 1
-                else:
-                    consecutive_errors = 0
-
-                with self._lock:
-                    total_errors = self._stats.get("error", 0)
-
-                if consecutive_errors > _CB_MAX_CONSECUTIVE or \
-                   total_errors > error_threshold:
-                    log.error("Too many errors: the batch was stopped "
-                              "(%d consecutive, %d in total, limit %d).",
-                              consecutive_errors, total_errors, error_threshold)
-                    cancelled = sum(1 for f in futures if f.cancel())
-                    log.error("%d cover(s) were not started.", cancelled)
-                    breaker_tripped = True
-                    break
-
-        return RenderSummary(
-            total=total,
-            succeeded=self._stats.get("ok",    0),
-            skipped=self._stats.get("skip",  0),
-            failed=self._stats.get("error", 0),
-            dry=self._stats.get("dry",   0),
-            elapsed_time=time.perf_counter() - t_start,
-            errors=errors,
-            breaker_tripped=breaker_tripped,
-        )
-
-    def _compose(
-        self,
-        cover_path:      Path,
-        template_img:    Image,
-        top_logo_img:    Image | None,
-        bottom_logo_img: Image | None,
-    ) -> Image:
+    def _draw(self, cover_path: Path) -> Image:
         """Read one cover with its game logo or title and build the box."""
         from engine.compositor import compose_cover
 
@@ -738,79 +814,18 @@ class RenderPipeline:
             profile      = self.profile,
             options      = self.options,
             game_logo    = game_logo_img,
-            top_logo     = None if label else top_logo_img,
-            bottom_logo  = None if label else bottom_logo_img,
-            template_img = template_img,
+            top_logo     = None if label else self._top_logo,
+            bottom_logo  = None if label else self._bottom_logo,
+            template_img = self._template,
             title        = title,
             mask_img     = self._mask,
         )
 
-    def _process_one(
-        self,
-        cover_path:      Path,
-        template_img:    Image,
-        top_logo_img:    Image | None,
-        bottom_logo_img: Image | None,
-        stop_event:      Event | None = None,
-    ) -> CoverResult:
-        """
-        Process one cover: open, compose, save.
-        All disk I/O is concentrated here — engine/ is I/O-free.
-        Checks stop_event before starting work for cooperative cancellation.
-        """
-        rel  = cover_path.relative_to(self.covers_dir)
-        stem = _stem(cover_path, self.covers_dir)
-        t0   = time.perf_counter()
-
-        if stop_event is not None and stop_event.is_set():
-            return CoverResult(stem=stem, status="skip", elapsed=0.0)
-
-        output_path = self.output_dir / rel.with_suffix(f".{self.options.output_format}")
-
-        if self.options.dry_run:
-            log.info("[DRY-RUN] %s", rel)
-            return CoverResult(stem=stem, status="dry", elapsed=0.0)
-
-        if self.options.skip_existing and output_path.exists():
-            log.info("[SKIP]    %s — already exists", rel)
-            return CoverResult(stem=stem, status="skip", elapsed=0.0)
-
-        try:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-
-            result_img = self._compose(cover_path, template_img, top_logo_img, bottom_logo_img)
-
-            # --- Disk write: atomic temp+rename ---
-            # A crash mid-write must never leave a partial file at output_path,
-            # because --skip-existing would then accept it.
-            write_atomic(output_path, _encode(result_img, self.options.output_format),
-                         f"{cover_path.name}.tmp")
-
-            elapsed = time.perf_counter() - t0
-            log.info("✔  %-46s (%.2fs)", str(rel), elapsed)
-            return CoverResult(stem=stem, status="ok", elapsed=elapsed)
-
-        except Exception as exc:
-            elapsed = time.perf_counter() - t0
-            msg = str(exc).strip()
-            log.error("✘  %s: %s", rel, msg)
-            log.debug("Where the error occurred:", exc_info=True)   # --verbose
-            return CoverResult(stem=stem, status="error", elapsed=elapsed, error=msg)
-
     def _validate(self) -> list[str]:
         """Return the reasons why the batch cannot start; empty when it can."""
-        problems = []
+        problems = super()._validate()
         if not self.profile.template_path.exists():
             problems.append(f"Template not found: {self.profile.template_path}")
-        if not self.covers_dir.exists():
-            problems.append(f"Covers directory not found: {self.covers_dir}")
-        elif self.output_dir.resolve().is_relative_to(self.covers_dir.resolve()):
-            # The boxes would replace the covers, or be taken for covers next time.
-            problems.append("The output directory must be outside the covers directory: "
-                            f"{self.output_dir}")
-        elif not any(f.is_file() and f.suffix.lower() in VALID_EXT
-                     for f in self.covers_dir.rglob("*")):
-            problems.append(f"No valid images in covers directory: {self.covers_dir}")
         for label, path in self.logo_paths.items():
             if path is not None and not path.exists():
                 problems.append(f"--{label}-logo: file not found: {path}")
@@ -827,10 +842,78 @@ class RenderPipeline:
             log.warning("Marquees directory not found: %s — no game logos", self.marquees_dir)
         return problems
 
-    def _collect(self) -> list[Path]:
-        files = _find_covers(self.covers_dir)
-        if self._only is not None:
-            files = [f for f in files if _stem(f, self.covers_dir) in self._only]
-        log.info("Covers found: %d", len(files))
-        return files
 
+class MixPipeline(_Batch):
+    """
+    One picture for each game, with its box, its cartridge or disc, its marquee and a screenshot.
+
+    *pieces* are the pipelines of the box and of the cartridge or the disc: they draw
+    those with their own options, except for the shadow and the reflection on the ground.
+    A marquee and a screenshot belong to the cover with the same file name.  A folder
+    that is ``None`` leaves its piece out.
+    """
+
+    def __init__(
+        self,
+        pieces:          list[RenderPipeline],
+        covers_dir:      Path,
+        output_dir:      Path,
+        options:         MixOptions,
+        marquees_dir:    Path | None = None,
+        screenshots_dir: Path | None = None,
+        only:            set[str] | None = None,
+    ) -> None:
+        super().__init__(covers_dir, output_dir, options, only)
+        self.pieces          = pieces
+        self.marquees_dir    = marquees_dir
+        self.screenshots_dir = screenshots_dir
+        for piece in pieces:
+            piece.options = replace(piece.options, shadow=False, reflection=False)
+
+    def _describe(self) -> list[tuple[str, str]]:
+        return [("Mix", " + ".join(p.profile.name for p in self.pieces)),
+                ("Screens", str(self.screenshots_dir or "none"))]
+
+    def _validate(self) -> list[str]:
+        problems = super()._validate()
+        kinds    = ["box" if p.profile.kind == "box" else "media" for p in self.pieces]
+        if not kinds or len(set(kinds)) < len(kinds):
+            problems.append("A mix needs a box, or a cartridge or a disc, or a box with one of the two")
+        for name, folder in (("marquees", self.marquees_dir), ("screenshots", self.screenshots_dir)):
+            if folder is None:
+                continue
+            if folder.resolve() == self.output_dir.resolve():
+                problems.append(f"The mixes would replace the {name}: choose a different output directory")
+            elif not folder.is_dir():
+                log.warning("The folder for the %s was not found: %s", name, folder)
+        for piece in self.pieces:
+            problems += piece._validate()
+        return list(dict.fromkeys(problems))   # the pieces have the same folders
+
+    def _prepare(self, covers: list[Path]) -> None:
+        for piece in self.pieces:
+            piece._prepare(covers)
+        self._marquees    = _index_assets(self.marquees_dir) if self.marquees_dir else {}
+        self._screenshots = _index_assets(self.screenshots_dir) if self.screenshots_dir else {}
+        without = sum(cover.stem.lower() not in self._screenshots for cover in covers)
+        if self.screenshots_dir and without:
+            log.warning("%d cover(s) without a screenshot: their pieces go to the center", without)
+
+    def _draw(self, cover_path: Path) -> Image:
+        from engine.mix import compose_mix
+
+        def read(index: dict[str, Path]) -> Image | None:
+            path = index.get(cover_path.stem.lower())
+            try:
+                return _safe_open(path) if path else None
+            except Exception as exc:
+                raise ValueError(f"{path}: {str(exc).strip()}") from exc
+
+        drawn = {("box" if p.profile.kind == "box" else "media"): p._draw(cover_path) for p in self.pieces}
+        return compose_mix(
+            **drawn,
+            marquee    = read(self._marquees),
+            screenshot = read(self._screenshots),
+            shadow     = self.options.shadow,
+            frame      = self.options.frame,
+        )

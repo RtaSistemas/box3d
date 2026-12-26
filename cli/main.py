@@ -1,7 +1,7 @@
 """
 cli/main.py — Command-line interface
 ======================================
-Entry point for all box3d CLI commands (render, check, profiles).
+Entry point for all box3d CLI commands (render, mix, check, profiles).
 
 Path resolution and first-run bootstrap are handled by :mod:`cli.bootstrap`.
 Shared utilities live in :mod:`cli.utils`.
@@ -15,6 +15,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cli.bootstrap import (
     _DATA, _PROFILES,
@@ -23,9 +24,12 @@ from cli.bootstrap import (
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
-from core.models   import CoverResult, RenderOptions, RenderSummary, WARP_KERNELS
+from core.models   import CoverResult, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
+
+if TYPE_CHECKING:   # it needs ImageMagick, which may not be there yet
+    from core.pipeline import MixPipeline, RenderPipeline
 
 log = logging.getLogger("box3d.cli")
 
@@ -57,6 +61,7 @@ Examples:
   box3d render -p mvs
   box3d render -p arcade -w 8 --plastic-color 2f6fd0
   box3d --profiles-dir ~/my-profiles render -p ps2
+  box3d mix --box snes --cartridge snes-cart
   box3d check -p mvs
   box3d profiles list
 
@@ -76,20 +81,64 @@ The program with windows is box3d-gui. It also has the profile editor.
 
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
+    # --- Options of render and mix ---
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--input", "-i", type=str,
+                        help="Folder with the covers (default: data/inputs/covers)")
+    shared.add_argument("--marquees-dir", type=str,
+                        help="Folder with the game logos (default: data/inputs/marquees)")
+    shared.add_argument("--labels-dir", type=str,
+                        help="Folder with real labels for cartridges. A label replaces the cover with the "
+                             "same file name (default: data/inputs/labels)")
+    shared.add_argument("--discs-dir", type=str,
+                        help="Folder with the real art of discs. It replaces the cover with the "
+                             "same file name (default: data/inputs/discs)")
+    shared.add_argument("--blur-radius", "-b", type=int, default=20,
+                        help="Blur of the spine background, 0-100 (default: 20)")
+    shared.add_argument("--darken", "-d", type=int,
+                        help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
+    shared.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
+                        help="How the cover fills the front face (default: set by the profile)")
+    shared.add_argument("--warp-kernel", choices=WARP_KERNELS,
+                        default=WARP_KERNELS[0],
+                        help="Filter for the perspective (default: robidoux, the most accurate; "
+                             "catrom is the sharpest)")
+    shared.add_argument("--template-opacity", type=float, default=1.0,
+                        help="Strength of the box template, 0.0-1.0 (default: 1.0)")
+    shared.add_argument("--no-logos", "-l", action="store_true",
+                        help="Do not draw logos on the spine, the label or the disc")
+    shared.add_argument("--no-game-logo", action="store_true",
+                        help="Do not draw the game logo; keep the top and bottom logos")
+    shared.add_argument("--no-fixed-logos", action="store_true",
+                        help="Do not draw the top and bottom logos; keep the game logo")
+    shared.add_argument("--spine-title", action="store_true",
+                        help="Write the game title on a spine or a disc that has no game logo (cartridges always do)")
+    shared.add_argument("--title-names", type=str,
+                        help="gamelist.xml or MAME DAT (XML) file with the full game names "
+                             "(also sets --spine-title)")
+    shared.add_argument("--title-font", type=str,
+                        help="TTF or OTF font file for the title (also sets --spine-title)")
+    shared.add_argument("--output-format", "-f", choices=["webp", "png"],
+                        default="webp", help="File format of the pictures (default: webp)")
+    shared.add_argument("--skip-existing", "-s", action="store_true",
+                        help="Skip each cover that already has a picture in the output folder")
+    shared.add_argument("--workers", "-w", type=_workers_type, default=4,
+                        help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
+    shared.add_argument("--dry-run", action="store_true",
+                        help="List the covers, but do not make pictures")
+    shared.add_argument("--test", nargs="?", const="", metavar="GAME",
+                        help="Render one cover to box3d-test.* in the output folder, then stop. Without GAME: "
+                             "the first cover. With GAME: the cover with GAME in its file name")
+
     # --- Render ---
-    render_p = subparsers.add_parser("render", help="Make a 3D box, a cartridge or a disc from each cover")
+    render_p = subparsers.add_parser(
+        "render", parents=[shared], help="Make a 3D box, a cartridge or a disc from each cover")
     render_p.add_argument("--profile", "-p", required=True,
                           help="Profile name. The profile sets the type: for example, snes makes boxes, "
                                "snes-cart makes cartridges and cd-disc makes discs (see: box3d profiles list)")
-    render_p.add_argument("--input", "-i", type=str,
-                          help="Folder with the covers (default: data/inputs/covers)")
     render_p.add_argument("--output", "-o", type=str,
                           help="Output folder (default: data/output/converted for boxes, "
                                "data/output/cartridges for cartridges, data/output/discs for discs)")
-    render_p.add_argument("--blur-radius", "-b", type=int, default=20,
-                          help="Blur of the spine background, 0-100 (default: 20)")
-    render_p.add_argument("--darken", "-d", type=int,
-                          help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
                                "(default: 1,1,1)")
@@ -98,14 +147,6 @@ The program with windows is box3d-gui. It also has the profile editor.
                                "(default: set by the profile)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Part of the cover that makes the spine background (default: set by the profile)")
-    render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
-                          help="How the cover fills the front face (default: set by the profile)")
-    render_p.add_argument("--warp-kernel", choices=WARP_KERNELS,
-                          default=WARP_KERNELS[0],
-                          help="Filter for the perspective (default: robidoux, the most accurate; "
-                               "catrom is the sharpest)")
-    render_p.add_argument("--template-opacity", type=float, default=1.0,
-                          help="Strength of the box template, 0.0-1.0 (default: 1.0)")
     render_p.add_argument("--no-rotate", "-r", action="store_true",
                           help="Do not rotate the logos on the spine")
     render_p.add_argument("--no-spine", action="store_true",
@@ -114,42 +155,41 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Add a soft shadow on the ground (the picture becomes larger)")
     render_p.add_argument("--reflection", action="store_true",
                           help="Add a reflection below the box (the picture becomes larger)")
-    render_p.add_argument("--no-logos", "-l", action="store_true",
-                          help="Do not draw logos on the spine, the label or the disc")
-    render_p.add_argument("--no-game-logo", action="store_true",
-                          help="Do not draw the game logo; keep the top and bottom logos")
-    render_p.add_argument("--no-fixed-logos", action="store_true",
-                          help="Do not draw the top and bottom logos; keep the game logo")
-    render_p.add_argument("--spine-title", action="store_true",
-                          help="Write the game title on a spine or a disc that has no game logo (cartridges always do)")
-    render_p.add_argument("--title-names", type=str,
-                          help="gamelist.xml or MAME DAT (XML) file with the full game names "
-                               "(also sets --spine-title)")
-    render_p.add_argument("--title-font", type=str,
-                          help="TTF or OTF font file for the title (also sets --spine-title)")
     render_p.add_argument("--top-logo",    type=str,
                           help="Picture for the top logo, in place of the logo from the profile")
     render_p.add_argument("--bottom-logo", type=str,
                           help="Picture for the bottom logo, in place of the logo from the profile")
-    render_p.add_argument("--marquees-dir", type=str,
-                          help="Folder with the game logos (default: data/inputs/marquees)")
-    render_p.add_argument("--labels-dir", type=str,
-                          help="Folder with real labels for cartridges. A label replaces the cover with the "
-                               "same file name (default: data/inputs/labels)")
-    render_p.add_argument("--discs-dir", type=str,
-                          help="Folder with the real art of discs. It replaces the cover with the "
-                               "same file name (default: data/inputs/discs)")
-    render_p.add_argument("--output-format", "-f", choices=["webp", "png"],
-                          default="webp", help="File format of the boxes (default: webp)")
-    render_p.add_argument("--skip-existing", "-s", action="store_true",
-                          help="Skip each cover that already has a box in the output folder")
-    render_p.add_argument("--workers", "-w", type=_workers_type, default=4,
-                          help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
-    render_p.add_argument("--dry-run", action="store_true",
-                          help="List the covers, but do not make boxes")
-    render_p.add_argument("--test", nargs="?", const="", metavar="GAME",
-                          help="Render one cover to box3d-test.* in the output folder, then stop. Without GAME: "
-                               "the first cover. With GAME: the cover with GAME in its file name")
+
+    # --- Mix ---
+    mix_p = subparsers.add_parser(
+        "mix", parents=[shared],
+        help="Make one picture for each game: its box, its cartridge or disc, its marquee and a screenshot")
+    mix_p.add_argument("--box", metavar="PROFILE", help="Profile of the box")
+    media = mix_p.add_mutually_exclusive_group()
+    media.add_argument("--cartridge", metavar="PROFILE", help="Profile of the cartridge")
+    media.add_argument("--disc", metavar="PROFILE", help="Profile of the disc")
+    mix_p.add_argument("--box-color", metavar="RRGGBB",
+                       help="Color of the plastic of the box (default: set by the profile)")
+    mix_p.add_argument("--box-rgb", metavar="R,G,B",
+                       help="Color of a box without plastic, from 0 to 5 each, for example 1.1,1.0,0.9 "
+                            "(default: 1,1,1)")
+    mix_p.add_argument("--cartridge-color", metavar="RRGGBB",
+                       help="Color of the plastic of the cartridge (default: set by the profile)")
+    mix_p.add_argument("--disc-color", metavar="RRGGBB",
+                       help="Color of the ring of the disc (default: set by the profile)")
+    mix_p.add_argument("--output", "-o", type=str,
+                       help="Output folder (default: data/output/mixes)")
+    mix_p.add_argument("--screenshots-dir", type=str,
+                       help="Folder with the screenshots. A screenshot has the same file name as the cover "
+                            "(default: data/inputs/screenshots)")
+    mix_p.add_argument("--no-marquee", action="store_true",
+                       help="Leave out the marquee; the pieces keep their logos")
+    mix_p.add_argument("--no-screenshot", action="store_true",
+                       help="Leave out the screenshot; the pieces go to the center")
+    mix_p.add_argument("--no-shadow", action="store_true",
+                       help="Do not draw a shadow behind the pieces")
+    mix_p.add_argument("--no-frame", action="store_true",
+                       help="Do not draw a frame around the screenshot")
 
     # --- Check ---
     check_p = subparsers.add_parser(
@@ -236,6 +276,77 @@ _ONLY_FOR = {
 _OUTPUT = {"box": "converted", "cartridge": "cartridges", "disc": "discs"}
 
 
+def _bad_option(args: argparse.Namespace, covers_dir: Path) -> str | None:
+    """What is wrong with the options that render and mix share."""
+    if not covers_dir.exists():
+        return (f"Input directory not found: {covers_dir}\n"
+                "Put your covers in this folder, or set a different folder with --input.")
+    if args.darken is not None and not (0 <= args.darken <= 255):
+        return f"--darken {args.darken} is out of bounds (0-255)."
+    if not (0 <= args.blur_radius <= 100):
+        return f"--blur-radius {args.blur_radius} is out of bounds (0-100)."
+    if not (0.0 <= args.template_opacity <= 1.0):
+        return f"--template-opacity {args.template_opacity:.2f} is out of bounds (0.0-1.0)."
+    return None
+
+
+def _plastic(text: str | None, option: str) -> str | None:
+    """The color ``#rrggbb`` of an option.  Raises ``ValueError`` when it is not a color."""
+    if not text:
+        return None
+    color = f"#{text.lstrip('#')}"
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError(f"{option} {text} is not a color. Example: c02020")
+    return color
+
+
+def _shared_options(args: argparse.Namespace) -> dict:
+    """The ``RenderOptions`` that render and mix share."""
+    return dict(
+        blur_radius      = args.blur_radius,
+        darken_alpha     = args.darken,
+        template_opacity = args.template_opacity,
+        cover_fit        = args.cover_fit,
+        warp_kernel      = args.warp_kernel,
+        spine_title      = args.spine_title or bool(args.title_font or args.title_names) or None,
+        title_font       = Path(args.title_font) if args.title_font else None,
+        title_names      = Path(args.title_names) if args.title_names else None,
+        output_format    = args.output_format,
+        skip_existing    = args.skip_existing,
+        workers          = max(1, args.workers),
+        dry_run          = args.dry_run,
+    )
+
+
+def _pipeline(
+    args: argparse.Namespace, profile: Profile, covers_dir: Path, output_dir: Path,
+    options: RenderOptions, logos: dict[str, str | None],
+) -> RenderPipeline:
+    """The work for one profile.  *logos*: files that replace the top and the bottom logo."""
+    from core.pipeline import RenderPipeline
+
+    # Real art of a disc or real labels; a box uses neither.
+    art = (args.discs_dir, "discs") if profile.kind == "disc" else (args.labels_dir, "labels")
+    fixed = not (args.no_logos or args.no_fixed_logos)
+    return RenderPipeline(
+        profile        = profile,
+        covers_dir     = covers_dir,
+        output_dir     = output_dir,
+        options        = options,
+        logo_paths     = {slot: (Path(own) if own else _auto_logo(profile.root / "assets", f"logo_{slot}"))
+                          if fixed else None for slot, own in logos.items()},
+        marquees_dir   = _marquees_dir(args),
+        labels_dir     = Path(art[0]) if art[0] else _DATA / "inputs" / art[1],
+        no_logos       = args.no_logos,
+        no_game_logo   = args.no_game_logo,
+        no_fixed_logos = args.no_fixed_logos,
+    )
+
+
+def _marquees_dir(args: argparse.Namespace) -> Path:
+    return Path(args.marquees_dir) if args.marquees_dir else _DATA / "inputs" / "marquees"
+
+
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     try:
         profile = registry.get(args.profile)
@@ -254,90 +365,101 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
                       profile.name, profile.kind, kind, ", ".join(wrong))
             return 1
 
-    if not covers_dir.exists():
-        log.error("Input directory not found: %s", covers_dir)
-        log.error("Put your covers in this folder, or set a different folder with --input.")
-        return 1
-
-    if args.darken is not None and not (0 <= args.darken <= 255):
-        log.error("--darken %d is out of bounds (0-255).", args.darken)
-        return 1
-
-    if not (0 <= args.blur_radius <= 100):
-        log.error("--blur-radius %d is out of bounds (0-100).", args.blur_radius)
-        return 1
-
-    if not (0.0 <= args.template_opacity <= 1.0):
-        log.error("--template-opacity %.2f is out of bounds (0.0-1.0).", args.template_opacity)
+    if problem := _bad_option(args, covers_dir):
+        log.error("%s", problem)
         return 1
 
     rgb_matrix = parse_rgb_str(args.rgb) if args.rgb else None
-    plastic = f"#{args.plastic_color.lstrip('#')}" if args.plastic_color else None
-    if plastic and not re.fullmatch(r"#[0-9a-fA-F]{6}", plastic):
-        log.error("--plastic-color %s is not a color. Example: c02020", args.plastic_color)
+    try:
+        plastic = _plastic(args.plastic_color, "--plastic-color")
+    except ValueError as exc:
+        log.error("%s", exc)
         return 1
 
     if args.rgb and not rgb_matrix:
         log.error("Invalid RGB matrix format: %s", args.rgb)
         return 1
 
-    logo_paths: dict[str, Path | None] = {"top": None, "bottom": None}
-    if not (args.no_logos or args.no_fixed_logos):
-        logo_paths["top"] = (
-            Path(args.top_logo)    if args.top_logo
-            else _auto_logo(profile.root / "assets", "logo_top")
-        )
-        logo_paths["bottom"] = (
-            Path(args.bottom_logo) if args.bottom_logo
-            else _auto_logo(profile.root / "assets", "logo_bottom")
-        )
-
-    marquees_dir = (
-        Path(args.marquees_dir) if args.marquees_dir
-        else _DATA / "inputs" / "marquees"
-    )
-
     options = RenderOptions(
-        blur_radius      = args.blur_radius,
-        darken_alpha     = args.darken,
-        rgb_matrix       = rgb_matrix,
-        plastic_color    = plastic,
-        template_opacity = args.template_opacity,
-        cover_fit        = args.cover_fit,
-        spine_source     = args.spine_source,
-        warp_kernel      = args.warp_kernel,
-        no_rotate        = args.no_rotate,
-        no_spine         = args.no_spine,
-        shadow           = args.shadow,
-        reflection       = args.reflection,
-        spine_title      = args.spine_title or bool(args.title_font or args.title_names) or None,
-        title_font       = Path(args.title_font) if args.title_font else None,
-        title_names      = Path(args.title_names) if args.title_names else None,
-        output_format    = args.output_format,
-        skip_existing    = args.skip_existing,
-        workers          = max(1, args.workers),
-        dry_run          = args.dry_run,
+        **_shared_options(args),
+        rgb_matrix    = rgb_matrix,
+        plastic_color = plastic,
+        spine_source  = args.spine_source,
+        no_rotate     = args.no_rotate,
+        no_spine      = args.no_spine,
+        shadow        = args.shadow,
+        reflection    = args.reflection,
     )
+    return _run(args, _pipeline(args, profile, covers_dir, output_dir, options,
+                                {"top": args.top_logo, "bottom": args.bottom_logo}))
 
-    # Real art of a disc or real labels; a box uses neither.
-    art = (args.discs_dir, "discs") if profile.kind == "disc" else (args.labels_dir, "labels")
 
-    from core.pipeline import RenderPipeline, write_atomic
-    pipeline = RenderPipeline(
-        profile        = profile,
-        covers_dir     = covers_dir,
-        output_dir     = output_dir,
-        options        = options,
-        logo_paths     = logo_paths,
-        marquees_dir   = marquees_dir,
-        labels_dir     = Path(art[0]) if art[0] else _DATA / "inputs" / art[1],
-        no_logos       = args.no_logos,
-        no_game_logo   = args.no_game_logo,
-        no_fixed_logos = args.no_fixed_logos,
-    )
+def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
+    covers_dir = Path(args.input)  if args.input  else _DATA / "inputs" / "covers"
+    output_dir = Path(args.output) if args.output else _DATA / "output" / "mixes"
 
+    chosen = {kind: name for kind in ("box", "cartridge", "disc") if (name := getattr(args, kind))}
+    if not chosen:
+        log.error("Give the profile of the box, the cartridge or the disc: --box, --cartridge or --disc.")
+        return 1
+    if problem := _bad_option(args, covers_dir):
+        log.error("%s", problem)
+        return 1
+
+    from core.pipeline import MixPipeline
+    pieces = []
+    try:
+        for kind in ("box", "cartridge", "disc"):
+            if getattr(args, f"{kind}_color") and kind not in chosen:
+                raise ValueError(f"--{kind}-color needs --{kind}")
+        if args.box_rgb and not args.box:
+            raise ValueError("--box-rgb needs --box")
+        if args.box_rgb and not parse_rgb_str(args.box_rgb):
+            raise ValueError(f"--box-rgb {args.box_rgb} is not a color. Example: 1.1,1.0,0.9")
+        for kind, name in chosen.items():
+            profile = registry.get(name)
+            if profile.kind != kind:
+                raise ValueError(f"--{kind} {name}: this profile is a {profile.kind}. Use --{profile.kind}.")
+            color   = _plastic(getattr(args, f"{kind}_color"), f"--{kind}-color")
+            if color and not profile.geometry.plastic_color:
+                raise ValueError(f"--{kind}-color: the profile {name} has no plastic_color"
+                                 + (". Use --box-rgb." if kind == "box" else ""))
+            rgb     = args.box_rgb if kind == "box" else None
+            if rgb and profile.geometry.plastic_color:
+                raise ValueError(f"--box-rgb: the profile {name} has a plastic_color. Use --box-color.")
+            options = RenderOptions(**_shared_options(args), plastic_color=color,
+                                    rgb_matrix=parse_rgb_str(rgb) if rgb else None)
+            pieces.append(_pipeline(args, profile, covers_dir, output_dir, options,
+                                    {"top": None, "bottom": None}))
+    except (KeyError, ValueError) as exc:
+        log.error("%s", exc.args[0])
+        return 1
+
+    screenshots = Path(args.screenshots_dir) if args.screenshots_dir else _DATA / "inputs" / "screenshots"
+    return _run(args, MixPipeline(
+        pieces          = pieces,
+        covers_dir      = covers_dir,
+        output_dir      = output_dir,
+        options         = MixOptions(
+            shadow        = not args.no_shadow,
+            frame         = not args.no_frame,
+            output_format = args.output_format,
+            skip_existing = args.skip_existing,
+            workers       = max(1, args.workers),
+            dry_run       = args.dry_run,
+        ),
+        marquees_dir    = None if args.no_marquee else _marquees_dir(args),
+        screenshots_dir = None if args.no_screenshot else screenshots,
+    ))
+
+
+def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline) -> int:
+    """Render one cover (--test) or all of them.  Returns the exit code."""
+    from core.pipeline import write_atomic
+
+    output_dir = pipeline.output_dir
     if args.test is not None:
-        target = output_dir / f"box3d-test.{options.output_format}"
+        target = output_dir / f"box3d-test.{args.output_format}"
         try:
             cover, data = pipeline.render_test(args.test)
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -458,11 +580,11 @@ def main() -> None:
         sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "check")
+    _check_imagemagick(required=args.command in ("render", "mix", "check")
                        or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
-    if args.command in ("render", "check", "profiles"):
+    if args.command in ("render", "mix", "check", "profiles"):
         try:
             registry = ProfileRegistry(args.profiles_dir).load()
         except ProfileError as exc:
@@ -471,6 +593,9 @@ def main() -> None:
 
     if args.command == "render":
         sys.exit(cmd_render(args, registry))
+
+    elif args.command == "mix":
+        sys.exit(cmd_mix(args, registry))
 
     elif args.command == "check":
         sys.exit(cmd_check(args, registry))
