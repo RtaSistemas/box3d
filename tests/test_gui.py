@@ -33,7 +33,7 @@ from core.version import __version__ as version             # noqa: E402
 
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
-NAMES    = ProfileRegistry(PROFILES).load().names()
+ROOTS    = {p.name: p.root for p in ProfileRegistry(PROFILES).load().all()}
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +88,7 @@ class TestDesigner:
         import gui.designer_tab as designer
         profiles = tmp_path / "profiles"
         for name in ("mvs", "cd"):
-            shutil.copytree(PROFILES / "boxes" / name, profiles / name)
+            shutil.copytree(PROFILES / "boxes" / name, profiles / "boxes" / name)
         for module in (designer, control):
             monkeypatch.setattr(module, "_PROFILES", profiles)
         app._control_tab.reload_profiles()
@@ -134,10 +134,10 @@ class TestDesigner:
 
     # ── Open, import, export ─────────────────────────────────────────────────
 
-    @pytest.mark.parametrize("name", NAMES)
+    @pytest.mark.parametrize("name", list(ROOTS))
     def test_import_and_export_change_nothing(self, tab, tmp_path, monkeypatch, dialogs, name):
         """The spine of cd went from 194 to 44 px wide and its title was cut."""
-        source = PROFILES / "boxes" / name / "profile.json"
+        source = ROOTS[name] / "profile.json"
         self.choose(monkeypatch, source)
         tab._import_profile()
         self.choose(monkeypatch, tmp_path / "out.json", save=True)
@@ -145,7 +145,7 @@ class TestDesigner:
         before = parse_profile(json.loads(source.read_text(encoding="utf-8")), tmp_path)
         after  = parse_profile(json.loads((tmp_path / "out.json").read_text(encoding="utf-8")), tmp_path)
         assert (after.geometry, after.layout) == (before.geometry, before.layout)
-        assert tab._template == (PROFILES / "boxes" / name / "template.png").read_bytes()
+        assert tab._template == (ROOTS[name] / "template.png").read_bytes()
         assert not dialogs and not tab.dirty
 
     def test_the_whole_template_is_visible(self, app, tab):
@@ -169,7 +169,7 @@ class TestDesigner:
         assert app._status_label.cget("text") == "● SAVED"
 
     def test_a_broken_file_changes_nothing(self, tab, tmp_path, dialogs):
-        tab.load_profile(tab.root / "mvs" / "profile.json")
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
         before = tab._state()
         for text in ("{", "[]", '{"name": "x"}'):
             (tmp_path / "profile.json").write_text(text)
@@ -303,6 +303,25 @@ class TestDesigner:
         new, old = ProfileRegistry(tmp_path).load().get("mine"), ProfileRegistry(PROFILES).load().get("snes-cart")
         assert new.geometry.cover_logo == old.geometry.cover_logo and new.geometry.spine_quad is None
         assert new.mask_path.read_bytes() == old.mask_path.read_bytes()
+        assert new.root == tmp_path / "cartridges" / "mine"
+
+    def test_one_name_is_not_a_box_and_a_cartridge(self, tab, dialogs):
+        tab.load_profile(PROFILES / "cartridges" / "snes-cart" / "profile.json")
+        tab._form["name"].set("mvs")
+        assert not tab._save() and "The box “mvs” already has this name" in dialogs[0]
+        assert not (tab.root / "cartridges").exists()
+
+    def test_the_two_types_are_separate_groups(self, app, tab):
+        shutil.copytree(PROFILES / "cartridges" / "snes-cart", tab.root / "cartridges" / "snes-cart")
+        app._control_tab.reload_profiles()
+        tab._open()
+        picker = app._control_tab._picker
+        wait(app, lambda: picker._columns)
+        assert [(label.cget("text"), len(tiles)) for label, tiles in picker._groups] == [
+            ("3D boxes", 2), ("Cartridges", 1)]
+        rows = [int(tile.grid_info()["row"]) for tile in picker._tiles.values()]
+        assert rows[2] > max(rows[:2]) + 1   # the heading is between them
+        picker.close()
 
     # ── Undo ─────────────────────────────────────────────────────────────────
 
@@ -387,7 +406,7 @@ class TestDesigner:
     # ── Save ─────────────────────────────────────────────────────────────────
 
     def test_save(self, app, tab, dialogs):
-        file = tab.root / "mvs" / "profile.json"
+        file = tab.root / "boxes" / "mvs" / "profile.json"
         tab.load_profile(file)
         tab._form["cover_fit"].set("crop")
         assert tab.dirty and app._status_label.cget("text") == "● NOT SAVED"
@@ -402,49 +421,49 @@ class TestDesigner:
 
     def test_save_as_another_profile(self, app, tab, dialogs, monkeypatch):
         from tkinter import messagebox
-        assets = tab.root / "mvs" / "assets"
+        assets = tab.root / "boxes" / "mvs" / "assets"
         assets.mkdir(exist_ok=True)
         shutil.copy(ASSETS / "logo_top.png", assets)
-        tab.load_profile(tab.root / "mvs" / "profile.json")
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
         for bad in ("", "../out", "a b"):
             tab._form["name"].set(bad)
             assert not tab._save()
-        assert len(dialogs) == 3 and sorted(f.name for f in tab.root.iterdir()) == ["cd", "mvs"]
-        old = (tab.root / "cd" / "profile.json").read_bytes()
+        assert len(dialogs) == 3 and sorted(f.name for f in (tab.root / "boxes").iterdir()) == ["cd", "mvs"]
+        old = (tab.root / "boxes" / "cd" / "profile.json").read_bytes()
         monkeypatch.setattr(messagebox, "askyesno", lambda title, text: dialogs.append(text))   # No
         tab._form["name"].set("cd")
         assert not tab._save() and "already exists" in dialogs[-1]
-        assert (tab.root / "cd" / "profile.json").read_bytes() == old
+        assert (tab.root / "boxes" / "cd" / "profile.json").read_bytes() == old
         tab._form["name"].set("mine")
         tab._use_in_control()
-        assert app._active_tab == "Control" and app._control_tab._profile_var.get() == "mine"
-        assert (tab.root / "mine" / "template.png").read_bytes() == \
-            (tab.root / "mvs" / "template.png").read_bytes()
-        assert (tab.root / "mine" / "assets" / "logo_top.png").is_file()
+        assert app._active_tab == "Control" and app._control_tab._form.profile.get() == "mine"
+        assert (tab.root / "boxes" / "mine" / "template.png").read_bytes() == \
+            (tab.root / "boxes" / "mvs" / "template.png").read_bytes()
+        assert (tab.root / "boxes" / "mine" / "assets" / "logo_top.png").is_file()
 
     def test_question_before_losing_changes(self, app, tab, answer):
-        tab.load_profile(tab.root / "mvs" / "profile.json")
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
         assert tab.confirm_discard() and not answer.asked
         tab._form["description"].set("changed")
 
         answer.value = None   # Cancel
         app._on_close()
-        app.edit_profile(tab.root / "cd" / "profile.json")
+        app.edit_profile(tab.root / "boxes" / "cd" / "profile.json")
         for action in (tab._new, tab._open, tab._import_profile):
             action()
         assert len(answer.asked) == 5 and answer.asked[0] == "mvs"
         assert tab._form["description"].get() == "changed"
 
         answer.value = False   # Don't save
-        app.edit_profile(tab.root / "cd" / "profile.json")
+        app.edit_profile(tab.root / "boxes" / "cd" / "profile.json")
         assert tab._form["name"].get() == "cd"
-        assert "changed" not in (tab.root / "mvs" / "profile.json").read_text(encoding="utf-8")
+        assert "changed" not in (tab.root / "boxes" / "mvs" / "profile.json").read_text(encoding="utf-8")
 
         tab._form["description"].set("changed")
         answer.value = True   # Save
         tab._new()
         assert tab._form["name"].get() == "my_profile" and not tab.dirty
-        assert "changed" in (tab.root / "cd" / "profile.json").read_text(encoding="utf-8")
+        assert "changed" in (tab.root / "boxes" / "cd" / "profile.json").read_text(encoding="utf-8")
 
     @pytest.mark.parametrize("text, value", [("Save", True), ("Don't save", False), ("Cancel", None)])
     def test_the_question(self, app, tab, monkeypatch, text, value):
@@ -486,12 +505,12 @@ class TestControl:
         for name in ("a", "b"):
             shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{name}.webp")
         for name in ("mvs", "cd"):
-            shutil.copytree(PROFILES / "boxes" / name, tmp_path / "profiles" / name)
+            shutil.copytree(PROFILES / "boxes" / name, tmp_path / "profiles" / "boxes" / name)
         monkeypatch.setattr(ct, "_PROFILES", tmp_path / "profiles")
         wait(app, lambda: not tab._preview_running)
         tab.reload_profiles(select="mvs")
         tab._covers_var.set(str(tmp_path / "covers"))
-        tab._output_var.set(str(tmp_path / "out"))
+        tab._form.output.set(str(tmp_path / "out"))
         tab._marquees_var.set(str(tmp_path / "marquees"))
         tab._start_scan()
         wait(app, lambda: [c.name for c in tab._covers.marquees] == ["a.webp", "b.webp"])
@@ -502,9 +521,9 @@ class TestControl:
         for key, value in [("blur", "20"), ("spine_darken", "auto"), ("fit", "auto"), ("workers", "4"),
                            ("dry_run", False), ("skip_existing", False), ("spine_art", True)]:
             tab._saved[key].set(value)
-        for var in tab._logo_vars.values():
+        for var in tab._form.logos.values():
             var.set(True)
-        tab._reset_rgb()
+        tab._form.reset_rgb()
 
     @staticmethod
     def settle(app, tab):
@@ -532,14 +551,14 @@ class TestControl:
         self.render(app, tab)
         tab._format_var.set("webp")
         assert Image.open(tmp_path / "out" / "a.png").tobytes() == before.tobytes()
-        tab._spine_art_var.set(False)
+        tab._form.spine_art.set(False)
         self.settle(app, tab)
         assert tab._preview.image.tobytes() != before.tobytes()
 
     def test_changes_during_a_preview_are_drawn_afterwards(self, app, tab):
         tab._start_preview()
         assert tab._preview_running
-        tab._blur_var.set("50")
+        tab._form.blur.set("50")
         assert tab._preview_stale
         old = tab._preview.image
         self.settle(app, tab)
@@ -573,7 +592,7 @@ class TestControl:
         for end in ("", "x", ""):
             tab._covers_var.set(str(tmp_path / "covers") + end)
         assert time.monotonic() - start < 0.9
-        wait(app, lambda: tab._logo_rows["game"]["note"].cget("text") == "marquee: 1 of 2")
+        wait(app, lambda: tab._logo_rows["box"]["game"]["note"].cget("text") == "marquee: 1 of 2")
         assert len(calls) == 1
 
     def rows(self, tab):
@@ -614,12 +633,12 @@ class TestControl:
         assert (options.cover_fit, options.spine_source, options.darken_alpha) == (None, None, None)
         undo    = []
         for var, value in [
-            (tab._cover_fit_var, "crop"), (tab._spine_source_var, "right"), (tab._darken_var, "7"),
-            (tab._blur_var, "3"), (tab._opacity_var, "40"), (tab._warp_kernel_var, "catrom"),
+            (tab._form.fit, "crop"), (tab._form.spine_source, "right"), (tab._form.darken, "7"),
+            (tab._form.blur, "3"), (tab._form.opacity, "40"), (tab._warp_kernel_var, "catrom"),
             (tab._format_var, "png"), (tab._workers_var, "3"), (tab._names_var, "x.xml"),
-            (tab._spine_art_var, False), (tab._spine_title_var, True), (tab._shadow_var, True),
-            (tab._reflection_var, True), (tab._skip_var, True), (tab._dry_var, True),
-            (tab._rgb_vars[1], "0.50"),
+            (tab._form.spine_art, False), (tab._form.title_text, True), (tab._form.shadow, True),
+            (tab._form.reflection, True), (tab._skip_var, True), (tab._dry_var, True),
+            (tab._form.rgb[1], "0.50"),
         ]:
             undo.append((var, var.get()))
             var.set(value)
@@ -632,7 +651,7 @@ class TestControl:
         assert o.no_spine and o.spine_title and o.shadow and o.reflection and o.skip_existing and o.dry_run
 
     def test_slider_and_field_agree(self, app, tab):
-        darken, var = tab._darken, tab._darken_var
+        darken, var = tab._darken["box"], tab._form.darken
         assert (var.get(), darken.entry.get()) == ("auto", "180")   # the default of the profile
 
         def write(text):
@@ -656,17 +675,17 @@ class TestControl:
         for key, var in tab._saved.items():
             if key.startswith("use_logo") or key == "spine_art":
                 var.set(False)
-        tab._rgb_vars[0].set("1.25")
-        tab._blur_var.set("33")
+        tab._form.rgb[0].set("1.25")
+        tab._form.blur.set("33")
         tab.save_config()
         saved = config.load_config()
-        tab._reset_rgb()
-        for var in (tab._spine_art_var, *tab._logo_vars.values()):
+        tab._form.reset_rgb()
+        for var in (tab._form.spine_art, *tab._form.logos.values()):
             var.set(True)
-        tab._blur_var.set("20")
+        tab._form.blur.set("20")
         tab._restore_config()
-        assert tab._rgb_vars[0].get() == "1.25" and tab._blur_var.get() == "33"
-        assert not any(v.get() for v in (tab._spine_art_var, *tab._logo_vars.values()))
+        assert tab._form.rgb[0].get() == "1.25" and tab._form.blur.get() == "33"
+        assert not any(v.get() for v in (tab._form.spine_art, *tab._form.logos.values()))
         assert saved["last_profile"] == "mvs"
 
     @pytest.mark.parametrize("old, off", [
@@ -682,26 +701,26 @@ class TestControl:
         tab._restore_config()
         keys = ("spine_art", "use_logo_top", "use_logo_game", "use_logo_bottom")
         assert {k for k in keys if not tab._saved[k].get()} == off
-        assert tab._cover_fit_var.get() == tab._darken_var.get() == "auto"
+        assert tab._form.fit.get() == tab._form.darken.get() == "auto"
 
     # ── Logos and profiles ───────────────────────────────────────────────────
 
     def test_logos_are_saved_in_the_profile(self, app, tab, tmp_path, monkeypatch, dialogs):
         from tkinter import filedialog
         monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(ASSETS / "marquee.webp"))
-        assets, before = tmp_path / "profiles" / "mvs" / "assets", tab._preview.image.tobytes()
+        assets, before = tmp_path / "profiles" / "boxes" / "mvs" / "assets", tab._preview.image.tobytes()
         for slot in ("top", "fallback", "bottom"):
             tab._change_logo(slot)
-            assert tab._logo_rows[slot]["button"].cget("text") == "Remove"
+            assert tab._logo_rows["box"][slot]["button"].cget("text") == "Remove"
         assert {f.name for f in assets.glob("*.png")} == {"logo_top.png", "logo_game.png", "logo_bottom.png"}
         assert tab._build_pipeline().logo_paths["top"] == assets / "logo_top.png"
         self.settle(app, tab)
         with_logos = tab._preview.image.tobytes()
         assert with_logos != before
 
-        tab._logo_vars["top"].set(False)   # off is not removed
+        tab._form.logos["top"].set(False)   # off is not removed
         assert list(tab._build_pipeline().logo_paths) == ["bottom"]
-        tab._logo_vars["top"].set(True)
+        tab._form.logos["top"].set(True)
         tab._toggle_logos()
         self.settle(app, tab)
         assert tab._preview.image.tobytes() == before
@@ -716,23 +735,128 @@ class TestControl:
         monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(tmp_path / "bad.png"))
         tab._change_logo("top")
         assert "Cannot use this logo" in dialogs[0]
-        assert tab._logo_rows["top"]["note"].cget("text") == "no logo yet"
+        assert tab._logo_rows["box"]["top"]["note"].cget("text") == "no logo yet"
 
     def test_choose_reload_and_edit_a_profile(self, app, tab, tmp_path):
-        tab._open_picker()
+        tab._open_picker("box")
         assert list(tab._picker._tiles) == ["cd", "mvs"]
         wait(app, lambda: set(tab._pictures) == {"cd", "mvs"})
-        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "dvd")
-        (tmp_path / "profiles" / "broken").mkdir()
-        (tmp_path / "profiles" / "broken" / "profile.json").write_text("{}")
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "boxes" / "dvd")
+        (tmp_path / "profiles" / "boxes" / "broken").mkdir()
+        (tmp_path / "profiles" / "boxes" / "broken" / "profile.json").write_text("{}")
         tab._picker.reload()
         assert list(tab._picker._tiles) == ["cd", "dvd", "mvs"] and "broken" in tab._skipped
         tab._picker._tiles["dvd"].invoke()
-        assert tab._profile_var.get() == "dvd" and not tab._picker.winfo_exists()
-        tab._open_picker()
+        assert tab._form.profile.get() == "dvd" and not tab._picker.winfo_exists()
+        tab._open_picker("box")
         tab._edit_profile()
         assert app._active_tab == "Designer" and app._designer_tab._form["name"].get() == "dvd"
         app._switch_tab("Control")
+
+    # ── Boxes and cartridges ─────────────────────────────────────────────────
+
+    @pytest.fixture
+    def both(self, app, tab, tmp_path):
+        """Boxes and cartridges are on; the window shows the cartridge."""
+        for name in ("snes-cart", "nes-cart"):
+            shutil.copytree(PROFILES / "cartridges" / name, tmp_path / "profiles" / "cartridges" / name)
+        tab.reload_profiles(select="nes-cart")
+        tab._form.output.set(str(tmp_path / "carts"))
+        self.settle(app, tab)
+        yield tab
+        tab._forms["cartridge"].make.set(False)
+        tab._forms["box"].make.set(True)
+        tab._forms["cartridge"].blur.set("20")
+        tab._labels_var.set("")
+        tab._show_kind("box")
+
+    def test_each_type_has_its_profile_and_options(self, app, both):
+        tab = both
+        assert (tab._kind, tab._profile.name) == ("cartridge", "nes-cart")
+        assert tab._head_lbl.cget("text") == "2 covers: 2 boxes, 2 cartridges"
+        assert not tab._right["box"].winfo_ismapped() and tab._path_rows["Labels"].winfo_manager()
+        assert set(tab._logo_rows["cartridge"]) == {"game", "fallback"}
+        tab._form.blur.set("44")
+        tab._show_kind("box")
+        self.settle(app, tab)
+        assert tab._profile.name == "mvs" and tab._form.blur.get() == "20"
+        assert tab._right["box"].winfo_ismapped() and not tab._path_rows["Labels"].winfo_manager()
+        assert tab._path_rows["Outputbox"].winfo_manager() and not tab._path_rows["Outputcartridge"].winfo_manager()
+        cart = tab._build_pipeline(tab._forms["cartridge"])
+        assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
+        assert cart.logo_paths == {} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
+
+    def test_the_picker_shows_one_type(self, app, both):
+        tab = both
+        tab._open_picker("cartridge")
+        assert list(tab._picker._tiles) == ["nes-cart", "snes-cart"]
+        tab._picker._tiles["snes-cart"].invoke()
+        assert tab._forms["cartridge"].profile.get() == "snes-cart" and tab._forms["box"].profile.get() == "mvs"
+        tab._open_picker("box")
+        assert list(tab._picker._tiles) == ["cd", "mvs"] and tab._kind == "box"
+        tab._picker.close()
+
+    def test_both_types_in_one_batch(self, app, both, tmp_path):
+        tab, seen = both, []
+        show = tab._set_progress
+        tab._set_progress = lambda done, total: (seen.append((done, total)), show(done, total))
+        try:
+            self.render(app, tab)
+        finally:
+            del tab._set_progress
+        for folder in ("out", "carts"):
+            assert sorted(f.name for f in (tmp_path / folder).iterdir()) == ["a.webp", "b.webp"]
+        assert (tmp_path / "out" / "a.webp").read_bytes() != (tmp_path / "carts" / "a.webp").read_bytes()
+        assert seen == [(1, 4), (2, 4), (3, 4), (4, 4)]
+        assert tab._head_lbl.cget("text") == "2 boxes, 2 cartridges ready"
+        assert "a [3D box]" in self.log(tab) and "a [Cartridge]" in self.log(tab)
+
+        tab._forms["box"].make.set(False)
+        assert tab._head_lbl.cget("text") == "2 covers: 2 cartridges"
+        shutil.rmtree(tmp_path / "out")
+        self.render(app, tab)
+        assert not (tmp_path / "out").exists() and tab._head_lbl.cget("text") == "2 ready"
+
+    def test_retry_only_the_type_that_failed(self, app, both, tmp_path):
+        tab, labels = both, tmp_path / "labels"
+        labels.mkdir()
+        (labels / "a.webp").write_bytes(b"not an image")
+        tab._labels_var.set(str(labels))
+        self.render(app, tab)
+        assert list(tab._failed) == [("cartridge", "a")] and self.rows(tab)["a.webp"] == "failed"
+        (labels / "a.webp").unlink()
+        shutil.rmtree(tmp_path / "out")
+        tab._btn_retry.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert (tmp_path / "carts" / "a.webp").is_file() and not (tmp_path / "out").exists()
+        assert self.rows(tab)["a.webp"] == "✓"
+
+    def test_a_batch_that_cannot_be_made_is_refused(self, app, both, tmp_path, dialogs):
+        tab = both
+        tab._form.output.set(str(tmp_path / "x" / ".." / "out"))
+        tab._start_render()
+        for form in tab._forms.values():
+            form.make.set(False)
+        tab._start_render()
+        assert not tab._rendering and "different output folder" in dialogs[0] and "Turn on" in dialogs[1]
+        assert tab._head_lbl.cget("text") == "2 covers: nothing to make"
+
+    def test_the_settings_of_each_type_are_kept(self, app, both):
+        import gui.config as config
+        tab, form = both, both._form
+        form.blur.set("7")
+        form.rgb[2].set("0.40")
+        tab.save_config()
+        saved = config.load_config()
+        assert (saved["cartridge_last_profile"], saved["last_profile"], saved["shown_type"]) == (
+            "nes-cart", "mvs", "cartridge")
+        form.blur.set("20")
+        form.reset_rgb()
+        tab._forms["cartridge"].make.set(False)
+        tab._restore_config()
+        assert form.blur.get() == "7" and form.rgb[2].get() == "0.40" and form.make.get()
+        assert tab._forms["box"].blur.get() == "20" and tab._forms["box"].rgb[2].get() == "1.00"
+        form.reset_rgb()
 
     # ── Batch ────────────────────────────────────────────────────────────────
 
@@ -789,10 +913,10 @@ class TestControl:
         assert "cancelled" in tab._elapsed_lbl.cget("text")
 
     def test_reason_reaches_the_user_when_the_batch_cannot_start(self, app, tab, dialogs):
-        tab._output_var.set(tab._covers_var.get())
+        tab._form.output.set(tab._covers_var.get())
         self.render(app, tab)
         assert "outside the covers directory" in self.log(tab)
-        tab._output_var.set(" ")
+        tab._form.output.set(" ")
         tab._start_render()
         assert not tab._rendering and dialogs == ["Output directory cannot be empty."]
 

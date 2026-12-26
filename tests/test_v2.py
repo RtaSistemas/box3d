@@ -2936,6 +2936,8 @@ class TestCartridges:
         blue = logo[..., 2] > 150
         assert blue[:, blue.shape[1] // 2].any() and blue.any(axis=0).sum() > 800   # a small logo grows
         plain = self.label(self.pipeline(tmp_path, "snes-cart", size, no_logos=True))
+        empty = self.label(self.pipeline(tmp_path, "snes-cart", size, options=RenderOptions(spine_title=False)))
+        assert abs(empty - title).max() > 100   # the title can be turned off
         assert np.ptp(plain[..., 0]) < 16 and plain[..., 0].min() > 180             # sharp cover, not darkened
 
     def test_the_title_uses_the_names_list(self, tmp_path, monkeypatch):

@@ -22,6 +22,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from cli.bootstrap import _PROFILES
+from core.models import KIND_FOLDERS
 from core.pipeline import (
     profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
 )
@@ -787,7 +788,7 @@ class DesignerTab:
         self._author   = data.get("author", "")
         self._cover_logo = data.get("cover_logo")
         self._folder   = path.parent if path.name == "profile.json" else None
-        self._replaced = path.parent.name if path.parent.parent == _PROFILES else ""
+        self._replaced = path.parent.name if path.parent.parent.parent == _PROFILES else ""
         self._template = template
         e.set_template(picture)
         e.import_profile(data)
@@ -806,11 +807,14 @@ class DesignerTab:
     def _save(self) -> bool:
         """Write the profile to ``profiles/``.  ``False`` when it was not saved."""
         self._commit()
-        name   = self._form["name"].get().strip()
-        folder = _PROFILES / name
+        name = self._form["name"].get().strip()
         try:
-            data = self._data()
-            parse_profile(data, folder)   # checks the name before it is used as a path
+            data   = self._data()
+            kind   = parse_profile(data, _PROFILES / "new").kind   # checks the name before it is used as a path
+            folder = _PROFILES / KIND_FOLDERS[kind] / name
+            for other, place in KIND_FOLDERS.items():
+                if other != kind and (_PROFILES / place / name).exists():
+                    raise ValueError(f"The {other} “{name}” already has this name. A {kind} needs a different name.")
             if self._template is None and not (folder / "template.png").is_file():
                 raise ValueError("Load the template image first")
         except (ValueError, ProfileError) as exc:
@@ -840,7 +844,7 @@ class DesignerTab:
     def _use_in_control(self) -> None:
         """Save, when there is something to save, and choose the profile in the Control tab."""
         name  = self._form["name"].get().strip()
-        ready = self._folder == _PROFILES / name and not self.dirty
+        ready = self._folder and self._folder.name == name and self._replaced == name and not self.dirty
         if ready or self._save():
             self._on_use(name)
 

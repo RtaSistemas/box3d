@@ -1,8 +1,11 @@
 """
 gui/control_tab.py — Box3D Control Center tab
 ===============================================
-Left: profile, folders and covers.  Centre: the box of the chosen cover, drawn
+Left: what to make, folders and covers.  Centre: the box of the chosen cover, drawn
 again whenever an option changes, and the batch below it.  Right: the options.
+
+Boxes and cartridges are separate: each type has a ``Form`` with its own profile,
+options and output folder.  The window shows one of them, ``self._form``.
 """
 from __future__ import annotations
 
@@ -30,7 +33,9 @@ if str(_ROOT) not in sys.path:
 from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
-from core.models import WARP_KERNELS, CoverResult, Profile, RenderOptions  # noqa: E402
+from core.models import (                            # noqa: E402
+    WARP_KERNELS, CoverResult, Profile, RenderOptions, RenderSummary,
+)
 from core.pipeline import (                          # noqa: E402
     RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
@@ -40,8 +45,9 @@ from engine.perspective import get_backend_label     # noqa: E402
 
 from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
-    _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _WARN, _OK, _ERROR, _TEXT, _DIM,
+    _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
+from .forms import Form                          # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                  # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
@@ -86,9 +92,10 @@ class ControlTab:
         self._queue: queue.Queue[dict] = queue.Queue()
         self._started      = 0.0            # time.monotonic() when the work began
         self._progress     = (0, 0)         # covers done, total
-        self._failed: dict[str, str] = {}   # CoverResult.stem → reason; for the retry
+        self._failed: dict[tuple[str, str], str] = {}   # type, CoverResult.stem → reason; for the retry
+        self._making: list[str] = []        # types in this batch
         self._current_format  = "webp"
-        self._last_output_dir: Path | None = None
+        self._last_output: dict[str, Path] = {}   # type → folder of its last batch
 
         # Profiles
         self._profiles_map: dict[str, Profile]    = {}
@@ -120,13 +127,11 @@ class ControlTab:
 
         for var in (self._covers_var, self._marquees_var):
             var.trace_add("write", self._scan)
-        for var in (
-            self._marquees_var, self._labels_var, self._names_var, self._blur_var, self._darken_var, self._opacity_var,
-            self._cover_fit_var, self._spine_source_var, self._warp_kernel_var, self._output_var,
-            *self._rgb_vars, self._spine_art_var, self._spine_title_var, self._shadow_var,
-            self._reflection_var, *self._logo_vars.values(),
-        ):
+        for var in (self._marquees_var, self._labels_var, self._names_var, self._warp_kernel_var,
+                    *(var for form in self._forms.values() for var in form.variables)):
             var.trace_add("write", self._request_preview)
+        for form in self._forms.values():
+            form.make.trace_add("write", self._show_plan)
         self._start_scan()
 
     # =========================================================================
@@ -135,59 +140,45 @@ class ControlTab:
 
     def _make_variables(self) -> None:
         text, flag = ctk.StringVar, ctk.BooleanVar
-        self._profile_var  = text()
+        output = _DATA / "output"
+        self._forms = {form.kind: form for form in (
+            Form("box",       "3D box",    "boxes",      output / "converted"),
+            Form("cartridge", "Cartridge", "cartridges", output / "cartridges"))}
+        self._kind = "box"   # the type that the window shows
+
+        # For all types
         self._covers_var   = text(value=str(_DATA / "inputs" / "covers"))
-        self._output_var   = text(value=str(_DATA / "output" / "converted"))
         self._marquees_var = text(value=str(_DATA / "inputs" / "marquees"))
         self._labels_var   = text(value=str(_DATA / "inputs" / "labels"))
         self._names_var    = text()
 
-        self._blur_var         = text(value="20")
-        self._darken_var       = text(value="auto")   # auto = profile default
-        self._opacity_var      = text(value="100")
-        self._rgb_vars         = [text(value="1.00") for _ in "RGB"]
-        self._cover_fit_var    = text(value="auto")
-        self._spine_source_var = text(value="auto")
-        self._format_var       = text(value="webp")
-        self._warp_kernel_var  = text(value=WARP_KERNELS[0])
-        self._workers_var      = text(value="4")
-
-        self._spine_art_var   = flag(value=True)
-        self._spine_title_var = flag(value=False)
-        self._logo_vars       = {slot: flag(value=True) for slot in ("top", "game", "bottom")}
-        self._shadow_var      = flag(value=False)
-        self._reflection_var  = flag(value=False)
+        self._format_var      = text(value="webp")
+        self._warp_kernel_var = text(value=WARP_KERNELS[0])
+        self._workers_var     = text(value="4")
         self._skip_var        = flag(value=False)
         self._dry_var         = flag(value=False)
 
         # Key in the config file → variable
         self._saved = {
-            "covers_dir":       self._covers_var,
-            "output_dir":       self._output_var,
-            "marquees_dir":     self._marquees_var,
-            "labels_dir":       self._labels_var,
-            "title_names":      self._names_var,
-            "workers":          self._workers_var,
-            "blur":             self._blur_var,
-            "spine_darken":     self._darken_var,      # "darken" in old files is just the old default
-            "template_opacity": self._opacity_var,
-            "fit":              self._cover_fit_var,   # "cover_fit" in old files is just the old default
-            "spine_source":     self._spine_source_var,
-            "output_format":    self._format_var,
-            "warp_kernel":      self._warp_kernel_var,
-            "skip_existing":    self._skip_var,
-            "dry_run":          self._dry_var,
-            "shadow":           self._shadow_var,
-            "reflection":       self._reflection_var,
-            "spine_title":      self._spine_title_var,
-            "spine_art":        self._spine_art_var,
-            "use_logo_top":     self._logo_vars["top"],
-            "use_logo_game":    self._logo_vars["game"],
-            "use_logo_bottom":  self._logo_vars["bottom"],
+            "covers_dir":    self._covers_var,
+            "marquees_dir":  self._marquees_var,
+            "labels_dir":    self._labels_var,
+            "title_names":   self._names_var,
+            "workers":       self._workers_var,
+            "output_format": self._format_var,
+            "warp_kernel":   self._warp_kernel_var,
+            "skip_existing": self._skip_var,
+            "dry_run":       self._dry_var,
         }
+        for form in self._forms.values():
+            self._saved |= form.saved
+
+    @property
+    def _form(self) -> Form:
+        return self._forms[self._kind]
 
     # =========================================================================
-    # Left: profile, folders, covers
+    # Left: what to make, folders, covers
     # =========================================================================
 
     def _build_left(self, parent: ctk.CTkFrame) -> None:
@@ -195,27 +186,23 @@ class ControlTab:
         left.grid(row=0, column=0, sticky="nsew")
         left.pack_propagate(False)
 
-        card = row(section(left, "Profile"))
-        self._profile_pic = ctk.CTkLabel(card, text="", width=48, height=60)
-        self._profile_pic.pack(side="left")
-        button(card, "Change", self._open_picker).pack(side="right")
-        names = ctk.CTkFrame(card, fg_color="transparent")
-        names.pack(side="left", fill="x", expand=True, padx=8)
-        ctk.CTkLabel(names, textvariable=self._profile_var, font=F(13, "bold"), text_color=_TEXT,
-                     anchor="w", height=20).pack(fill="x")
-        self._profile_info_lbl = ctk.CTkLabel(names, text="", font=F(12), text_color=_DIM,
-                                              anchor="w", height=18)
-        self._profile_info_lbl.pack(fill="x")
+        card = section(left, "Make")
+        self._kind_rows: dict[str, dict] = {}
+        for form in self._forms.values():
+            self._kind_rows[form.kind] = self._kind_row(card, form)
 
         paths = section(left, "Paths")
+        self._path_rows: dict[str, ctk.CTkFrame] = {}
         for label, var, browse in [
             ("Covers",     self._covers_var,   self._browse_dir),
-            ("Output",     self._output_var,   self._browse_dir),
+            *(("Output",   form.output,        self._browse_dir) for form in self._forms.values()),
             ("Marquees",   self._marquees_var, self._browse_dir),
             ("Labels",     self._labels_var,   self._browse_dir),
             ("Names list", self._names_var,    self._browse_names),
         ]:
             line = row(paths)
+            kind = next((f.kind for f in self._forms.values() if f.output is var), "")
+            self._path_rows[label + kind] = line
             ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=66, anchor="w").pack(side="left")
             button(line, "…", lambda b=browse, v=var: b(v), width=28, height=26).pack(side="right", padx=(6, 0))
             entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
@@ -235,6 +222,25 @@ class ControlTab:
 
         self._covers = CoverList(left, on_select=self._cover_chosen)
         self._covers.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+
+    def _kind_row(self, parent: ctk.CTkFrame, form: Form) -> dict:
+        """One type: a switch to make it, and its profile.  A click shows its options."""
+        card = ctk.CTkFrame(parent, corner_radius=8, border_width=1)
+        card.pack(fill="x", padx=6, pady=(6, 0) if form.kind == "box" else 6)
+        line = row(card)
+        switch(line, "", form.make).pack(side="left")
+        picture = ctk.CTkLabel(line, text="", width=48, height=48)
+        picture.pack(side="left")
+        button(line, "Change", lambda: self._open_picker(form.kind)).pack(side="right")
+        names = ctk.CTkFrame(line, fg_color="transparent")
+        names.pack(side="left", fill="x", expand=True, padx=8)
+        title = ctk.CTkLabel(names, text=form.title, font=F(13, "bold"), text_color=_TEXT, anchor="w", height=20)
+        title.pack(fill="x")
+        name = ctk.CTkLabel(names, textvariable=form.profile, font=F(12), text_color=_DIM, anchor="w", height=18)
+        name.pack(fill="x")
+        for part in (card, line, picture, names, title, name):
+            part.bind("<Button-1>", lambda _e: self._show_kind(form.kind))
+        return {"card": card, "picture": picture}
 
     # =========================================================================
     # Centre: preview, progress, log
@@ -288,7 +294,7 @@ class ControlTab:
     def _place_actions(self, _event: object = None) -> None:
         """Buttons beside the text, or below it when the window is narrow or the text large."""
         scale = ctk.ScalingTracker.get_widget_scaling(self._bar)
-        text  = 280 * get_scale() * scale
+        text  = 320 * get_scale() * scale
         if self._btn_retry.winfo_manager():
             text += self._btn_retry.winfo_reqwidth()
         if self._bar.winfo_width() >= self._actions.winfo_reqwidth() + text:
@@ -300,7 +306,8 @@ class ControlTab:
         """Wider side columns for larger text."""
         grow = 1 + max(0, get_scale() - 1) * .7
         self._left.configure(width=round(316 * grow))
-        self._right.configure(width=round(344 * grow))
+        for panel in self._right.values():
+            panel.configure(width=round(344 * grow))
 
     def _show_start_button(self) -> None:
         self._btn_render.configure(
@@ -312,45 +319,64 @@ class ControlTab:
     # =========================================================================
 
     def _build_right(self, parent: ctk.CTkFrame) -> None:
-        right = self._right = ctk.CTkScrollableFrame(
+        self._right:     dict[str, ctk.CTkScrollableFrame] = {}
+        self._darken:    dict[str, ValueSlider]            = {}
+        self._logo_rows: dict[str, dict[str, dict]]        = {}
+        self._swatches:  dict[str, tuple]                  = {}
+        for form in self._forms.values():
+            self._build_options(parent, form)
+
+    def _build_options(self, parent: ctk.CTkFrame, form: Form) -> None:
+        """The options of one type.  Only the ones that this type has."""
+        box   = form.kind == "box"
+        right = self._right[form.kind] = ctk.CTkScrollableFrame(
             parent, fg_color=_PANEL, corner_radius=0,
             scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
         right.grid(row=0, column=2, sticky="nsew")
+        ctk.CTkLabel(right, text=f"Options of the {form.title if box else form.title.lower()}", font=F(14, "bold"),
+                     text_color=_ACCENT, anchor="w", height=24).pack(fill="x", padx=12, pady=(6, 0))
 
-        card = section(right, "Spine")
-        switches(card, ("Spine art", self._spine_art_var), ("Title if no logo", self._spine_title_var))
-        ValueSlider(card, "Blur", self._blur_var, 100)
-        self._darken = ValueSlider(card, "Darken", self._darken_var, 255, default=self._profile_darken)
-        dropdown(row(card), "Source", self._spine_source_var, ["auto", "left", "right", "center"]).pack(fill="x")
+        card = section(right, "Spine" if box else "Label")
+        if box:
+            switches(card, ("Spine art", form.spine_art), ("Title if no logo", form.title_text))
+        else:
+            switches(card, ("Title if no marquee", form.title_text))
+        ValueSlider(card, "Blur", form.blur, 100)
+        self._darken[form.kind] = ValueSlider(
+            card, "Darken", form.darken, 255, default=lambda: self._profile_darken(form))
+        if box:
+            dropdown(row(card), "Source", form.spine_source, ["auto", "left", "right", "center"]).pack(fill="x")
 
-        card = section(right, "Spine logos")
-        button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
-               fg_color="transparent", text_color=_ACCENT).pack(side="right")
-        self._logo_rows: dict[str, dict] = {}
-        for slot, title in [("top", "Top"), ("game", "Game"), ("fallback", "Fallback"), ("bottom", "Bottom")]:
-            self._logo_rows[slot] = self._logo_row(card, slot, title)
+        card = section(right, "Spine logos" if box else "Marquee on the label")
+        if box:
+            button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
+                   fg_color="transparent", text_color=_ACCENT).pack(side="right")
+        self._logo_rows[form.kind] = {
+            slot: self._logo_row(card, form, slot, slot.capitalize())
+            for slot in (("top", "game", "fallback", "bottom") if box else ("game", "fallback"))}
 
         card = section(right, "Effects")
-        switches(card, ("Shadow", self._shadow_var), ("Reflection", self._reflection_var))
-        ValueSlider(card, "Opacity %", self._opacity_var, 100)
+        switches(card, ("Shadow", form.shadow), ("Reflection", form.reflection))
+        ValueSlider(card, "Opacity %", form.opacity, 100)
 
-        card = section(right, "RGB tint")
-        for name, var in zip(("Red", "Green", "Blue"), self._rgb_vars):
+        card = section(right, "RGB tint" if box else "Color of the plastic")
+        for name, var in zip(("Red", "Green", "Blue"), form.rgb):
             ValueSlider(card, name, var, 5, decimals=2)
-            var.trace_add("write", self._update_rgb_swatch)
+            var.trace_add("write", lambda *_: self._update_rgb_swatch(form))
         line = row(card)
-        button(line, "Reset", self._reset_rgb, height=22).pack(side="right")
-        self._rgb_hex_lbl = ctk.CTkLabel(line, text="", width=58, font=F(12), text_color=_DIM, height=18)
-        self._rgb_hex_lbl.pack(side="right", padx=8)
-        self._rgb_swatch = ctk.CTkFrame(line, height=16, corner_radius=4)
-        self._rgb_swatch.pack(side="left", fill="x", expand=True)
-        self._update_rgb_swatch()
+        button(line, "Reset", form.reset_rgb, height=22).pack(side="right")
+        number = ctk.CTkLabel(line, text="", width=58, font=F(12), text_color=_DIM, height=18)
+        number.pack(side="right", padx=8)
+        swatch = ctk.CTkFrame(line, height=16, corner_radius=4)
+        swatch.pack(side="left", fill="x", expand=True)
+        self._swatches[form.kind] = (swatch, number)
+        self._update_rgb_swatch(form)
 
         card = section(right, "Output")
         for pair in [
             (("Format", self._format_var, ["webp", "png"]),
              ("Workers", self._workers_var, ["auto", "1", "2", "4", "8"], True)),
-            (("Fit", self._cover_fit_var, ["auto", "stretch", "fit", "crop"]),
+            (("Fit", form.fit, ["auto", "stretch", "fit", "crop"]),
              ("Filter", self._warp_kernel_var, list(WARP_KERNELS))),
         ]:
             line = row(card)
@@ -359,10 +385,10 @@ class ControlTab:
                 dropdown(line, *choice).grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0))
         switches(card, ("Skip existing", self._skip_var), ("Dry run", self._dry_var))
 
-    def _logo_row(self, card: ctk.CTkFrame, slot: str, title: str) -> dict:
+    def _logo_row(self, card: ctk.CTkFrame, form: Form, slot: str, title: str) -> dict:
         line = row(card)
-        if slot in self._logo_vars:
-            switch(line, "", self._logo_vars[slot]).pack(side="left")
+        if slot in form.logos:
+            switch(line, "", form.logos[slot]).pack(side="left")
         else:   # used only when "Game" is on
             ctk.CTkFrame(line, width=38, height=1, fg_color="transparent").pack(side="left")
         picture = ctk.CTkLabel(line, text="none", width=56, height=30, fg_color=_BG, corner_radius=4,
@@ -406,10 +432,12 @@ class ControlTab:
 
     @property
     def _profile(self) -> Profile | None:
-        return self._profiles_map.get(self._profile_var.get())
+        return self._profile_of(self._form)
+
+    def _profile_of(self, form: Form) -> Profile | None:
+        return self._profiles_map.get(form.profile.get())
 
     def _load_profiles(self, select: str | None = None) -> None:
-        wanted = select or self._profile_var.get()
         try:
             registry = ProfileRegistry(str(_PROFILES)).load()
         except Exception as exc:
@@ -420,45 +448,75 @@ class ControlTab:
         self._pictures     = {}
         for name, reason in self._skipped.items():
             self._log(f"⚠  Profile {name} cannot be used: {reason}", "warn")
-        if self._profiles_map:
-            self._select_profile(wanted if wanted in self._profiles_map else next(iter(self._profiles_map)))
+        for form in self._forms.values():
+            names = registry.names(form.kind)
+            if form.profile.get() not in names:
+                form.profile.set(names[0] if names else "No profiles found")
+        if select in self._profiles_map:
+            self._select_profile(select)
         else:
-            self._profile_var.set("No profiles found")
+            self._show_kind(self._kind)
+        self._load_pictures([form.profile.get() for form in self._forms.values()])
 
     def reload_profiles(self, select: str | None = None) -> None:
         """Public: reload profile list, optionally pre-selecting *select*."""
         self._load_profiles(select=select)
 
     def _select_profile(self, name: str) -> None:
-        self._profile_var.set(name)
-        geom = self._profiles_map[name].geometry
-        self._profile_info_lbl.configure(text=f"{geom.template_w} × {geom.template_h} px")
-        self._darken.refresh()   # "auto" has another value now
-        self._covers.set_problems({})   # "small" depends on the profile
+        """Choose the profile of its type, to make this type and to show it."""
+        form = self._forms[self._profiles_map[name].kind]
+        form.profile.set(name)
+        form.make.set(True)
+        self._show_kind(form.kind)
         self._load_pictures([name])
+
+    def _show_kind(self, kind: str) -> None:
+        """Show the profile, the options and the preview of one type."""
+        self._kind = kind
+        for other, parts in self._kind_rows.items():
+            parts["card"].configure(fg_color=_SELECTED if other == kind else "transparent",
+                                    border_color=_ACCENT if other == kind else _BORDER)
+            self._right[other].grid() if other == kind else self._right[other].grid_remove()
+        for line in self._path_rows.values():
+            line.pack_forget()
+        for label in ("Covers", f"Output{kind}", "Marquees", *(["Labels"] if kind == "cartridge" else []), "Names list"):
+            self._path_rows[label].pack(fill="x", padx=10, pady=4)
+        self._darken[kind].refresh()    # "auto" has another value now
+        self._covers.set_problems({})   # "small" depends on the profile
         self._refresh_logos()
         self._request_preview()
 
-    def _profile_darken(self) -> float:
-        return self._profile.geometry.spine_darken if self._profile else 180
+    def _profile_darken(self, form: Form) -> float:
+        profile = self._profile_of(form)
+        return profile.geometry.spine_darken if profile else 180
 
-    def _open_picker(self) -> None:
-        self.show_picker(self._parent, "Choose the profile", self._select_profile, self._edit_profile)
+    def _open_picker(self, kind: str) -> None:
+        self._show_kind(kind)
+        self.show_picker(self._parent, f"Choose the {self._form.title if kind == 'box' else self._form.title.lower()}",
+                         self._select_profile, self._edit_profile, kind)
 
     def show_picker(self, parent: ctk.CTkFrame, title: str, on_choose: Callable[[str], None],
-                    on_edit: Callable[[], None] | None = None) -> None:
-        """Cover *parent* with the pictures of all profiles.  The Designer uses it too."""
+                    on_edit: Callable[[], None] | None = None, kind: str | None = None) -> None:
+        """
+        Cover *parent* with the pictures of the profiles of one type.
+
+        Without *kind*: all profiles, one group for each type.  The Designer uses it.
+        """
         def reload() -> None:
             self._picker.close()
             self._load_profiles()
-            self.show_picker(parent, title, on_choose, on_edit)
+            self.show_picker(parent, title, on_choose, on_edit, kind)
 
+        groups = {
+            ("" if kind else "3D boxes" if form.kind == "box" else form.plural.capitalize()):
+                {n: p for n, p in self._profiles_map.items() if p.kind == form.kind}
+            for form in self._forms.values() if kind in (None, form.kind)}
         self._picker = ProfilePicker(
-            parent, title, self._profiles_map, self._skipped, self._profile_var.get(),
+            parent, title, groups, self._skipped, self._form.profile.get(),
             on_choose=on_choose, on_edit=on_edit, on_reload=reload)
         for name, image in self._pictures.items():
             self._picker.set_picture(name, image)
-        self._load_pictures([n for n in self._profiles_map if n not in self._pictures])
+        self._load_pictures([n for group in groups.values() for n in group if n not in self._pictures])
 
     def _edit_profile(self) -> None:
         self._picker.close()
@@ -481,8 +539,8 @@ class ControlTab:
                 log.warning("No picture of %s: %s", name, answer)
             else:
                 image = self._pictures[name] = answer
-                if name == self._profile_var.get():
-                    self._profile_pic.configure(image=fitted(image, 48, 60))
+                if name == self._forms[profile.kind].profile.get():
+                    self._kind_rows[profile.kind]["picture"].configure(image=fitted(image, 46, 46))
                 if self._picker is not None and self._picker.winfo_exists():
                     self._picker.set_picture(name, image)
             self._load_pictures(rest)
@@ -495,12 +553,12 @@ class ControlTab:
                 "RGBA", *render_thumbnail(profile, _SAMPLE_COVER, 320, logos=logos)), done)
 
     # =========================================================================
-    # Logos of the spine
+    # Logos of the spine and of the label
     # =========================================================================
 
     def _toggle_logos(self) -> None:
-        turn_on = not any(var.get() for var in self._logo_vars.values())
-        for var in self._logo_vars.values():
+        turn_on = not any(var.get() for var in self._form.logos.values())
+        for var in self._form.logos.values():
             var.set(turn_on)
 
     def _refresh_logos(self) -> None:
@@ -509,7 +567,7 @@ class ControlTab:
             return
         marquees = self._covers.marquees
         with_one = sum(m is not None for m in marquees.values())
-        for slot, parts in self._logo_rows.items():
+        for slot, parts in self._logo_rows[self._kind].items():
             if slot == "game":
                 path = marquees.get(self._covers.selected)
                 note, action = f"marquee: {with_one} of {len(marquees)}", "Folder…"
@@ -557,24 +615,12 @@ class ControlTab:
     # RGB tint helpers
     # =========================================================================
 
-    def _update_rgb_swatch(self, *_) -> None:
+    def _update_rgb_swatch(self, form: Form) -> None:
         # Map multiplier 1.0 → neutral gray, 0.0 → 0, 2.0 → 255
-        hex_color = "#" + "".join(f"{min(255, int(v * 128)):02x}" for v in self._rgb_values())
-        self._rgb_swatch.configure(fg_color=hex_color)
-        self._rgb_hex_lbl.configure(text=hex_color.upper())
-
-    def _reset_rgb(self) -> None:
-        for var in self._rgb_vars:
-            var.set("1.00")
-
-    def _rgb_values(self) -> list[float]:
-        return [float(var.get()) for var in self._rgb_vars]
-
-    def _get_rgb_matrix(self) -> str | None:
-        r, g, b = self._rgb_values()
-        if r == g == b == 1:
-            return None
-        return f"{r:.4f} 0 0  0 {g:.4f} 0  0 0 {b:.4f}"
+        hex_color = "#" + "".join(f"{min(255, int(v * 128)):02x}" for v in form.rgb_values())
+        swatch, number = self._swatches[form.kind]
+        swatch.configure(fg_color=hex_color)
+        number.configure(text=hex_color.upper())
 
     # =========================================================================
     # Filesystem helpers
@@ -594,7 +640,7 @@ class ControlTab:
             var.set(chosen)
 
     def _open_output_folder(self) -> None:
-        path   = self._last_output_dir or Path(self._output_var.get())
+        path   = self._last_output.get(self._kind) or Path(self._form.output.get())
         if not path.is_dir():
             messagebox.showinfo("Info", f"Directory not found:\n{path}")
             return
@@ -685,11 +731,19 @@ class ControlTab:
             for cover in self._covers.marquees:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
             if not self._rendering:
-                self._head_lbl.configure(text=str(answer) if failed else _covers(len(answer)))
+                self._head_lbl.configure(text=str(answer)) if failed else self._show_plan()
             self._refresh_logos()
             self._request_preview()
 
         in_background(self._parent, work, done, daemon=True)   # a network folder may not answer
+
+    def _show_plan(self, *_) -> None:
+        """What a click on Start render makes."""
+        number = len(self._covers.marquees)
+        if self._rendering or not number:
+            return
+        plan = [f"{number} {form.plural if number > 1 else form.kind}" for form in self._forms.values() if form.make.get()]
+        self._head_lbl.configure(text=f"{_covers(number)}: {', '.join(plan) or 'nothing to make'}")
 
     def _cover_chosen(self, _cover: Path) -> None:
         self._refresh_logos()
@@ -738,17 +792,18 @@ class ControlTab:
     # Render
     # =========================================================================
 
-    def _build_pipeline(self, only: set[str] | None = None) -> RenderPipeline:
-        """Read the form.  Raises ``ValueError`` with a message for the user."""
-        profile = self._profile
+    def _build_pipeline(self, form: Form | None = None, only: set[str] | None = None) -> RenderPipeline:
+        """Read a form, or the one that the window shows.  Raises ``ValueError`` with a message for the user."""
+        form    = form or self._form
+        profile = self._profile_of(form)
         if profile is None:
-            raise ValueError(f"Profile '{self._profile_var.get()}' not found.")
+            raise ValueError(f"Profile '{form.profile.get()}' not found.")
         covers = self._covers_var.get().strip()
         if not covers:
             raise ValueError("Covers directory cannot be empty.")
         if not Path(covers).is_dir():
             raise ValueError(f"Covers directory does not exist:\n{covers}")
-        output = self._output_var.get().strip()
+        output = form.output.get().strip()
         if not output:
             raise ValueError("Output directory cannot be empty.")
 
@@ -768,18 +823,18 @@ class ControlTab:
         marquees = self._marquees_var.get().strip()
         labels   = self._labels_var.get().strip()
         options  = RenderOptions(
-            blur_radius      = number(self._blur_var, 0, 100, "Blur must be a number from 0 to 100."),
-            darken_alpha     = None if or_profile(self._darken_var) is None else number(
-                self._darken_var, 0, 255, "Darken must be 'auto' or a number from 0 to 255."),
-            rgb_matrix       = self._get_rgb_matrix(),
-            template_opacity = number(self._opacity_var, 0, 100, "Opacity must be a number from 0 to 100.") / 100,
-            cover_fit        = or_profile(self._cover_fit_var),      # type: ignore[arg-type]
-            spine_source     = or_profile(self._spine_source_var),   # type: ignore[arg-type]
+            blur_radius      = number(form.blur, 0, 100, "Blur must be a number from 0 to 100."),
+            darken_alpha     = None if or_profile(form.darken) is None else number(
+                form.darken, 0, 255, "Darken must be 'auto' or a number from 0 to 255."),
+            rgb_matrix       = form.rgb_matrix(),
+            template_opacity = number(form.opacity, 0, 100, "Opacity must be a number from 0 to 100.") / 100,
+            cover_fit        = or_profile(form.fit),      # type: ignore[arg-type]
+            spine_source     = or_profile(form.spine_source),   # type: ignore[arg-type]
             warp_kernel      = self._warp_kernel_var.get(),          # type: ignore[arg-type]
-            no_spine         = not self._spine_art_var.get(),
-            shadow           = self._shadow_var.get(),
-            reflection       = self._reflection_var.get(),
-            spine_title      = self._spine_title_var.get(),
+            no_spine         = not form.spine_art.get(),
+            shadow           = form.shadow.get(),
+            reflection       = form.reflection.get(),
+            spine_title      = form.title_text.get(),
             title_names      = Path(names) if names else None,
             output_format    = self._format_var.get(),               # type: ignore[arg-type]
             skip_existing    = self._skip_var.get(),
@@ -794,49 +849,74 @@ class ControlTab:
             output_dir   = Path(output),
             options      = options,
             logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
-                            for slot in ("top", "bottom") if self._logo_vars[slot].get()},
+                            for slot in ("top", "bottom") if slot in form.logos and form.logos[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
-            labels_dir   = Path(labels) if labels else None,
-            no_game_logo = not self._logo_vars["game"].get(),
+            labels_dir   = Path(labels) if labels and profile.uses_labels else None,
+            no_game_logo = not form.logos["game"].get(),
             only         = only,
         )
 
-    def _start_render(self, only: set[str] | None = None) -> None:
+    def _start_render(self, only: dict[str, set[str]] | None = None) -> None:
+        """Make each type that is on; or, for the types in *only*, the covers with these names."""
         if self._rendering:
             return
+        forms = [form for form in self._forms.values() if (form.kind in only if only else form.make.get())]
         try:
-            pipeline = self._build_pipeline(only)
+            if not forms:
+                raise ValueError("Turn on “3D box” or “Cartridge”.")
+            pipelines = {form.kind: self._build_pipeline(form, only[form.kind] if only else None) for form in forms}
+            if len({p.output_dir.resolve() for p in pipelines.values()}) < len(pipelines):
+                raise ValueError("The boxes and the cartridges have the same file names. "
+                                 "Choose a different output folder for each type.")
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
 
-        self._current_format  = pipeline.options.output_format
-        self._last_output_dir = pipeline.output_dir
+        self._making         = list(pipelines)
+        self._current_format = self._format_var.get()
+        self._last_output   |= {kind: p.output_dir for kind, p in pipelines.items()}
         self._set_busy("● RENDERING")
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
         self._failed = {}
         self._btn_retry.grid_remove()
         self._place_actions()
-        self._log(f"▶  Profile: {pipeline.profile.name}  |  Covers: {pipeline.covers_dir}")
-        self._log(f"▶  Engine: {get_backend_label(pipeline.options.warp_kernel)}")
+        self._log(f"▶  Covers: {self._covers_var.get().strip()}")
+        for kind, pipeline in pipelines.items():
+            self._log(f"▶  {self._forms[kind].title}: {pipeline.profile.name}  →  {pipeline.output_dir}")
+        self._log(f"▶  Engine: {get_backend_label(self._warp_kernel_var.get())}")
 
-        threading.Thread(target=self._run_pipeline, args=(pipeline,)).start()
+        expected = {kind: len(only[kind]) for kind in pipelines} if only else {}
+        threading.Thread(target=self._run_pipelines, args=(pipelines, expected)).start()
         self._parent.after(100, self._poll_queue)
 
     def _retry_failed(self) -> None:
-        self._start_render(only=set(self._failed))
+        only: dict[str, set[str]] = {}
+        for kind, stem in self._failed:
+            only.setdefault(kind, set()).add(stem)
+        self._start_render(only)
 
-    def _run_pipeline(self, pipeline: RenderPipeline) -> None:
-        def on_progress(done: int, total: int, result: CoverResult) -> None:
-            self._queue.put({"type": "progress", "done": done, "total": total, "result": result})
-
+    def _run_pipelines(self, pipelines: dict[str, RenderPipeline], expected: dict[str, int]) -> None:
+        """One type after the other.  *expected*: number of covers of a type, when not all."""
+        reports: dict[str, RenderSummary] = {}
+        waiting = list(pipelines)
         try:
-            report = pipeline.run(on_progress=on_progress, stop_event=self._cancel_event)
+            for kind, pipeline in pipelines.items():
+                waiting.remove(kind)
+                before = sum(report.total for report in reports.values())
+
+                def on_progress(done: int, total: int, result: CoverResult) -> None:
+                    later = sum(expected.get(k, total) for k in waiting)
+                    self._queue.put({"type": "progress", "done": before + done, "total": before + total + later,
+                                     "kind": kind, "result": result})
+
+                reports[kind] = pipeline.run(on_progress=on_progress, stop_event=self._cancel_event)
+                if self._cancel_event.is_set():
+                    break
         except Exception as exc:
             self._queue.put({"type": "fatal", "message": str(exc)})
             return
-        self._queue.put({"type": "cancelled" if self._cancel_event.is_set() else "done", "report": report})
+        self._queue.put({"type": "cancelled" if self._cancel_event.is_set() else "done", "reports": reports})
 
     def _set_busy(self, status: str) -> None:
         """Reset the progress panel and turn the render button into Cancel."""
@@ -879,7 +959,7 @@ class ControlTab:
             return
 
         self._set_busy("● CHECKING")
-        self._log(f"▶  Checking covers: {covers}")
+        self._log(f"▶  Checking covers for {self._profile.name}: {covers}")
         threading.Thread(
             target=self._run_check, args=(self._profile, Path(covers), copy_small),
         ).start()
@@ -914,19 +994,19 @@ class ControlTab:
         self._on_status("● CANCELLING…", _WARN)
 
     def _poll_queue(self) -> None:
-        latest: str | None = None
+        latest: tuple[str, str] | None = None
         try:
             while True:
                 event = self._queue.get_nowait()
                 if event["type"] == "progress" and event["result"].status == "ok":
-                    latest = event["result"].stem
+                    latest = event["kind"], event["result"].stem
                 self._handle_event(event)
         except queue.Empty:
             pass
         # Only the latest: reading every box would hold the window back.  None after the
         # end, when the preview goes back to the cover chosen in the list.
         if latest is not None and self._rendering:
-            self._show_finished(latest)
+            self._show_finished(*latest)
         if self._rendering:
             self._show_time()
             self._parent.after(100, self._poll_queue)
@@ -951,29 +1031,36 @@ class ControlTab:
         if etype == "check_progress":
             self._set_progress(event["done"], event["total"])
         elif etype == "progress":
-            self._show_result(event["result"])
+            self._show_result(event["kind"], event["result"])
             self._set_progress(event["done"], event["total"])
         elif etype == "checked":
             self._show_check(event["report"])
         elif etype in ("done", "cancelled"):
-            self._show_summary(event["report"], cancelled=etype == "cancelled")
+            self._show_summary(event["reports"], cancelled=etype == "cancelled")
         elif etype == "fatal":
             self._set_idle()
             self._head_lbl.configure(text="Stopped")
             self._on_status("● ERROR", _ERROR)
             self._log(f"✘  {event['message']}", "error")
 
-    def _show_result(self, result: CoverResult) -> None:
+    def _name_of(self, kind: str, stem: str) -> str:
+        """A game in the log; with its type when the batch makes more than one."""
+        return f"{stem} [{self._forms[kind].title}]" if len(self._making) > 1 else stem
+
+    def _show_result(self, kind: str, result: CoverResult) -> None:
+        name = self._name_of(kind, result.stem)
         if result.status == "error":
-            self._failed[result.stem] = result.error or ""
+            self._failed[kind, result.stem] = result.error or ""
             self._failed_lbl.configure(text=f"{len(self._failed)} failed")
-            self._log(f"✘  {result.stem}: {result.error}", "error")
+            self._log(f"✘  {name}: {result.error}", "error")
         else:
             icon = {"ok": "✔", "skip": "⊘", "dry": "◌"}[result.status]
             took = f"  ({result.elapsed:.1f} s)" if result.elapsed else ""
-            self._log(f"{icon}  {result.stem}{took}")
+            self._log(f"{icon}  {name}{took}")
+        # A cover that failed for one type stays "failed" in the list.
+        failed = any((made, result.stem) in self._failed for made in self._making)
         for cover in self._stems.get(result.stem, ()):
-            self._covers.set_result(cover, result.status)
+            self._covers.set_result(cover, "error" if failed else result.status)
 
     def _show_check(self, report) -> None:
         self._set_idle()
@@ -985,23 +1072,30 @@ class ControlTab:
         for line in report.lines():
             self._log(line, "warn" if line.startswith("⚠") else None)
 
-    def _show_summary(self, report, cancelled: bool) -> None:
+    def _show_summary(self, reports: dict[str, RenderSummary], cancelled: bool) -> None:
         self._set_idle()
-        parts = [f"{n} {what}" for n, what in [
-            (report.succeeded, "ready"), (report.skipped, "skipped"), (report.dry, "dry run")] if n]
+        made    = list(reports.values())
+        ready   = [f"{r.succeeded} {self._forms[kind].plural}" if len(made) > 1 else str(r.succeeded)
+                   for kind, r in reports.items() if r.succeeded]
+        skipped = sum(r.skipped for r in made)
+        dry     = sum(r.dry for r in made)
+        parts   = ([", ".join(ready) + " ready"] if ready else []) + \
+                  [f"{n} {what}" for n, what in ((skipped, "skipped"), (dry, "dry run")) if n]
         self._head_lbl.configure(text=", ".join(parts) or "Nothing rendered")
         self._elapsed_lbl.configure(
-            text=f"{report.total} in total, {'cancelled' if cancelled else 'finished'} "
-                 f"in {_clock(report.elapsed_time)}")
-        if not report.total:   # the batch could not start: the reasons were not logged yet
-            for problem in report.errors:
-                self._log(f"✘  {problem}", "error")
-        if report.breaker_tripped:
-            self._log("⚡ Too many errors: the batch was stopped.", "error")
+            text=f"{sum(r.total for r in made)} in total, {'cancelled' if cancelled else 'finished'} "
+                 f"in {_clock(sum(r.elapsed_time for r in made))}")
+        for kind, report in reports.items():
+            title = f"{self._forms[kind].title}: " if len(made) > 1 else ""
+            if not report.total:   # the batch could not start: the reasons were not logged yet
+                for problem in report.errors:
+                    self._log(f"✘  {title}{problem}", "error")
+            if report.breaker_tripped:
+                self._log(f"⚡ {title}Too many errors: the batch was stopped.", "error")
         if self._failed:
             self._log("Failed:", "error")   # again: the lines above have scrolled away
-            for stem, reason in self._failed.items():
-                self._log(f"✘  {stem}: {reason}", "error")
+            for (kind, stem), reason in self._failed.items():
+                self._log(f"✘  {self._name_of(kind, stem)}: {reason}", "error")
             self._btn_retry.configure(text=f"Retry failed ({len(self._failed)})")
             self._btn_retry.grid()
             self._bar.update_idletasks()
@@ -1010,12 +1104,12 @@ class ControlTab:
             self._on_status("● CANCELLED", _WARN)
             return
         self._progress_bar.set(1.0)
-        ok = not report.errors and not report.breaker_tripped
+        ok = not any(r.errors or r.breaker_tripped for r in made)
         self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
 
-    def _show_finished(self, stem: str) -> None:
+    def _show_finished(self, kind: str, stem: str) -> None:
         self._preview_stale = True   # afterwards, back to the cover chosen in the list
-        path = self._last_output_dir / f"{stem}.{self._current_format}"
+        path = self._last_output[kind] / f"{stem}.{self._current_format}"
         try:
             self._preview.show(Image.open(path).convert("RGBA"), Path(stem).name)
         except OSError as exc:
@@ -1028,7 +1122,10 @@ class ControlTab:
     def _restore_config(self) -> None:
         """Restore GUI state from the last saved session."""
         cfg = load_config()
-        self._profile_var.set(cfg.get("last_profile", ""))
+        for form in self._forms.values():
+            form.restore(cfg)
+        if cfg.get("shown_type") in self._forms:
+            self._kind = cfg["shown_type"]
         self._preview.set_background(cfg.get("preview_background", ""))
 
         # Files up to v3.0.8RC keep what is off, not what is on.
@@ -1044,17 +1141,13 @@ class ControlTab:
                 var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
             self._warp_kernel_var.set(WARP_KERNELS[0])
-        for channel, var in zip("rgb", self._rgb_vars):
-            try:
-                var.set(f"{min(max(float(cfg[f'rgb_{channel}']), 0), 5):.2f}")
-            except (KeyError, TypeError, ValueError):
-                pass
 
     def save_config(self) -> None:
         """Merge Control settings into the shared config file (preserves Designer keys)."""
         cfg = load_config()
         cfg |= {key: var.get() for key, var in self._saved.items()}
-        cfg |= {f"rgb_{c}": v for c, v in zip("rgb", self._rgb_values())}
-        cfg["last_profile"]       = self._profile_var.get()
+        for form in self._forms.values():
+            form.store(cfg)
+        cfg["shown_type"]         = self._kind
         cfg["preview_background"] = self._preview.background
         _save_config_file(cfg)
