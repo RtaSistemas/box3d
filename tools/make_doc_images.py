@@ -160,6 +160,17 @@ def cartridges() -> Image:
     ], width=330, height=300, columns=4)
 
 
+def discs() -> Image:
+    real = Image(width=1000, height=1000, pseudo="gradient:#ffb347-#c2185b")
+    write(real, 500, 250, "MY DISC ART", 130, "#ffffff")
+    return variants([
+        ("cd-disc", "Cover and marquee", dict(profile="cd-disc", logos=("game",), cover_fit=None)),
+        ("dvd-disc", "No marquee: cover", dict(profile="dvd-disc", logos=(), cover_fit=None)),
+        ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
+        ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
+    ], width=330, height=330)
+
+
 def options_blur() -> Image:
     return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
                      ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
@@ -354,7 +365,7 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "cartridges": cartridges,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,

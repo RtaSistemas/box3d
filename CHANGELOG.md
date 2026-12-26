@@ -5,6 +5,19 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Discs.** The new profiles `cd-disc`, `dvd-disc` and `mini-disc` show a disc from the front.
+  The disc shows the real art, the marquee on a blurred cover, or the cover.
+- **Disc** is the third type in the window. It has its own profile, options and output folder.
+- **Real art of the discs.** Put it in `data/inputs/discs`, or use `--discs-dir` or **Disc art** in the window.
+- `box3d render` puts the discs in `data/output/discs`. It refuses the options of the other types.
+- `--plastic-color` changes the color of the clear ring of a disc.
+
+---
+
 ## [3.0.9RC] — 2026-12
 
 These are all the changes after version 3.0.8RC.

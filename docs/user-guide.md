@@ -24,8 +24,9 @@ This guide tells you how to make 3D boxes with the window and with the command l
 | Marquee | The logo of one game. box3d puts it on the spine |
 | Cartridge | The part with the game. It has a label, but no spine |
 | Label | The picture on a cartridge |
-| Profile | A drawing of a box or a cartridge, for example `dvd` or `snes-cart` |
-| Template | The picture of the empty box or cartridge in a profile |
+| Disc art | The real picture that is printed on a disc |
+| Profile | A drawing of a box, a cartridge or a disc, for example `dvd`, `snes-cart` or `cd-disc` |
+| Template | The picture of the empty box, cartridge or disc in a profile |
 | Render | To make the pictures |
 
 ---
@@ -39,10 +40,12 @@ data/
 ├── inputs/
 │   ├── covers/       your covers
 │   ├── marquees/     your game logos (optional)
-│   └── labels/       your cartridge labels (optional)
+│   ├── labels/       your cartridge labels (optional)
+│   └── discs/        your disc art (optional)
 └── output/
     ├── converted/    the finished boxes
     ├── cartridges/   the finished cartridges
+    ├── discs/        the finished discs
     └── logs/         reports
 ```
 
@@ -64,34 +67,38 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 
 Start `box3d-gui`. The window has two tabs:
 
-- **Control** makes the boxes and the cartridges.
+- **Control** makes the boxes, the cartridges and the discs.
 - **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
 
 | Area | Function |
 |---|---|
-| 1. Make | The profile of the box and the profile of the cartridge. The switches select what to make |
-| 2. Paths | The folders for covers, output, marquees and labels, and the optional names list |
+| 1. Make | The profile of the box, of the cartridge and of the disc. The switches select what to make |
+| 2. Paths | The folders for covers, output, marquees, labels and disc art, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
-| 4. Preview | The finished box or cartridge of the selected cover |
+| 4. Preview | The finished box, cartridge or disc of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
-| 6. Options | All options of the box or of the cartridge |
+| 6. Options | All options of the box, of the cartridge or of the disc |
 
-### Boxes and cartridges
+### Boxes, cartridges and discs
 
-Boxes and cartridges are separate. Each type has its own profile, options and output folder.
+Boxes, cartridges and discs are separate. Each type has its own profile, options and output folder.
 
-- To make a type, turn on its switch. You can turn on one type or both.
+- To make a type, turn on its switch. You can turn on one, two or three types.
 - To see a type, click its line. The preview, the options and the output folder change to this type.
 
 ![The Control tab with the options of the cartridge](images/gui-cartridge.webp)
 
 A cartridge has no spine. Thus its options show the label, and not the spine and its logos.
 
+![The Control tab with the options of the disc](images/gui-disc.webp)
+
+A disc has the options of its art and the color of its clear ring.
+
 ### Make the pictures
 
-1. In **Make**, turn on **3D box**, **Cartridge** or both. Click **Change** to select a different profile.
+1. In **Make**, turn on **3D box**, **Cartridge** or **Disc**. You can turn on more than one. Click **Change** to select a different profile.
 
    ![The pictures of the boxes](images/gui-profiles.webp)
 
@@ -99,7 +106,7 @@ A cartridge has no spine. Thus its options show the label, and not the spine and
    When you copy covers to the folder, go back to the window. The list then shows them.
 3. Click a cover in the list. The preview shows the finished picture.
 4. Change the options. The preview changes immediately.
-5. Click **Start render**. box3d makes the boxes first, then the cartridges.
+5. Click **Start render**. box3d makes the boxes first, then the cartridges, then the discs.
 6. When the render is complete, click **Open output**.
 
 If a cover has a problem, box3d continues with the other covers. The log shows the cause.
@@ -254,6 +261,30 @@ box3d makes the label from the first item that it finds:
 - box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
   `--no-fixed-logos` and `--no-rotate`.
 
+### Discs
+
+A disc is a round picture with a hole. `box3d profiles list` shows the profiles of the discs:
+
+```bash
+box3d render -p cd-disc      # discs, in data/output/discs
+```
+
+![Discs with different art](images/discs.webp)
+
+box3d makes the disc from the first item that it finds:
+
+1. **The real art.** Put it in `data/inputs/discs/`, with the file name of the cover. The cover is also necessary.
+   A square picture is the best. box3d cuts the hole.
+2. **The marquee,** on a blurred cover.
+3. **The cover.** Its center is not visible, because the hole is there.
+
+- To write the title when there is no marquee, add `--spine-title`. In the window, this is **Title if no marquee**.
+- To always see the cover, add `--no-game-logo`.
+- `--blur-radius` and `--darken` change the blurred cover.
+- `--plastic-color 2a2f8f` changes the color of the clear ring.
+- `--discs-dir` uses a different folder for the art.
+- box3d refuses the options of the spine, and `--labels-dir`.
+
 ### Shadow and reflection
 
 **`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
@@ -266,7 +297,7 @@ box3d makes the label from the first item that it finds:
 
 ![Cases and cartridges in different colors](images/plastic.webp)
 
-- It is for the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, and for all cartridges.
+- It is for the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, for all cartridges, and for the clear ring of a disc.
 - In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
 - The color of a plain spine does not change. It is the color of the paper.
 
@@ -331,11 +362,12 @@ Example: `box3d --verbose render -p mvs`.
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--profile <name>` | Box or cartridge (necessary) | |
+| `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
-| `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge |
+| `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
+| `--discs-dir <dir>` | Folder with the real art, for discs only | `data/inputs/discs` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
 | `-b`, `--blur-radius <n>` | Blur of the spine background, 0 to 100 | 20 |
@@ -354,7 +386,7 @@ Example: `box3d --verbose render -p mvs`.
 | `--shadow` | Soft shadow on the ground | Off |
 | `--reflection` | Reflection below the box | Off |
 | `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
-| `--plastic-color <RRGGBB>` | Color of the plastic, for cases and cartridges | Set by the profile |
+| `--plastic-color <RRGGBB>` | Color of the plastic, for cases, cartridges and the ring of a disc | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |

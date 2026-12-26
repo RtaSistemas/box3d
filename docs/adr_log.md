@@ -260,3 +260,26 @@ the reflections became too strong, and the label changed color too.
 - One drawing makes cases and cartridges in all colors. The cover and the label do not change.
 - The included profiles look the same as before.
 - Cardboard boxes, `mvs`, `arcade`, `cd` and `saturn` keep their own colors: these are a part of the drawing.
+
+---
+
+## ADR-015: Discs are the third type of profile
+
+**Date:** 2026-12
+
+**Problem.** A disc and a cartridge have no spine. But the center of a disc is a hole. A cover on a disc loses the part
+in the center, and frequently the title is there.
+
+**Decision.**
+
+- A disc has its own type and its own folder, `profiles/discs/`. The files are the same as those of a cartridge.
+- box3d uses the real art first, then the marquee on a blurred cover, then the cover.
+- A cartridge uses the marquee only when the cover does not have the shape of the label. A disc always uses it.
+- The title is off for a disc. `--spine-title` turns it on.
+- `plastic_color` is the color of the clear ring.
+
+**Result.**
+
+- The engine has no new function: `cover_mask.png` makes the round shape and the hole.
+- In `profile.json`, nothing shows the difference between a disc and a cartridge. Only the folder does.
+  Thus the Designer saves a disc only when the open profile is a disc.
