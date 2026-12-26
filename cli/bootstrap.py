@@ -75,17 +75,21 @@ def _bootstrap_data_dir() -> None:
             covers/      <- drop cover images here
             marquees/    <- optional per-cover game marquees
             labels/      <- optional per-cover labels, for cartridges
+            discs/       <- optional per-cover art, for discs
           output/
             converted/   <- rendered 3-D box art written here
             cartridges/  <- rendered cartridges written here
+            discs/       <- rendered discs written here
             logs/        <- log files when --log-file="" is used
     """
     for sub in (
         "inputs/covers",
         "inputs/marquees",
         "inputs/labels",
+        "inputs/discs",
         "output/converted",
         "output/cartridges",
+        "output/discs",
         "output/logs",
     ):
         (_DATA / sub).mkdir(parents=True, exist_ok=True)

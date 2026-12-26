@@ -37,5 +37,15 @@
     "max_w": 778,
     "max_h": 412,
     "center_y": 515
+  },
+  "cover_top": {
+    "max_w": 362,
+    "max_h": 124,
+    "center_y": 103
+  },
+  "cover_bottom": {
+    "max_w": 362,
+    "max_h": 124,
+    "center_y": 927
   }
 }

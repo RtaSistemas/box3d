@@ -48,6 +48,8 @@ class ProfilePicker(ctk.CTkFrame):
         self._grid = ctk.CTkScrollableFrame(self, fg_color=_BG, corner_radius=0)
         self._grid.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         for heading, profiles in groups.items():
+            if not profiles:
+                continue
             for name, profile in profiles.items():
                 geom = profile.geometry
                 self._tiles[name] = ctk.CTkButton(

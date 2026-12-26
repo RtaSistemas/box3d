@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Callable, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -48,6 +49,8 @@ class CanvasProtocol(Protocol):
     def bind(self, sequence: str, func, add: bool = False) -> None: ...
     def winfo_width(self) -> int: ...
     def winfo_height(self) -> int: ...
+
+from core.models import COVER_SLOTS, default_cover_slot
 
 from .constants import (
     _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_UI, _HANDLE_SIZE, _MIN_DIM,
@@ -109,7 +112,7 @@ class DesignerEngine:
         self._on_select = on_select_cb or (lambda: None)
 
         self.objects:  list[dict]   = []
-        self.slots:    dict[str, dict] = {}     # logo spaces, once there is a spine
+        self.slots:    dict[str, dict] = {}     # logo spaces: on the spine; without one, on the cover
         self.selected: str | None   = None      # "spine", "cover" or one of SLOTS
 
         self.zoom  = 1.0
@@ -172,8 +175,13 @@ class DesignerEngine:
 
     @property
     def current(self) -> dict | None:
-        """The selected piece; the spine when one of its logo spaces is selected."""
-        return self.find("spine" if self.selected in SLOTS else self.selected)
+        """The selected piece; the face when one of its logo spaces is selected."""
+        return self.face if self.selected in SLOTS else self.find(self.selected)
+
+    @property
+    def face(self) -> dict | None:
+        """The piece with the logos: the spine; the cover of a cartridge or a disc."""
+        return self.find("spine") or self.find("cover")
 
     def select(self, name: str | None) -> None:
         self.selected = name if name in self.slots or self.find(name) else None
@@ -191,17 +199,19 @@ class DesignerEngine:
             "y": (self.template_h - h) // 2,
             "w": w, "h": h,
         })
-        if obj_type == "spine":
-            self.slots = default_slots(w, h)
+        if obj_type == "spine" or not self.find("spine"):
+            self.slots = default_slots(w, h) if obj_type == "spine" else cover_slots({}, w, h)
         self.select(obj_type)
         self._on_change()
 
     def remove_selected(self) -> None:
-        """Remove the selected piece.  The logo spaces go only with the spine."""
+        """Remove the selected piece.  The logo spaces go only with their face."""
         if self.selected in SLOTS or not self.current:
             return
         self.objects = [o for o in self.objects if o is not self.current]
-        if self.selected == "spine":
+        if self.selected == "spine" and (cover := self.find("cover")):
+            self.slots = cover_slots({}, *self.flat_size(cover))
+        elif not self.find("spine"):
             self.slots = {}
         self.select(None)
         self._on_change()
@@ -218,20 +228,22 @@ class DesignerEngine:
         x, y, w, h = obj["x"], obj["y"], obj["w"], obj["h"]
         return {"tl": [x, y], "tr": [x + w, y], "br": [x + w, y + h], "bl": [x, y + h]}
 
-    def _spine_plane(self) -> Plane | None:
-        spine = self.find("spine")
+    def _plane(self) -> Plane | None:
+        """The perspective of the logo spaces."""
+        face = self.face
         try:
-            return Plane(self.quad_of(spine), *self.flat_size(spine)) if spine else None
+            return Plane(self.quad_of(face), *self.flat_size(face)) if face else None
         except ValueError:
             return None
 
     def slot_quad(self, name: str) -> dict | None:
         """Corners of a logo space in the template, or ``None`` when it cannot be drawn."""
-        plane = self._spine_plane()
+        plane = self._plane()
         if plane is None or name not in self.slots:
             return None
         s      = self.slots[name]
-        x0, x1 = (plane.w - s["max_w"]) / 2, (plane.w + s["max_w"]) / 2
+        x      = s.get("center_x", plane.w / 2)
+        x0, x1 = x - s["max_w"] / 2, x + s["max_w"] / 2
         y0, y1 = s["center_y"] - s["max_h"] / 2, s["center_y"] + s["max_h"] / 2
         try:
             return {k: plane.to_quad(x, y)
@@ -374,7 +386,7 @@ class DesignerEngine:
             [v for p in points for v in p], fill="", outline=color,
             width=2 if selected else 1, dash=() if selected else (4, 3),
         )
-        if name != "spine":   # the logo spaces are written there
+        if name in SLOTS or name != self.face["type"]:   # the logo spaces are written there
             self.canvas.create_text(
                 sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4,
                 text=name.capitalize(), fill=color, font=(_FONT_UI, 9, "bold"),
@@ -389,7 +401,7 @@ class DesignerEngine:
     # ── Hit testing ───────────────────────────────────────────────────────────
 
     def _hit_handle(self, tx: float, ty: float) -> tuple[str, str] | None:
-        """Name and corner of the handle at that point: the logo space before its spine."""
+        """Name and corner of the handle at that point: the logo space before its face."""
         hs = (_HANDLE_SIZE + 4) / 2 / self.zoom   # tolerance in template space
         for name in (self.selected, self.current and self.current["type"]):
             obj  = self.find(name)
@@ -488,7 +500,7 @@ class DesignerEngine:
             self.select(name)
         if name:
             self._drag = {
-                "name": name, "corner": corner, "start": (tx, ty), "plane": self._spine_plane(),
+                "name": name, "corner": corner, "start": (tx, ty), "plane": self._plane(),
                 "obj": copy.deepcopy(self.find(name)), "slots": copy.deepcopy(self.slots),
             }
 
@@ -518,29 +530,33 @@ class DesignerEngine:
             quad   = {k: [x + dx, y + dy] for k, (x, y) in quad.items()}
         obj["quad"] = quad
         self._update_bbox(obj)
-        if d["name"] == "spine" and not obj.get("size"):
-            # A new spine: its flat size is the size drawn, and the logo spaces follow it.
+        if obj is self.face and not obj.get("size"):
+            # A new piece: its flat size is the size drawn, and the logo spaces follow it.
             fx, fy = obj["w"] / max(1, d["obj"]["w"]), obj["h"] / max(1, d["obj"]["h"])
             for name, s in d["slots"].items():
                 self.slots[name] = s | {
                     "max_w": max(1, round(s["max_w"] * fx)), "max_h": max(1, round(s["max_h"] * fy)),
                     "center_y": round(s["center_y"] * fy)}
+                if "center_x" in s:
+                    self.slots[name]["center_x"] = round(s["center_x"] * fx)
 
     def _drag_slot(self, tx: float, ty: float) -> None:
-        """A logo space moves up and down, and keeps its centre when resized."""
+        """A logo space keeps its centre when resized.  On a spine it moves only up and down."""
         d, plane = self._drag, self._drag["plane"]
         old, new = d["slots"][d["name"]], self.slots[d["name"]]
         try:
             x, y     = plane.to_flat(tx, ty)
-            _, start = plane.to_flat(*d["start"])
+            x0, y0   = plane.to_flat(*d["start"])
         except ValueError:
             return
         if d["corner"]:
-            new["max_w"] = round(min(max(_MIN_DIM, self._snap(2 * abs(x - plane.w / 2))), plane.w))
+            middle = old.get("center_x", plane.w / 2)
+            new["max_w"] = round(min(max(_MIN_DIM, self._snap(2 * abs(x - middle))), plane.w))
             new["max_h"] = round(max(_MIN_DIM, self._snap(2 * abs(y - old["center_y"]))))
         else:
-            center = old["center_y"] + self._snap(y - start)
-            new["center_y"] = round(min(max(0, center), plane.h))
+            new["center_y"] = round(min(max(0, old["center_y"] + self._snap(y - y0)), plane.h))
+            if "center_x" in old:
+                new["center_x"] = round(min(max(0, old["center_x"] + self._snap(x - x0)), plane.w))
 
     def _lmb_up(self, _e) -> None:
         self._drag = None
@@ -590,8 +606,10 @@ class DesignerEngine:
             return
         if self.selected in SLOTS:
             slot = self.slots[self.selected]
-            _, h = self.flat_size(self.find("spine"))
+            w, h = self.flat_size(self.face)
             slot["center_y"] = round(min(max(0, slot["center_y"] + dy), h))
+            if "center_x" in slot:
+                slot["center_x"] = round(min(max(0, slot["center_x"] + dx), w))
         else:
             obj = self.current
             obj["quad"] = {k: [x + dx, y + dy] for k, (x, y) in self.quad_of(obj).items()}
@@ -639,6 +657,8 @@ class DesignerEngine:
                 self.slots[name] = {
                     "max_w":    int(s.get("max_w", 80)), "max_h": int(s.get("max_h", max_h)),
                     "center_y": int(s.get("center_y", round(h * y))), "rotate": int(s.get("rotate", 0))}
+        elif cover := self.find("cover"):
+            self.slots = cover_slots(data, *self.flat_size(cover))
         ts = data.get("template_size", {})
         if ts:
             self.template_w = ts.get("width",  self.template_w)
@@ -675,8 +695,10 @@ class DesignerEngine:
                 "spine_layout": {name: dict(self.slots[name]) for name in SLOTS}
                                 | {"logo_alpha": extras.get("logo_alpha", 0.85)},
             }
-        if extras.get("cover_logo"):
-            out["cover_logo"] = extras["cover_logo"]
+        else:
+            middle = round(self.flat_size(cover)[0]) // 2
+            for name, slot in self.slots.items():
+                out[COVER_SLOTS[name]] = {k: v for k, v in slot.items() if (k, v) != ("center_x", middle)}
         if extras.get("cover_aspect"):
             out["cover_aspect"] = extras["cover_aspect"]
         if extras.get("spine_color"):
@@ -697,3 +719,12 @@ def default_slots(w: float, h: float) -> dict[str, dict]:
     return {name: {"max_w": max(1, round(w * .6)), "max_h": max(1, round(h * height)),
                    "center_y": round(h * y), "rotate": -90}
             for name, height, y in (("top", .3, .2), ("game", .34, .56), ("bottom", .14, .88))}
+
+
+def cover_slots(data: dict, w: float, h: float) -> dict[str, dict]:
+    """Logo spaces on the cover of a cartridge or a disc: the ones in *data*, else the default ones."""
+    slots = {}
+    for name, key in COVER_SLOTS.items():
+        slot = asdict(default_cover_slot(name, round(w), round(h))) | {"center_x": round(w) // 2}
+        slots[name] = slot | {k: int(v) for k, v in (data.get(key) or {}).items() if k in slot and v is not None}
+    return slots

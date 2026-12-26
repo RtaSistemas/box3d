@@ -77,9 +77,9 @@ def compare(
     If the comparison fails the thresholds AND *diff_path* is provided,
     a diff image is written there for inspection.
     """
-    # Colour under a fully transparent pixel is invisible and differs between
-    # ImageMagick versions.
-    actual, expected = (np.where(a[..., 3:] == 0, 0, a) for a in (actual, expected))
+    # A color counts only as much as it is visible: below (almost) transparent
+    # pixels it differs between ImageMagick versions.
+    actual, expected = (np.dstack([a[..., :3] * (a[..., 3:] / 255), a[..., 3]]) for a in (actual, expected))
 
     m = mse(actual, expected)
     d = max_abs_diff(actual, expected)

@@ -160,6 +160,17 @@ def cartridges() -> Image:
     ], width=330, height=300, columns=4)
 
 
+def discs() -> Image:
+    real = Image(width=1000, height=1000, pseudo="gradient:#ffb347-#c2185b")
+    write(real, 500, 250, "MY DISC ART", 130, "#ffffff")
+    return variants([
+        ("cd-disc", "Cover and marquee", dict(profile="cd-disc", logos=("game",), cover_fit=None)),
+        ("dvd-disc", "No marquee: cover", dict(profile="dvd-disc", logos=(), cover_fit=None)),
+        ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
+        ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
+    ], width=330, height=330)
+
+
 def options_blur() -> Image:
     return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
                      ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
@@ -223,11 +234,11 @@ def options_ground() -> Image:
 
 def options_rgb() -> Image:
     def rgb(*v: float) -> dict:
-        return dict(profile="arcade", rgb_matrix="{} 0 0  0 {} 0  0 0 {}".format(*v))
+        return dict(profile="saturn", rgb_matrix="{} 0 0  0 {} 0  0 0 {}".format(*v))
     return variants([
         ("--rgb 1,1,1", "Default", rgb(1, 1, 1)), ("--rgb 1.6,1,0.5", "Warm", rgb(1.6, 1, .5)),
         ("--rgb 0.5,1,1.8", "Cool", rgb(.5, 1, 1.8)),
-        ("--template-opacity 0.3", "Weak light", dict(profile="arcade", template_opacity=.3))])
+        ("--template-opacity 0.3", "Weak light", dict(profile="saturn", template_opacity=.3))])
 
 
 def plastic() -> Image:
@@ -239,7 +250,7 @@ def plastic() -> Image:
 def options_kernel() -> Image:
     def zoom(kernel: str) -> Image:
         img = box(warp_kernel=kernel, logos=False)
-        img.crop(250, 420, width=130, height=130)
+        img.crop(690, 540, width=130, height=130)
         img.reset_coords()
         img.sample(260, 260)
         return img
@@ -310,7 +321,7 @@ def profile_points() -> Image:
     prof = REGISTRY.get("arcade")
     geom = prof.geometry
     checks = Image(width=geom.template_w, height=geom.template_h, background=Color("#cfd5dd"))
-    checks.composite(load(prof.template_path), operator="over")
+    checks.composite(load_template(prof), operator="over")
     scale = 760 / checks.height
     checks.resize(round(checks.width * scale), 760)
     page = Image(width=1000, height=860, background=Color(_PAPER))
@@ -348,13 +359,13 @@ def steps() -> Image:
                  fit_box(*cover.size, geom.cover_aspect or geom.cover_w / geom.cover_h, 1, "crop"))
     return sheet([
         ("1. Spine", "build_spine()", strip), ("2. Spine in position", "warp()", spine),
-        ("3. Cover in position", "warp()", face), ("4. Template", "screen_over()", load(prof.template_path)),
+        ("3. Cover in position", "warp()", face), ("4. Template", "screen_over()", load_template(prof)),
         ("5. Shadow (option)", "add_ground()", box(logos=False, title="Iron Lion", shadow=True))],
         columns=5, width=230, height=330)
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "cartridges": cartridges,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,

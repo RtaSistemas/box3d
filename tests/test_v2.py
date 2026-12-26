@@ -108,7 +108,7 @@ class TestRegistry:
 
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
-        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES}
+        assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES, *TestDiscs.NAMES}
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -136,16 +136,14 @@ class TestRegistry:
     def test_get_mvs_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
         p   = reg.get("mvs")
-        assert p.geometry.template_w == 703
-        assert p.geometry.template_h == 1000
-        assert p.geometry.spine_w    == 100
+        assert (p.geometry.template_w, p.geometry.template_h) == (1406, 2000)
+        assert p.geometry.spine_w == 199 and p.geometry.plastic_color == "#121010"
 
     def test_get_arcade_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
         p   = reg.get("arcade")
-        assert p.geometry.template_w == 665
-        assert p.geometry.spine_w    == 100
-        assert p.geometry.cover_w    == 471
+        assert (p.geometry.template_w, p.geometry.template_h) == (1321, 2000)
+        assert p.geometry.spine_w == 225 and p.geometry.cover_w == 1060
 
     def test_get_dvd_geometry(self):
         reg = ProfileRegistry(PROFILES).load()
@@ -980,12 +978,14 @@ class TestCompositor:
         from engine.compositor import compose_cover
         profile  = ProfileRegistry(PROFILES).load().get(name)
         cover    = load(ASSETS / "cover.webp")
-        template = load(profile.template_path)
+        template = load_template(profile)
+        tl, br   = profile.geometry.cover_quad.tl, profile.geometry.cover_quad.br
+        w, h     = br[0] - tl[0], br[1] - tl[1]
 
         def face(opacity: float) -> float:
             out = compose_cover(cover_img=cover, profile=profile, template_img=template,
                                 options=RenderOptions(template_opacity=opacity))
-            return float(pixels(out)[200:700, 150:500, :3].mean())
+            return float(pixels(out)[tl[1] + h // 5:br[1] - h // 5, tl[0] + w // 10:br[0] - w // 10, :3].mean())
 
         assert face(1.0) - face(0.0) < 15
 
@@ -1718,7 +1718,7 @@ class TestGround:
         assert pixels(out).max() == 0
 
     @pytest.mark.parametrize("flags, size", [
-        ([], (703, 1000)), (["--shadow"], (803, 1050)), (["--reflection"], (703, 1220)),
+        ([], (1406, 2000)), (["--shadow"], (1606, 2100)), (["--reflection"], (1406, 2440)),
     ])
     def test_cli_flags_reach_the_render(self, tmp_path, flags, size):
         import shutil
@@ -1765,9 +1765,27 @@ class TestCoverCheck:
 
     @pytest.fixture(scope="class")
     @classmethod
-    def report(cls, covers):
+    def registry(cls, tmp_path_factory):
+        """The mvs box at half its size: the test cover is large enough for it."""
+        root, half = tmp_path_factory.mktemp("half"), lambda v: v // 2
+        data = json.loads((PROFILES / "boxes" / "mvs" / "profile.json").read_text(encoding="utf-8"))
+        for key in ("template_size", "spine", "cover"):
+            data[key] = {k: half(v) for k, v in data[key].items()}
+        for key in ("spine_quad", "cover_quad"):
+            data[key] = {k: [half(v) for v in p] for k, p in data[key].items()}
+        for slot in ("game", "top", "bottom"):
+            data["spine_layout"][slot]["center_y"] //= 2
+        (root / "boxes" / "mvs").mkdir(parents=True)
+        (root / "boxes" / "mvs" / "profile.json").write_text(json.dumps(data), encoding="utf-8")
+        with Image(width=703, height=1000) as img:
+            img.save(filename=str(root / "boxes" / "mvs" / "template.png"))
+        return ProfileRegistry(root).load()
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def report(cls, covers, registry):
         from core.pipeline import check_covers
-        return check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"), workers=2)
+        return check_covers(covers, registry.get("mvs"), workers=2)
 
     def test_each_problem_is_found(self, report):
         assert report.total == 7 and not report.clean
@@ -1796,10 +1814,10 @@ class TestCoverCheck:
         from engine.measure import measure
         assert measure(load(PROFILES / "boxes" / "dvd" / "template.png"))[1] > _MIN_SHARPNESS
 
-    def test_small_depends_on_the_profile(self):
+    def test_small_depends_on_the_profile(self, registry):
         from dataclasses import replace
         from core.triage import CoverStats, build_report
-        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        geom  = registry.get("mvs").geometry
         stats = {Path("a.png"): CoverStats(600, 900, 0.2, 0.4, 1)}
         assert build_report(stats, {}, geom).clean
         q = geom.cover_quad
@@ -1810,29 +1828,29 @@ class TestCoverCheck:
         ((1410, 2000), None), ((1300, 2000), None), ((1550, 2000), None),
         ((2000, 2000), "too wide"), ((1000, 2000), "too tall"),
     ])
-    def test_cover_of_another_format_is_reported(self, size, found):
+    def test_cover_of_another_format_is_reported(self, registry, size, found):
         """A square cover in a tall box is stretched; small differences between scans are not."""
         from dataclasses import replace
         from core.triage import CoverStats, build_report
-        geom  = ProfileRegistry(PROFILES).load().get("mvs").geometry
+        geom  = registry.get("mvs").geometry
         stats = {Path("a.png"): CoverStats(*size, 0.2, 0.4, 1)}
         problems = build_report(stats, {}, geom).problems.get("a.png", [])
         assert [p for p in problems if "wrong shape" in p and found in p] if found else not problems
         assert build_report(stats, {}, replace(geom, cover_aspect=None)).clean
 
-    def test_stop_event_ends_the_check_early(self, covers):
+    def test_stop_event_ends_the_check_early(self, registry, covers):
         from threading import Event
         from core.pipeline import check_covers
         stop = Event(); stop.set()
-        report = check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+        report = check_covers(covers, registry.get("mvs"),
                               workers=1, stop_event=stop)
         assert report.total == 1
 
-    def test_small_covers_are_copied_once(self, covers, tmp_path):
+    def test_small_covers_are_copied_once(self, registry, covers, tmp_path):
         """A second check must not put the small original beside its enlarged version."""
         import shutil
         from core.pipeline import check_covers
-        profile = ProfileRegistry(PROFILES).load().get("mvs")
+        profile = registry.get("mvs")
         src, dest = tmp_path / "in", tmp_path / "small"
         shutil.copytree(covers, src)
         (src / "sub" / "tiny.png").write_bytes((src / "tiny.png").read_bytes())
@@ -1852,10 +1870,9 @@ class TestCoverCheck:
         assert report.copied in report.lines()
         assert before == {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
 
-    def test_small_covers_cannot_go_into_the_covers_directory(self, covers):
+    def test_small_covers_cannot_go_into_the_covers_directory(self, registry, covers):
         from cli.main import build_parser, cmd_check
         from core.pipeline import check_covers
-        registry = ProfileRegistry(PROFILES).load()
         for dest in (covers, covers / "small"):
             with pytest.raises(ValueError, match="outside"):
                 check_covers(covers, registry.get("mvs"), copy_small=dest)
@@ -1863,18 +1880,17 @@ class TestCoverCheck:
             ["check", "-p", "mvs", "-i", str(covers), "--copy-small", str(covers / "small")]), registry) == 1
         assert not (covers / "small").exists()
 
-    def test_cancelled_check_copies_nothing(self, covers, tmp_path):
+    def test_cancelled_check_copies_nothing(self, registry, covers, tmp_path):
         from threading import Event
         from core.pipeline import check_covers
         stop = Event(); stop.set()
-        check_covers(covers, ProfileRegistry(PROFILES).load().get("mvs"),
+        check_covers(covers, registry.get("mvs"),
                      stop_event=stop, copy_small=tmp_path / "small")
         assert not (tmp_path / "small").exists()
 
-    def test_cli_exit_codes(self, covers, tmp_path, capsys):
+    def test_cli_exit_codes(self, registry, covers, tmp_path, capsys):
         import shutil
         from cli.main import build_parser, cmd_check
-        registry = ProfileRegistry(PROFILES).load()
 
         def run(directory):
             return cmd_check(build_parser().parse_args(
@@ -2354,9 +2370,9 @@ class TestAuditFixes:
         assert arr[red_row, 30, 0] == 255
         assert arr[200 - red_row, 30, 2] == 255
 
-    def test_spine_logo_is_never_upscaled(self):
-        ys, xs = self._paste(solid((10, 10), (255, 0, 0, 255)))[:, :, 3].nonzero()
-        assert (xs.min(), xs.max(), ys.min(), ys.max()) == (25, 34, 95, 104)
+    def test_small_spine_logo_grows_to_its_space(self):
+        ys, xs = self._paste(solid((10, 5), (255, 0, 0, 255)))[:, :, 3].nonzero()
+        assert (xs.min(), xs.max(), ys.min(), ys.max()) == (5, 54, 88, 112)
 
     def test_spine_logo_is_shrunk_and_kept_inside(self):
         ys, xs = self._paste(solid((100, 100), (255, 0, 0, 255)), center_y=0)[:, :, 3].nonzero()
@@ -2515,7 +2531,11 @@ class TestReviewFixes:
         ({"cover": {"width": 0, "height": 880}},                  "must be positive"),
         ({"spine_layout": {"top": {"max_w": 80, "max_h": 90, "center_y": 9999}}}, "center_y=9999"),
         ({"spine_layout": {"logo_alpha": 2}},                     "logo_alpha"),
-        ({"template_size": {"width": 300, "height": 300}},        "template.png is 703x1000"),
+        ({"cover_quad": {"tl": [247, 43], "tr": [1249, 1777], "br": [1290, 223], "bl": [247, 1954]}},
+         "two corners of the cover"),                             # corners changed places
+        ({"spine_quad": {"tl": [10, 10], "tr": [60, 900], "br": [90, 900], "bl": [10, 990]}},
+         "two corners of the spine"),                             # one corner pushed inward: one box took a minute
+        ({"template_size": {"width": 300, "height": 300}},        "template.png is 1406x2000"),
     ])
     def test_bad_profile_is_reported_and_the_others_still_load(
         self, tmp_path, caplog, change, reason,
@@ -2753,13 +2773,13 @@ print("done")
     def test_box_of_a_profile_not_saved_yet(self, covers, tmp_path):
         from core.pipeline import render_thumbnail, save_profile, smooth_template
         from core.registry import parse_profile
-        source   = PROFILES / "boxes" / "mvs"
+        source   = PROFILES / "boxes" / "cd"
         data     = json.loads((source / "profile.json").read_text(encoding="utf-8")) | {"name": "mine"}
         template = (source / "template.png").read_bytes()
         profile  = parse_profile(data, tmp_path / "boxes" / "mine")
         cover    = covers / "a.webp"
         box      = render_thumbnail(profile, cover, 200, template)
-        assert box == render_thumbnail(ProfileRegistry(PROFILES).load().get("mvs"), cover, 200)
+        assert box == render_thumbnail(ProfileRegistry(PROFILES).load().get("cd"), cover, 200)
         logo = Path(__file__).parent / "assets" / "marquee.webp"
         assert render_thumbnail(profile, cover, 200, template, {"game": logo}) != box
 
@@ -2797,8 +2817,9 @@ class TestProfileTypes:
     def test_each_type_has_its_folder(self):
         reg = ProfileRegistry(PROFILES).load()
         assert set(reg.names("cartridge")) == set(CARTRIDGES)
-        assert sorted(reg.names("box") + reg.names("cartridge")) == reg.names()
-        assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges"}[p.kind] for p in reg.all())
+        assert reg.names("disc") == ["cd-disc", "dvd-disc", "mini-disc"]
+        assert sorted(reg.names("box") + reg.names("cartridge") + reg.names("disc")) == reg.names()
+        assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges", "disc": "discs"}[p.kind] for p in reg.all())
 
     def test_a_profile_in_the_wrong_place_is_reported(self, tmp_path):
         for source, target in (("boxes/mvs", "cartridges/a"), ("cartridges/n64-cart", "boxes/b"), ("boxes/dvd", "dvd")):
@@ -2839,8 +2860,11 @@ class TestProfileTypes:
 
     @pytest.mark.parametrize("profile, option, refused", [
         ("snes-cart", ["--no-spine"], True), ("snes-cart", ["--spine-source", "left"], True),
-        ("snes-cart", ["--top-logo", "x.png"], True), ("snes-cart", ["--no-logos"], False),
-        ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False)])
+        ("snes-cart", ["--no-rotate"], True), ("snes-cart", ["--no-fixed-logos"], False), ("snes-cart", ["--no-logos"], False),
+        ("cd-disc", ["--top-logo", str(ASSETS / "logo_top.png")], False),
+        ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False),
+        ("cd-disc", ["--discs-dir", "x"], False), ("cd-disc", ["--labels-dir", "x"], True), ("cd-disc", ["--no-spine"], True),
+        ("mvs", ["--discs-dir", "x"], True), ("snes-cart", ["--discs-dir", "x"], True)])
     def test_options_of_the_other_type_are_refused(self, tmp_path, caplog, profile, option, refused):
         from cli.main import build_parser, cmd_render
         args = build_parser().parse_args(["render", "-p", profile, "-i", str(ASSETS), "-o", str(tmp_path / "out"),
@@ -2848,17 +2872,18 @@ class TestProfileTypes:
         assert cmd_render(args, ProfileRegistry(PROFILES).load()) == int(refused)
         assert ("These options are only for a" in caplog.text and option[0] in caplog.text) is refused
 
-    def test_the_two_types_do_not_share_the_output_folder(self, tmp_path, monkeypatch):
+    def test_the_types_do_not_share_the_output_folder(self, tmp_path, monkeypatch):
         """The box and the cartridge of a game have the same file name: one replaced the other."""
         import cli.main as cm
         monkeypatch.setattr(cm, "_DATA", tmp_path)
         (tmp_path / "in").mkdir()
         shutil.copy(ASSETS / "cover.webp", tmp_path / "in" / "game.webp")
-        for profile in ("mvs", "nes-cart"):
+        for profile in ("mvs", "nes-cart", "cd-disc"):
             args = cm.build_parser().parse_args(["render", "-p", profile, "-i", str(tmp_path / "in")])
             assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
         assert (tmp_path / "output" / "converted" / "game.webp").exists()
         assert (tmp_path / "output" / "cartridges" / "game.webp").exists()
+        assert (tmp_path / "output" / "discs" / "game.webp").exists()
 
 
 class TestLogoFormats:
@@ -2873,6 +2898,75 @@ class TestLogoFormats:
             logo.touch()
             assert auto_logo(tmp_path / "assets", "logo_top") == profile_logo(profile, "top") == logo
             logo.unlink()
+
+
+class TestDiscs:
+    """A round face with a hole: the marquee, or the cover, or the real art."""
+
+    RED, BLUE = (200, 30, 30, 255), (30, 30, 200, 255)
+    NAMES = ["cd-disc", "dvd-disc", "mini-disc"]
+
+    def render(self, tmp_path, name="cd-disc", size=(700, 1000), **kwargs):
+        from core.pipeline import RenderPipeline, _decode
+        (tmp_path / "covers").mkdir(exist_ok=True)
+        solid(size, self.RED).save(filename=str(tmp_path / "covers" / "game.png"))
+        options = kwargs.pop("options", RenderOptions(output_format="png"))
+        pipe = RenderPipeline(ProfileRegistry(PROFILES).load().get(name), tmp_path / "covers", tmp_path / "out",
+                              options, marquees_dir=tmp_path / "marquees", **kwargs)
+        return pixels(_decode(pipe.render_test()[1], "test")).astype(int)
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_the_disc_is_round_and_has_a_hole(self, tmp_path, name):
+        out = self.render(tmp_path, name)
+        h, w = out.shape[:2]
+        assert w == h and out[h // 2, w // 2, 3] == 0 and out[30, 30, 3] == 0
+        art = out[h // 2, w - 200]
+        assert art[3] == 255 and art[0] > 180 and art[1] < 90           # the sharp cover, not darkened
+        ring = out[h // 2, w // 2 + round(w / 2 * (9 / (40 if name == "mini-disc" else 60)))]
+        assert 100 < ring[3] < 255 and np.ptp(ring[:3]) < 30            # clear plastic
+        # Without the light, the picture is the same on both sides.
+        assert abs(out[..., 3] - out[:, ::-1, 3]).max() <= 3 and abs(out[..., 3] - out[::-1, :, 3]).max() <= 3
+
+    def test_the_marquee_goes_over_every_cover(self, tmp_path):
+        """A square cover fits a label, but the hole of a disc would cut its title."""
+        (tmp_path / "marquees").mkdir()
+        solid((400, 100), self.BLUE).save(filename=str(tmp_path / "marquees" / "game.png"))
+        for size in ((700, 1000), (1000, 1000)):
+            out = self.render(tmp_path, size=size)
+            blue = out[..., 2] > 150
+            blue &= out[..., 0] < 100
+            rows = np.flatnonzero(blue.any(axis=1))
+            assert 40 < rows[0] and rows[-1] < 820 - 18 / 60 * 800      # above the clear ring
+            assert out[1200, 820, 0] < 160                              # the cover is darker behind it
+
+    def test_the_title_only_when_it_is_asked_for(self, tmp_path):
+        plain  = self.render(tmp_path)
+        titled = self.render(tmp_path, options=RenderOptions(output_format="png", spine_title=True))
+        assert (titled[100:560, 500:1100, :3].min(axis=2) > 240).any()
+        assert not (plain[100:560, 500:1100, :3].min(axis=2) > 240).any()
+
+    def test_the_real_art_replaces_the_cover(self, tmp_path):
+        for folder in ("art", "marquees"):
+            (tmp_path / folder).mkdir()
+        solid((900, 900), self.BLUE).save(filename=str(tmp_path / "art" / "GAME.png"))
+        solid((400, 100), (255, 255, 255, 255)).save(filename=str(tmp_path / "marquees" / "game.png"))
+        out = self.render(tmp_path, labels_dir=tmp_path / "art")
+        assert out[1200, 820, 2] > 180 and out[1200, 820, 0] < 90
+        assert not (out[100:560, 500:1100, :3].min(axis=2) > 240).any()   # no marquee on it
+
+    def test_the_ring_has_the_color_that_was_asked_for(self, tmp_path):
+        own  = self.render(tmp_path)
+        blue = self.render(tmp_path, options=RenderOptions(output_format="png", plastic_color="#2030a0"))
+        assert blue[820, 820 + 170, 2] > blue[820, 820 + 170, 0] + 60
+        assert (own[820, 1200:1500] == blue[820, 1200:1500]).all()        # the art does not change
+
+    def test_the_check_looks_at_the_cover(self, tmp_path):
+        """Without a marquee, the disc shows the cover itself."""
+        from core.pipeline import check_covers
+        with Image(width=70, height=100, pseudo="gradient:red-blue") as cover:
+            cover.save(filename=str(tmp_path / "game.png"))
+        report = check_covers(tmp_path, ProfileRegistry(PROFILES).load().get("cd-disc"))
+        assert "small" in report.problems["game.png"][0]
 
 
 class TestCartridges:
@@ -2987,7 +3081,8 @@ class TestCartridges:
 
     @pytest.mark.parametrize("args, code", [
         (["-p", "gb-cart", "--plastic-color", "c02020"], 0), (["-p", "gb-cart", "--plastic-color", "#c02020"], 0),
-        (["-p", "gb-cart", "--plastic-color", "red"], 1), (["-p", "mvs", "--plastic-color", "c02020"], 1),
+        (["-p", "gb-cart", "--plastic-color", "red"], 1), (["-p", "cd", "--plastic-color", "c02020"], 1),
+        (["-p", "mvs", "--plastic-color", "c02020"], 0), (["-p", "arcade", "--rgb", "1,1,2"], 1),
         (["-p", "dvd", "--plastic-color", "f0f0f0"], 0), (["-p", "dvd", "--rgb", "1,1,2"], 1),
         (["-p", "gb-cart", "--rgb", "1,1,2"], 1), (["-p", "snes", "--rgb", "1,1,2"], 0)])
     def test_plastic_color_on_the_command_line(self, tmp_path, args, code):
@@ -3020,6 +3115,73 @@ class TestCartridges:
         empty = self.label(self.pipeline(tmp_path, "snes-cart", size, options=RenderOptions(spine_title=False)))
         assert abs(empty - title).max() > 100   # the title can be turned off
         assert np.ptp(plain[..., 0]) < 16 and plain[..., 0].min() > 180             # sharp cover, not darkened
+
+    # ── Top and bottom logos ─────────────────────────────────────────────────
+
+    GREEN = (20, 200, 40, 255)
+
+    def fixed(self, tmp_path, **slots):
+        """Green top logo and blue bottom logo, for ``pipeline()``; and where they are."""
+        for name, color in (("top", self.GREEN), ("bottom", self.BLUE)):
+            solid((40, 10), color).save(filename=str(tmp_path / f"{name}.png"))
+        return {name: tmp_path / f"{name}.png" for name in ("top", "bottom")}
+
+    @staticmethod
+    def spot(pipe, channel):
+        """Edges (left, top, right, bottom) of one color, on the flat cover."""
+        from core.pipeline import _decode
+        q   = pipe.profile.geometry.cover_quad
+        out = pixels(_decode(pipe.render_test()[1], "test")).astype(int)[q.tl[1]:q.br[1], q.tl[0]:q.br[0]]
+        rest = [c for c in range(3) if c != channel]
+        ys, xs = np.nonzero((out[..., channel] > 140) & (out[..., rest].max(axis=2) < 90) & (out[..., 3] > 250))
+        return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
+
+    @pytest.mark.parametrize("name", ["snes-cart", "n64-cart", "cd-disc", "dvd-disc", "mini-disc"])
+    def test_the_fixed_logos_are_in_their_spaces(self, tmp_path, name):
+        """Small logos grow to fill the space; the cover behind can be sharp or blurred."""
+        pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=self.fixed(tmp_path))
+        geom = pipe.profile.geometry
+        for channel, slot in ((1, geom.cover_top), (2, geom.cover_bottom)):
+            x0, y0, x1, y1 = self.spot(pipe, channel)
+            assert (x0 + x1) / 2 == pytest.approx(geom.cover_w / 2, abs=3)
+            assert (y0 + y1) / 2 == pytest.approx(slot.center_y, abs=3)
+            assert min(abs(x1 - x0 - slot.max_w), abs(y1 - y0 - slot.max_h)) < 5
+
+    def test_a_logo_can_be_at_the_side(self, tmp_path):
+        pipe = self.pipeline(tmp_path, "snes-cart", (700, 1000), logo_paths=self.fixed(tmp_path))
+        geom = pipe.profile.geometry
+        side = dataclasses.replace(geom.cover_bottom, center_x=900)
+        pipe.profile = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(geom, cover_bottom=side))
+        x0, _, x1, _ = self.spot(pipe, 2)
+        assert (x0 + x1) / 2 == pytest.approx(900, abs=3)
+
+    def test_no_fixed_logos_on_a_real_label_or_when_they_are_off(self, tmp_path):
+        logos = self.fixed(tmp_path)
+        assert self.spot(self.pipeline(tmp_path, "snes-cart", (700, 1000), logo_paths=logos, no_fixed_logos=True), 1) is None
+        (tmp_path / "labels").mkdir()
+        solid((1000, 450), self.RED).save(filename=str(tmp_path / "labels" / "iron lion (usa).png"))
+        for name in ("snes-cart", "cd-disc"):
+            pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=logos, labels_dir=tmp_path / "labels")
+            assert self.spot(pipe, 1) is None and self.spot(pipe, 2) is None
+
+    def test_a_profile_without_the_spaces_gets_the_default_ones(self):
+        """The profiles of version 3.0.9RC have only cover_logo; a box has all its logos on the spine."""
+        from core.registry import parse_profile
+        data = json.loads((PROFILES / "cartridges" / "snes-cart" / "profile.json").read_text(encoding="utf-8"))
+        old  = {k: v for k, v in data.items() if k not in ("cover_top", "cover_bottom")}
+        assert parse_profile(old, Path("x")).geometry == parse_profile(data, Path("x")).geometry
+        assert self.profile("dvd").geometry.cover_top is None
+
+    def test_a_title_can_run_along_the_label(self, tmp_path, monkeypatch):
+        from engine import compositor
+        seen = []
+        monkeypatch.setattr(compositor, "render_title", lambda text, width, height, **k: seen.append((width, height)))
+        pipe = self.pipeline(tmp_path, "snes-cart", (700, 1000))
+        geom = pipe.profile.geometry
+        slot = dataclasses.replace(geom.cover_logo, rotate=90)
+        pipe.profile = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(geom, cover_logo=slot))
+        pipe.render_test()
+        assert seen == [(slot.max_h, slot.max_w)]
 
     def test_the_title_uses_the_names_list(self, tmp_path, monkeypatch):
         from engine import compositor
@@ -3055,6 +3217,8 @@ class TestCartridges:
         ({"cover_logo": {"max_w": 0, "max_h": 5, "center_y": 5}},    "cover_logo"),
         ({"cover_logo": {"max_w": 5, "max_h": 5, "center_y": 9999}}, "center_y=9999"),
         ({"cover_logo": {"max_w": 5}},                               "max_h"),
+        ({"cover_top": {"max_w": 5, "max_h": 0, "center_y": 5}},     "cover_top"),
+        ({"cover_bottom": {"max_w": 5, "max_h": 5, "center_y": 5, "center_x": -1}}, "cover_bottom: center_x=-1"),
         ({"spine": {"width": 10, "height": 10}},                     "spine_quad")])
     def test_bad_values_are_refused(self, change, message):
         from core.registry import parse_profile

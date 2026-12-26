@@ -107,6 +107,21 @@ def build_spine(
     return canvas
 
 
+def build_cover_logos(geom: ProfileGeometry, top: Image | None, bottom: Image | None) -> Image | None:
+    """
+    A transparent layer, as large as the flat cover, with the *top* and *bottom* logos of a
+    label or a disc; ``None`` when there is nothing to draw.
+    """
+    logos = [(logo, slot) for logo, slot in ((top, geom.cover_top), (bottom, geom.cover_bottom)) 
+             if logo is not None and slot is not None]
+    if not logos:
+        return None
+    layer = Image(width=geom.cover_w, height=geom.cover_h, background=Color("transparent"))
+    for logo, slot in logos:
+        _paste_logo(layer, logo, slot, 1.0)
+    return layer
+
+
 def build_label(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_alpha: int,
                 logo: Image) -> Image:
     """
@@ -122,7 +137,7 @@ def build_label(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_al
     canvas.crop(x0, y0, max(x1, x0 + 1), max(y1, y0 + 1))
     _soften(canvas, w, h, blur_radius, darken_alpha)
     # The logo is the subject here, not a detail: small ones grow to fill their space.
-    _paste_logo(canvas, logo, geom.cover_logo, 1.0, enlarge=True)
+    _paste_logo(canvas, logo, geom.cover_logo, 1.0)
     return canvas
 
 
@@ -174,10 +189,9 @@ def _soften(canvas: Image, sw: int, sh: int, blur_radius: int, darken_alpha: int
             canvas.composite(overlay, operator="over")
 
 
-def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float,
-                enlarge: bool = False) -> None:
+def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) -> None:
     """
-    Rotate, shrink to fit and composite one logo onto *canvas* (in place).
+    Rotate, fit in the slot and composite one logo onto *canvas* (in place).
 
     *canvas* is the strip being built by :func:`build_spine`; *logo_img* is
     shared between threads and is never modified.
@@ -188,13 +202,14 @@ def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float,
             logo.rotate(-slot.rotate, background=Color("transparent"))
             logo.reset_coords()
 
-        # Fit within (max_w × max_h); on a spine, never upscale
+        # As large as the slot allows: a small marquee must not look lost on a high-resolution box
         scale = min(slot.max_w / logo.width, slot.max_h / logo.height)
-        if scale < 1.0 or enlarge:
+        if scale != 1.0:
             logo.resize(max(1, int(logo.width * scale)),
                         max(1, int(logo.height * scale)), filter="lanczos")
 
-        x = (canvas.width - logo.width) // 2
+        middle = canvas.width if slot.center_x is None else 2 * slot.center_x
+        x = (middle - logo.width) // 2
         y = max(2, min(slot.center_y - logo.height // 2,
                        canvas.height - logo.height - 2))
         canvas.composite(logo, left=x, top=y, operator="over")

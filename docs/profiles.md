@@ -1,13 +1,13 @@
 # Profile guide
 
-A profile is the drawing of a box or a cartridge. This guide tells you how a profile operates and how to make one.
+A profile is the drawing of a box, a cartridge or a disc. This guide tells you how a profile operates and how to make one.
 
 **Contents**
 
 1. [Parts of a profile](#1-parts-of-a-profile)
 2. [Included profiles](#2-included-profiles)
 3. [Make a profile with the Designer](#3-make-a-profile-with-the-designer)
-4. [Logos on the spine](#4-logos-on-the-spine)
+4. [Position of the logos](#4-position-of-the-logos)
 5. [Reference for profile.json](#5-reference-for-profilejson)
 6. [Find the cause of a problem](#6-find-the-cause-of-a-problem)
 
@@ -21,8 +21,9 @@ Each profile has a type. The folder sets the type:
 |---|---|---|
 | `profiles/boxes/` | Box | A cover and a spine |
 | `profiles/cartridges/` | Cartridge | A label, but no spine |
+| `profiles/discs/` | Disc | A round picture with a hole |
 
-Each folder in these two folders is one profile:
+Each folder in these three folders is one profile:
 
 ```
 profiles/
@@ -35,15 +36,17 @@ profiles/
 │           ├── logo_top.png
 │           ├── logo_bottom.png
 │           └── logo_game.png
-└── cartridges/
-    └── my-cart/
-        ├── profile.json      position of the label
-        ├── template.png      picture of the empty cartridge
-        ├── cover_mask.png    shape of the label (optional)
-        └── light.png         reflections on the plastic (optional)
+├── cartridges/
+│   └── my-cart/
+│       ├── profile.json      position of the label
+│       ├── template.png      picture of the empty cartridge
+│       ├── cover_mask.png    shape of the label (optional)
+│       └── light.png         reflections on the plastic (optional)
+└── discs/
+    └── my-disc/              the same files as a cartridge
 ```
 
-A box and a cartridge cannot have the same name.
+Two profiles cannot have the same name, also when they have different types.
 
 Version 3.0.8RC and older versions kept all profiles directly in `profiles/`. On the first start, box3d moves these
 profiles to `profiles/boxes/`. It does not change their contents.
@@ -95,6 +98,16 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `switch-cart` | Switch game card |
 | `neogeo-cart` | Neo Geo cartridge (home console) |
 
+### Discs
+
+| Profile | Disc |
+|---|---|
+| `cd-disc` | CD, with a wide clear ring. For example: PlayStation, Saturn, Dreamcast |
+| `dvd-disc` | DVD or Blu-ray, with a small clear ring. For example: PlayStation 2, Wii, Xbox |
+| `mini-disc` | Disc of 80 mm. For example: GameCube |
+
+![The three discs](images/discs.webp)
+
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
 
@@ -116,9 +129,10 @@ You need a picture of an empty box:
 4. Click **+ Cover**. Drag its four corners to the four corners of the front.
 5. Click **+ Spine**. Drag its four corners to the four corners of the side.
 6. In **Cover aspect**, enter the width of the real cover divided by its height. For a DVD, this is 0.717.
-7. Put the three logo spaces in position. Refer to [Logos on the spine](#4-logos-on-the-spine).
+7. Put the three logo spaces in position. Refer to [Position of the logos](#4-position-of-the-logos).
 8. Look at the finished box on the right side. To use a different cover, click **Cover: box3d sample**.
 9. Click **Save**. With a spine, the profile is a box. Without a spine, it is a cartridge.
+   To make a disc, open an included disc and save it with a new name.
 10. Click **Use in Control** to make boxes with the new profile.
 
 | Action | Control |
@@ -138,13 +152,13 @@ box3d asks a question before you lose changes:
 
 ---
 
-## 4. Logos on the spine
+## 4. Position of the logos
 
 The spine has three spaces for logos: **top**, **game** and **bottom**.
 
 ![The three spaces on the flat spine and on the finished box](images/spine-parts.webp)
 
-box3d keeps the proportions of a logo. It makes the logo smaller until it fits in the space, but never larger.
+box3d keeps the proportions of a logo. The logo becomes smaller or larger until it fits in its space.
 
 ![The Designer tab with the game logo selected](images/gui-designer-logos.webp)
 
@@ -159,6 +173,19 @@ flowchart LR
     E -- Yes --> F[Write the title]
     E -- No --> G[Empty space]
 ```
+
+### Logos on a cartridge or a disc
+
+Without a spine, the three spaces are on the label or on the disc. You can also move them to the left and to the right.
+
+![The Designer tab with the logo spaces of a disc](images/gui-designer-disc.webp)
+
+- **game** is for the marquee. box3d uses it only when it puts the marquee or the title on a blurred cover.
+- **top** and **bottom** are for logos that are the same for all games, for example the logo of the console.
+  box3d draws them on the blurred cover and on the cover itself.
+- box3d draws no logos on a real label or on real disc art.
+
+The included profiles have no top or bottom logo. Add your logos in the **Control** tab.
 
 ---
 
@@ -214,17 +241,19 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `spine_color` | Plain color for the spine, for example `"#ee2016"` | Blurred cover |
 | `plastic_color` | Color of the plastic of a case or a cartridge, for example `"#c02020"` | Colors of `template.png` |
 | `spine_layout` | The three logo spaces | Default spaces |
-| `cover_logo` | Space for the game logo on a label, with the values of a logo space | Always the cover |
+| `cover_logo` | Space for the game logo on a label or a disc | Always the cover |
+| `cover_top`, `cover_bottom` | Spaces for the top and bottom logos on a label or a disc | Default spaces |
 
 Values in each logo space:
 
 | Key | Meaning |
 |---|---|
-| `max_w`, `max_h` | Largest width and height of the logo on the flat spine |
-| `center_y` | Distance from the top of the spine to the center of the logo |
+| `max_w`, `max_h` | Largest width and height of the logo on the flat spine or cover |
+| `center_y` | Distance from the top of the spine or the cover to the center of the logo |
+| `center_x` | Distance from the left side of the cover to the center of the logo. Only on a cover. The default is the middle |
 | `rotate` | Angle in degrees. `-90` turns the logo clockwise, and `90` turns it counterclockwise |
 
-`logo_alpha` is one value for the three logos, from 0.0 (not visible) to 1.0. The default is 0.85.
+`logo_alpha` is one value for the three logos of a spine, from 0.0 (not visible) to 1.0. The default is 0.85.
 
 ### Cartridges
 
@@ -234,11 +263,21 @@ A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a sp
   The cover is visible where the mask is white. It is not visible where the mask is black.
 - In `template.png`, make the area of the label black and opaque.
 - **`cover_logo`** is for covers that do not have the shape of the label. box3d then puts the marquee on a blurred
-  cover. You can change `cover_logo` and the mask only outside the Designer. The Designer keeps them.
+  cover.
+- You can change the mask only outside the Designer. The Designer keeps it.
+
+### Discs
+
+A disc has the same files as a cartridge, but its folder is in `profiles/discs/`.
+
+- **`cover_mask.png`** is white where the picture is printed. The ring in the center and the edge are black.
+- In `template.png`, the hole is transparent. The clear ring is partly transparent.
+- **`cover_logo`** is the space for the marquee, above the ring. A disc always uses it when a game has a marquee.
+- `spine_darken` is the dark layer on the blurred cover. `plastic_color` is the color of the ring.
 
 ### Color of the plastic
 
-**`plastic_color`** gives the plastic its color. It is for cases and for cartridges. The template must then be gray:
+**`plastic_color`** gives the plastic its color. It is for cases, for cartridges and for the ring of a disc. The template must then be gray:
 
 - Draw the plain plastic in the gray `#a0a0a0`. box3d changes this gray to `plastic_color`.
 - Draw the shadows darker, and the lit edges lighter.
@@ -258,11 +297,12 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 | Message | Solution |
 |---|---|
 | `cover_mask.png` or `light.png` is not the correct size | Make the picture the same size as the template |
-| move it to `profiles/boxes` or `profiles/cartridges` | Move the folder of the profile to the folder of its type |
+| move it to `profiles/boxes`, `profiles/cartridges` or `profiles/discs` | Move the folder of the profile to the folder of its type |
 | no template.png | Put the picture of the box in the folder of the profile |
 | already has the name | You made a copy of a profile. Change `name` in `profile.json` |
 | Invalid profile name | Use only letters, numbers, `-` and `_` |
 | exceeds hard limit of 8192px | Make the template smaller |
+| two corners of the cover are in the wrong place | Put each corner of the cover or the spine in its own place: top left, top right, bottom right, bottom left |
 | `center_y` is outside the spine | Use a value from 0 to the height of the spine |
 
 If `template_size` is not the size of `template.png`, box3d also shows a message.

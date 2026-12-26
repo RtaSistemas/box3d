@@ -106,7 +106,7 @@ flowchart LR
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
-| `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge |
+| `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge or the face of a disc |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
 | `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color |
 | `engine/title.py` | `render_title()` draws the game title |
@@ -324,8 +324,10 @@ Each profile has one type. The folder sets it, and a wrong folder is an error ([
 flowchart LR
     P["profiles/"] --> B["boxes/"] --> KB["kind = box<br/>needs a spine"]
     P --> C["cartridges/"] --> KC["kind = cartridge<br/>has no spine"]
+    P --> D["discs/"] --> KD["kind = disc<br/>has no spine"]
     KB --> OB["Options of the spine<br/>data/output/converted"]
     KC --> OC["Options of the label<br/>data/output/cartridges"]
+    KD --> OD["Options of the disc art<br/>data/output/discs"]
 ```
 
 `ProfileRegistry.load()` examines each profile in these folders. If a profile has an error, box3d continues with the

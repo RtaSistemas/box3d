@@ -1,7 +1,7 @@
 """
 gui/forms.py — The options of one type of profile
 ===================================================
-Boxes and cartridges have separate profiles, options and output folders.  Each
+Boxes, cartridges and discs have separate profiles, options and output folders.  Each
 type has one ``Form``: the text and the switches that the Control tab shows.
 """
 from __future__ import annotations
@@ -30,8 +30,8 @@ class Form:
         self.fit          = text(value="auto")
         self.spine_source = text(value="auto")   # the spine is only on a box
         self.spine_art    = flag(value=True)
-        self.title_text   = flag(value=not box)  # the title when there is no logo
-        self.logos        = {slot: flag(value=True) for slot in (("top", "game", "bottom") if box else ("game",))}
+        self.title_text   = flag(value=kind == "cartridge")  # the title when there is no logo
+        self.logos        = {slot: flag(value=True) for slot in ("top", "game", "bottom")}
         self.shadow       = flag(value=False)
         self.reflection   = flag(value=False)
 

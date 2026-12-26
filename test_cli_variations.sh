@@ -21,7 +21,8 @@ echo "[1/3] Values that box3d must refuse"
 refuse render --profile mvs --darken 300
 refuse render --profile mvs --blur-radius -10
 refuse render --profile mvs --template-opacity 2
-refuse render --profile mvs --rgb 1.0,AB
+refuse render --profile snes --rgb 1.0,AB
+refuse render --profile mvs --rgb 1,1,1.2
 refuse render --profile mvs --workers 0
 refuse render --profile mvs --top-logo missing.png
 refuse render --profile no-such-profile
@@ -30,11 +31,12 @@ refuse box3d render --profile mvs --input missing-folder
 echo "[2/3] Commands without a render"
 accept box3d profiles list
 accept box3d profiles validate
-accept box3d check --profile mvs --input "$TMP/covers"
+accept box3d check --profile snes-cart --input "$TMP/covers"
 
 echo "[3/3] Groups of render options"
 accept render --profile mvs --blur-radius 0 --darken 0
-accept render --profile arcade --rgb 1.2,1.2,1.2 --dry-run
+accept render --profile snes --rgb 1.2,1.2,1.2 --dry-run
+accept render --profile arcade --plastic-color 2f6fd0 --dry-run
 accept render --profile dvd --spine-source right --cover-fit crop --dry-run
 accept render --profile mvs --no-rotate --no-logos --output-format png --dry-run
 accept render --profile arcade --workers auto --skip-existing --dry-run

@@ -259,4 +259,49 @@ the reflections became too strong, and the label changed color too.
 
 - One drawing makes cases and cartridges in all colors. The cover and the label do not change.
 - The included profiles look the same as before.
-- Cardboard boxes, `mvs`, `arcade`, `cd` and `saturn` keep their own colors: these are a part of the drawing.
+- Cardboard boxes, `cd` and `saturn` keep their own colors: these are a part of the drawing.
+
+---
+
+## ADR-015: Discs are the third type of profile
+
+**Date:** 2026-12
+
+**Problem.** A disc and a cartridge have no spine. But the center of a disc is a hole. A cover on a disc loses the part
+in the center, and frequently the title is there.
+
+**Decision.**
+
+- A disc has its own type and its own folder, `profiles/discs/`. The files are the same as those of a cartridge.
+- box3d uses the real art first, then the marquee on a blurred cover, then the cover.
+- A cartridge uses the marquee only when the cover does not have the shape of the label. A disc always uses it.
+- The title is off for a disc. `--spine-title` turns it on.
+- `plastic_color` is the color of the clear ring.
+
+**Result.**
+
+- The engine has no new function: `cover_mask.png` makes the round shape and the hole.
+- In `profile.json`, nothing shows the difference between a disc and a cartridge. Only the folder does.
+  Thus the Designer saves a disc only when the open profile is a disc.
+
+---
+
+## ADR-016: Cartridges and discs have the three logos of a spine
+
+**Date:** 2026-12
+
+**Problem.** A real label and a real disc show the logo of the game and the logo of the console. box3d had space only
+for the logo of the game, and the Designer did not show this space.
+
+**Decision.**
+
+- `cover_top` and `cover_bottom` are new spaces beside `cover_logo`. The three can have `center_x`: a label is wide.
+- The Designer uses the same tools for the spine and for the cover. The spaces are on the spine, or on the cover when
+  there is no spine.
+- box3d does not draw logos on a real label or on real disc art: these have the logos.
+- box3d does not include logos of companies. The user adds them to the profile.
+
+**Result.**
+
+- A profile without these values gets default spaces. The pictures change only when the profile has a top or bottom logo.
+- `--top-logo`, `--bottom-logo` and `--no-fixed-logos` are for all types. `--no-rotate` stays for the spine only.

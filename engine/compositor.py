@@ -16,13 +16,13 @@ import dataclasses
 from wand.color import Color
 from wand.image import Image
 
-from core.models import Profile, ProfileGeometry, RenderOptions, SpineLayout
+from core.models import LogoSlot, Profile, ProfileGeometry, RenderOptions, SpineLayout
 from engine.blending import (
     apply_color_matrix, describe, is_rgba, scale_alpha, screen_over,
 )
 from engine.ground import add_ground
 from engine.perspective import fit_box, warp
-from engine.spine_builder import build_label, build_spine
+from engine.spine_builder import build_cover_logos, build_label, build_spine
 from engine.title import render_title
 
 
@@ -38,7 +38,7 @@ def compose_cover(
     mask_img:     Image | None = None,
 ) -> Image:
     """
-    Compose a complete 3-D box, or a cartridge, from pre-loaded images.
+    Compose a complete 3-D box, a cartridge or a disc, from pre-loaded images.
 
     *title* is written on the spine, or on the label, when there is no *game_logo*.
     The alpha channel of *mask_img* tells where the cover shows (``None`` = everywhere).
@@ -62,14 +62,8 @@ def compose_cover(
     spine_strip: Image | None = None
     if geom.spine_quad is not None and not options.no_spine:
         if game_logo is None and title:
-            slot  = layout.game
-            # The slot is measured on the upright spine; the text runs along it.
-            along = slot.rotate % 180 == 90
-            game_logo = render_title(
-                title,
-                width  = slot.max_h if along else slot.max_w,
-                height = slot.max_w if along else slot.max_h,
-                font   = options.title_font,
+            game_logo = _title_for(
+                layout.game, title, options,
                 # On a plain spine, dark or white letters stand out without an outline.
                 color   = "#58585c" if geom.spine_color and _is_light(geom.spine_color) else "white",
                 outline = geom.spine_color is None,
@@ -85,10 +79,9 @@ def compose_cover(
             bottom_logo  = bottom_logo,
         )
 
-    if geom.needs_logo(*cover_img.size):
+    if profile.needs_logo(*cover_img.size):
         slot = geom.cover_logo
-        logo = game_logo or (render_title(title, slot.max_w, slot.max_h, options.title_font)
-                             if title else None)
+        logo = game_logo or (_title_for(slot, title, options) if title else None)
         if logo is not None:   # otherwise the label shows the cover itself
             cover_img = build_label(cover_img, geom, options.blur_radius, geom.spine_darken, logo)
 
@@ -101,6 +94,7 @@ def compose_cover(
         template_img      = template_img,
         warp_kernel       = options.warp_kernel,
         mask_img          = mask_img,
+        logos_img         = build_cover_logos(geom, top_logo, bottom_logo) if geom.spine_quad is None else None,
     )
     if options.shadow or options.reflection:
         result = add_ground(result, shadow=options.shadow, reflection=options.reflection)
@@ -120,6 +114,7 @@ def _composite(
     template_opacity: float = 1.0,
     warp_kernel:      str = "robidoux",
     mask_img:         Image | None = None,
+    logos_img:        Image | None = None,
 ) -> Image:
     """Spine warp → cover warp → template Screen blend.
 
@@ -141,6 +136,9 @@ def _composite(
     aspect = geom.cover_aspect or geom.cover_w / geom.cover_h
     box = fit_box(*cover_img.size, aspect, 1, geom.cover_fit)
     with warp(cover_img, tw, th, geom.cover_quad.as_list(), box, kernel=warp_kernel) as face:
+        if logos_img is not None:
+            with warp(logos_img, tw, th, geom.cover_quad.as_list(), kernel=warp_kernel) as logos:
+                face.composite(logos, operator="over")
         if mask_img is not None:
             face.composite(mask_img, operator="dst_in")
         canvas.composite(face, operator="over")
@@ -156,6 +154,13 @@ def _composite(
 # ---------------------------------------------------------------------------
 # Effective geometry / layout (CLI overrides applied)
 # ---------------------------------------------------------------------------
+
+def _title_for(slot: LogoSlot, title: str, options: RenderOptions, **style) -> Image | None:
+    """The title in the size of *slot*, which is measured upright; the text can run along it."""
+    along = slot.rotate % 180 == 90
+    return render_title(title, width=slot.max_h if along else slot.max_w,
+                        height=slot.max_w if along else slot.max_h, font=options.title_font, **style)
+
 
 def _is_light(color: str) -> bool:
     """True when dark text reads better than white on *color* (``#rrggbb``)."""

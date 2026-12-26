@@ -4,7 +4,7 @@ gui/control_tab.py — Box3D Control Center tab
 Left: what to make, folders and covers.  Centre: the box of the chosen cover, drawn
 again whenever an option changes, and the batch below it.  Right: the options.
 
-Boxes and cartridges are separate: each type has a ``Form`` with its own profile,
+Boxes, cartridges and discs are separate: each type has a ``Form`` with its own profile,
 options and output folder.  The window shows one of them, ``self._form``.
 """
 from __future__ import annotations
@@ -131,7 +131,7 @@ class ControlTab:
         # Covers copied to the folder while the window is open appear when the user comes back to it.
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and self._scan(), add="+")
-        for var in (self._marquees_var, self._labels_var, self._names_var, self._warp_kernel_var,
+        for var in (self._marquees_var, self._labels_var, self._discs_var, self._names_var, self._warp_kernel_var,
                     *(var for form in self._forms.values() for var in form.variables)):
             var.trace_add("write", self._request_preview)
         for form in self._forms.values():
@@ -147,13 +147,15 @@ class ControlTab:
         output = _DATA / "output"
         self._forms = {form.kind: form for form in (
             Form("box",       "3D box",    "boxes",      output / "converted"),
-            Form("cartridge", "Cartridge", "cartridges", output / "cartridges"))}
+            Form("cartridge", "Cartridge", "cartridges", output / "cartridges"),
+            Form("disc",      "Disc",      "discs",      output / "discs"))}
         self._kind = "box"   # the type that the window shows
 
         # For all types
         self._covers_var   = text(value=str(_DATA / "inputs" / "covers"))
         self._marquees_var = text(value=str(_DATA / "inputs" / "marquees"))
         self._labels_var   = text(value=str(_DATA / "inputs" / "labels"))
+        self._discs_var    = text(value=str(_DATA / "inputs" / "discs"))
         self._names_var    = text()
 
         self._format_var      = text(value="webp")
@@ -167,6 +169,7 @@ class ControlTab:
             "covers_dir":    self._covers_var,
             "marquees_dir":  self._marquees_var,
             "labels_dir":    self._labels_var,
+            "discs_dir":     self._discs_var,
             "title_names":   self._names_var,
             "workers":       self._workers_var,
             "output_format": self._format_var,
@@ -202,6 +205,7 @@ class ControlTab:
             *(("Output",   form.output,        self._browse_dir) for form in self._forms.values()),
             ("Marquees",   self._marquees_var, self._browse_dir),
             ("Labels",     self._labels_var,   self._browse_dir),
+            ("Disc art",   self._discs_var,    self._browse_dir),
             ("Names list", self._names_var,    self._browse_names),
         ]:
             line = row(paths)
@@ -230,7 +234,7 @@ class ControlTab:
     def _kind_row(self, parent: ctk.CTkFrame, form: Form) -> dict:
         """One type: a switch to make it, and its profile.  A click shows its options."""
         card = ctk.CTkFrame(parent, corner_radius=8, border_width=1)
-        card.pack(fill="x", padx=6, pady=(6, 0) if form.kind == "box" else 6)
+        card.pack(fill="x", padx=6, pady=(6, 6 if form.kind == "disc" else 0))
         line = row(card)
         switch(line, "", form.make).pack(side="left")
         picture = ctk.CTkLabel(line, text="", width=48, height=48)
@@ -340,7 +344,7 @@ class ControlTab:
         ctk.CTkLabel(right, text=f"Options of the {form.title if box else form.title.lower()}", font=F(14, "bold"),
                      text_color=_ACCENT, anchor="w", height=24).pack(fill="x", padx=12, pady=(6, 0))
 
-        card = section(right, "Spine" if box else "Label")
+        card = section(right, {"box": "Spine", "cartridge": "Label", "disc": "Disc art"}[form.kind])
         if box:
             switches(card, ("Spine art", form.spine_art), ("Title if no logo", form.title_text))
         else:
@@ -351,13 +355,13 @@ class ControlTab:
         if box:
             dropdown(row(card), "Source", form.spine_source, ["auto", "left", "right", "center"]).pack(fill="x")
 
-        card = section(right, "Spine logos" if box else "Marquee on the label")
-        if box:
-            button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
-                   fg_color="transparent", text_color=_ACCENT).pack(side="right")
+        card = section(right, {"box": "Spine logos", "cartridge": "Logos on the label",
+                               "disc": "Logos on the disc"}[form.kind])
+        button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
+               fg_color="transparent", text_color=_ACCENT).pack(side="right")
         self._logo_rows[form.kind] = {
             slot: self._logo_row(card, form, slot, slot.capitalize())
-            for slot in (("top", "game", "fallback", "bottom") if box else ("game", "fallback"))}
+            for slot in ("top", "game", "fallback", "bottom")}
 
         card = section(right, "Effects")
         switches(card, ("Shadow", form.shadow), ("Reflection", form.reflection))
@@ -373,7 +377,7 @@ class ControlTab:
         plastic = ctk.CTkFrame(place, fg_color="transparent")
         tint    = ctk.CTkFrame(place, fg_color="transparent")
 
-        field = ColorField(section(plastic, "Color of the plastic"), form.plastic,
+        field = ColorField(section(plastic, "Color of the ring" if form.kind == "disc" else "Color of the plastic"), form.plastic,
                            default=lambda: self._own_color(form))
 
         card = section(tint, "RGB tint")
@@ -511,7 +515,8 @@ class ControlTab:
             self._right[other].grid() if other == kind else self._right[other].grid_remove()
         for line in self._path_rows.values():
             line.pack_forget()
-        for label in ("Covers", f"Output{kind}", "Marquees", *(["Labels"] if kind == "cartridge" else []), "Names list"):
+        art = {"cartridge": ["Labels"], "disc": ["Disc art"]}.get(kind, [])
+        for label in ("Covers", f"Output{kind}", "Marquees", *art, "Names list"):
             self._path_rows[label].pack(fill="x", padx=10, pady=4)
         self._darken[kind].refresh()    # "auto" has another value now
         self._show_color(self._forms[kind])
@@ -862,7 +867,7 @@ class ControlTab:
 
         names    = self._names_var.get().strip()
         marquees = self._marquees_var.get().strip()
-        labels   = self._labels_var.get().strip()
+        labels   = (self._discs_var if form.kind == "disc" else self._labels_var).get().strip()
         options  = RenderOptions(
             blur_radius      = number(form.blur, 0, 100, "Blur must be a number from 0 to 100."),
             darken_alpha     = None if or_profile(form.darken) is None else number(
@@ -891,7 +896,7 @@ class ControlTab:
             output_dir   = Path(output),
             options      = options,
             logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
-                            for slot in ("top", "bottom") if slot in form.logos and form.logos[slot].get()},
+                            for slot in ("top", "bottom") if form.logos[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
             labels_dir   = Path(labels) if labels and profile.uses_labels else None,
             no_game_logo = not form.logos["game"].get(),
@@ -905,10 +910,10 @@ class ControlTab:
         forms = [form for form in self._forms.values() if (form.kind in only if only else form.make.get())]
         try:
             if not forms:
-                raise ValueError("Turn on “3D box” or “Cartridge”.")
+                raise ValueError("Turn on “3D box”, “Cartridge” or “Disc”.")
             pipelines = {form.kind: self._build_pipeline(form, only[form.kind] if only else None) for form in forms}
             if len({p.output_dir.resolve() for p in pipelines.values()}) < len(pipelines):
-                raise ValueError("The boxes and the cartridges have the same file names. "
+                raise ValueError("Boxes, cartridges and discs have the same file names. "
                                  "Choose a different output folder for each type.")
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
