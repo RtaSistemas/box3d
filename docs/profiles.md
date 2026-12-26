@@ -302,6 +302,7 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 | already has the name | You made a copy of a profile. Change `name` in `profile.json` |
 | Invalid profile name | Use only letters, numbers, `-` and `_` |
 | exceeds hard limit of 8192px | Make the template smaller |
+| two corners of the cover are in the wrong place | Put each corner of the cover or the spine in its own place: top left, top right, bottom right, bottom left |
 | `center_y` is outside the spine | Use a value from 0 to the height of the spine |
 
 If `template_size` is not the size of `template.png`, box3d also shows a message.

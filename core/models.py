@@ -52,6 +52,14 @@ class Quad:
     def as_list(self) -> list[tuple[int, int]]:
         return [self.tl, self.tr, self.br, self.bl]
 
+    @property
+    def is_convex(self) -> bool:
+        """False when two corners changed places or one is pushed inward: no picture can lie on that shape."""
+        p = self.as_list()
+        turns = [(p[i - 1][0] - p[i - 2][0]) * (p[i][1] - p[i - 1][1]) - (p[i - 1][1] - p[i - 2][1]) * (p[i][0] - p[i - 1][0])
+                 for i in range(4)]
+        return min(turns) > 0 or max(turns) < 0
+
 
 # ---------------------------------------------------------------------------
 # Logo placement
@@ -171,6 +179,9 @@ class ProfileGeometry:
             raise ValueError("Spine resolution exceeds hard limit.")
         if self.cover_w > max_dim or self.cover_h > max_dim:
             raise ValueError("Cover resolution exceeds hard limit.")
+        for label, quad in (("spine", self.spine_quad), ("cover", self.cover_quad)):
+            if quad is not None and not quad.is_convex:
+                raise ValueError(f"two corners of the {label} are in the wrong place")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
         for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):

@@ -461,6 +461,13 @@ class TestDesigner:
         self.drawn(app, tab)
         assert "Spine darken" in tab._box._message.cget("text")
 
+    def test_corners_in_the_wrong_place(self, app, tab):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        cover = tab._engine.find("cover")
+        cover["quad"]["tr"], cover["quad"]["br"] = cover["quad"]["br"], cover["quad"]["tr"]
+        self.drawn(app, tab)
+        assert "two corners of the cover" in tab._box._message.cget("text")
+
     # ── Save ─────────────────────────────────────────────────────────────────
 
     def test_save(self, app, tab, dialogs):

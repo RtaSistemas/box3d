@@ -2531,6 +2531,10 @@ class TestReviewFixes:
         ({"cover": {"width": 0, "height": 880}},                  "must be positive"),
         ({"spine_layout": {"top": {"max_w": 80, "max_h": 90, "center_y": 9999}}}, "center_y=9999"),
         ({"spine_layout": {"logo_alpha": 2}},                     "logo_alpha"),
+        ({"cover_quad": {"tl": [247, 43], "tr": [1249, 1777], "br": [1290, 223], "bl": [247, 1954]}},
+         "two corners of the cover"),                             # corners changed places
+        ({"spine_quad": {"tl": [10, 10], "tr": [60, 900], "br": [90, 900], "bl": [10, 990]}},
+         "two corners of the spine"),                             # one corner pushed inward: one box took a minute
         ({"template_size": {"width": 300, "height": 300}},        "template.png is 1406x2000"),
     ])
     def test_bad_profile_is_reported_and_the_others_still_load(

@@ -34,6 +34,11 @@ These are all the changes after version 3.0.9RC.
 - **The Designer shows the three logo spaces of a cartridge or a disc.** Drag them to any position on the label.
   A new cartridge gets the three spaces.
 
+### Corrected
+
+- When two corners of a cover or a spine are in the wrong place, box3d says so. Before, the picture was twisted,
+  and one box could take a minute.
+
 ### Changed
 
 - **New drawings of `mvs` and `arcade`.** The shape and the angle are the same, but the edges are sharp.
