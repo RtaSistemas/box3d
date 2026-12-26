@@ -124,16 +124,21 @@ You need a picture of an empty box:
 ![The Designer tab with the cover selected](images/gui-designer.webp)
 
 1. Start `box3d-gui` and select the **Designer** tab.
-2. Click **New** and enter a name. Use only letters, numbers, `-` and `_`.
-3. Click **Load image…** and select the picture of the box.
+2. Click **New** and select **3D box**, **Cartridge** or **Disc**. You cannot change the type later.
+
+   <img src="images/gui-new.webp" alt="The question: What do you want to make?" width="480">
+
+3. Enter a name. Use only letters, numbers, `-` and `_`. Click **Load image…** and select the picture of the box.
 4. Click **+ Cover**. Drag its four corners to the four corners of the front.
-5. Click **+ Spine**. Drag its four corners to the four corners of the side.
+5. For a box, click **+ Spine**. Drag its four corners to the four corners of the side.
+   A cartridge and a disc have no spine.
 6. In **Cover aspect**, enter the width of the real cover divided by its height. For a DVD, this is 0.717.
 7. Put the three logo spaces in position. Refer to [Position of the logos](#4-position-of-the-logos).
 8. Look at the finished box on the right side. To use a different cover, click **Cover: box3d sample**.
-9. Click **Save**. With a spine, the profile is a box. Without a spine, it is a cartridge.
-   To make a disc, open an included disc and save it with a new name.
+9. Click **Save**. box3d does not save a box without a spine.
 10. Click **Use in Control** to make boxes with the new profile.
+
+To move the corners in equal steps, turn on **Snap**. **Grid size** is the size of one step.
 
 | Action | Control |
 |---|---|

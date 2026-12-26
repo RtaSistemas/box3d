@@ -33,6 +33,7 @@ These are all the changes after version 3.0.9RC.
   box3d does not draw them on a real label or on real disc art.
 - **The Designer shows the three logo spaces of a cartridge or a disc.** Drag them to any position on the label.
   A new cartridge gets the three spaces.
+- **New** in the Designer asks for the type: 3D box, cartridge or disc. You can now make a disc without a copy.
 
 ### Corrected
 
@@ -44,6 +45,9 @@ These are all the changes after version 3.0.9RC.
 - **New drawings of `mvs` and `arcade`.** The shape and the angle are the same, but the edges are sharp.
   The plastic can have any color. The new `mvs` has no company name, and the cover does not go over the edge of `arcade`.
 - **Small logos on a spine become larger until they fit in their space.** This applies to all boxes.
+- **The type of a profile does not change in the Designer.** Before, a box without a spine became a cartridge,
+  and its logos were on the cover. Now box3d asks you to add the spine before it saves the box.
+- **Snap** in the Designer is off at the start. Thus the corners go to the exact position.
 
 ---
 
