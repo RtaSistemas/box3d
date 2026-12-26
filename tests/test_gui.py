@@ -166,7 +166,7 @@ class TestDesigner:
     def test_open_with_pictures(self, app, tab):
         tab._open()
         picker = app._control_tab._picker
-        assert picker.master is app._dsgn_frame and list(picker._tiles) == ["cd", "mvs"]
+        assert picker.master is app._frames["Designer"] and list(picker._tiles) == ["cd", "mvs"]
         picker._tiles["mvs"].invoke()
         assert tab._form["name"].get() == "mvs" and not picker.winfo_exists()
         assert app._status_label.cget("text") == "● SAVED"
@@ -632,7 +632,7 @@ class TestControl:
         wait(app, lambda: not tab._rendering)
 
     def log(self, tab):
-        return tab._log_box.get("1.0", "end")
+        return tab._bar.log_box.get("1.0", "end")
 
     # ── Preview ──────────────────────────────────────────────────────────────
 
@@ -871,7 +871,7 @@ class TestControl:
     def test_each_type_has_its_profile_and_options(self, app, both):
         tab = both
         assert (tab._kind, tab._profile.name) == ("cartridge", "nes-cart")
-        assert tab._head_lbl.cget("text") == "2 covers: 2 boxes, 2 cartridges"
+        assert tab._bar.head.cget("text") == "2 covers: 2 boxes, 2 cartridges"
         assert not tab._right["box"].winfo_ismapped() and tab._path_rows["Labels"].winfo_manager()
         assert set(tab._logo_rows["cartridge"]) == {"top", "game", "fallback", "bottom"}
         tab._form.blur.set("44")
@@ -893,14 +893,14 @@ class TestControl:
         tab._form.output.set(str(tmp_path / "discs"))
         try:
             self.settle(app, tab)
-            assert tab._head_lbl.cget("text") == "2 covers: 2 boxes, 2 cartridges, 2 discs"
+            assert tab._bar.head.cget("text") == "2 covers: 2 boxes, 2 cartridges, 2 discs"
             assert tab._path_rows["Disc art"].winfo_manager() and not tab._path_rows["Labels"].winfo_manager()
             disc, cart = tab._build_pipeline(), tab._build_pipeline(tab._forms["cartridge"])
             assert disc.labels_dir == tmp_path / "art" and cart.labels_dir != disc.labels_dir
             assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"top", "game", "fallback", "bottom"}
             self.render(app, tab)
             assert (tmp_path / "discs" / "a.webp").is_file()
-            assert tab._head_lbl.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"
+            assert tab._bar.head.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"
         finally:
             tab._forms["disc"].make.set(False)
             tab._discs_var.set("")
@@ -968,24 +968,24 @@ class TestControl:
 
     def test_both_types_in_one_batch(self, app, both, tmp_path):
         tab, seen = both, []
-        show = tab._set_progress
-        tab._set_progress = lambda done, total: (seen.append((done, total)), show(done, total))
+        show = tab._bar.set_progress
+        tab._bar.set_progress = lambda done, total: (seen.append((done, total)), show(done, total))
         try:
             self.render(app, tab)
         finally:
-            del tab._set_progress
+            del tab._bar.set_progress
         for folder in ("out", "carts"):
             assert sorted(f.name for f in (tmp_path / folder).iterdir()) == ["a.webp", "b.webp"]
         assert (tmp_path / "out" / "a.webp").read_bytes() != (tmp_path / "carts" / "a.webp").read_bytes()
         assert seen == [(1, 4), (2, 4), (3, 4), (4, 4)]
-        assert tab._head_lbl.cget("text") == "2 boxes, 2 cartridges ready"
+        assert tab._bar.head.cget("text") == "2 boxes, 2 cartridges ready"
         assert "a [3D box]" in self.log(tab) and "a [Cartridge]" in self.log(tab)
 
         tab._forms["box"].make.set(False)
-        assert tab._head_lbl.cget("text") == "2 covers: 2 cartridges"
+        assert tab._bar.head.cget("text") == "2 covers: 2 cartridges"
         shutil.rmtree(tmp_path / "out")
         self.render(app, tab)
-        assert not (tmp_path / "out").exists() and tab._head_lbl.cget("text") == "2 ready"
+        assert not (tmp_path / "out").exists() and tab._bar.head.cget("text") == "2 ready"
 
     def test_retry_only_the_type_that_failed(self, app, both, tmp_path):
         tab, labels = both, tmp_path / "labels"
@@ -996,7 +996,7 @@ class TestControl:
         assert list(tab._failed) == [("cartridge", "a")] and self.rows(tab)["a.webp"] == "failed"
         (labels / "a.webp").unlink()
         shutil.rmtree(tmp_path / "out")
-        tab._btn_retry.invoke()
+        tab._bar.btn_retry.invoke()
         wait(app, lambda: not tab._rendering)
         assert (tmp_path / "carts" / "a.webp").is_file() and not (tmp_path / "out").exists()
         assert self.rows(tab)["a.webp"] == "✓"
@@ -1009,7 +1009,7 @@ class TestControl:
             form.make.set(False)
         tab._start_render()
         assert not tab._rendering and "different output folder" in dialogs[0] and "Turn on" in dialogs[1]
-        assert tab._head_lbl.cget("text") == "2 covers: nothing to make"
+        assert tab._bar.head.cget("text") == "2 covers: nothing to make"
 
     def test_the_settings_of_each_type_are_kept(self, app, both):
         import gui.config as config
@@ -1073,7 +1073,7 @@ class TestControl:
 
     def test_open_output(self, app, tab, tmp_path, monkeypatch):
         """The file manager must not get the libraries of the executable."""
-        import gui.control_tab as ct
+        import gui.batch_panel as ct
         calls, errors = [], []
         monkeypatch.setattr(ct.platform, "system", lambda: "Linux")
         monkeypatch.setattr(ct.messagebox, "showerror", lambda _title, text: errors.append(text))
@@ -1084,7 +1084,7 @@ class TestControl:
             monkeypatch.setenv(name, value)
         (tmp_path / "out").mkdir()
         tab._last_output.clear()
-        tab._open_output_folder()
+        tab._bar.open_folder()
         wait(app, lambda: calls)
         (args, env), = calls
         assert args == ["xdg-open", str((tmp_path / "out").resolve())]
@@ -1093,7 +1093,7 @@ class TestControl:
         def broken(*_args, **_options):
             raise ct.subprocess.CalledProcessError(4, "xdg-open")
         monkeypatch.setattr(ct.subprocess, "run", broken)
-        tab._open_output_folder()
+        tab._bar.open_folder()
         wait(app, lambda: errors)
         assert "Cannot open the folder" in errors[0]
 
@@ -1102,13 +1102,13 @@ class TestControl:
     def test_render_from_the_window(self, app, tab, tmp_path):
         self.render(app, tab)
         assert sorted(f.name for f in (tmp_path / "out").iterdir()) == ["a.webp", "b.webp"]
-        assert tab._head_lbl.cget("text") == "2 ready"
+        assert tab._bar.head.cget("text") == "2 ready"
         self.settle(app, tab)
         assert tab._preview._name_lbl.cget("text") == "a"   # again the one chosen in the list
         assert self.rows(tab) == {"a.webp": "✓", "b.webp": "✓"}
         tab._skip_var.set(True)
         self.render(app, tab)
-        assert tab._head_lbl.cget("text") == "2 skipped"
+        assert tab._bar.head.cget("text") == "2 skipped"
 
     def test_last_cover_and_the_end_arrive_together(self, app, tab, monkeypatch):
         """The preview then waited for ever to go back to the chosen cover."""
@@ -1131,18 +1131,18 @@ class TestControl:
         tab._start_scan()
         wait(app, lambda: len(tab._covers.marquees) == 3)
         self.render(app, tab)
-        assert tab._failed_lbl.cget("text") == "1 failed"
+        assert tab._bar.failed.cget("text") == "1 failed"
         assert "bad: not a supported image" in self.log(tab)
         assert self.rows(tab) == {"a.webp": "✓", "b.webp": "✓", "sub/bad.webp": "failed"}
-        assert tab._btn_retry.winfo_manager()
+        assert tab._bar.btn_retry.winfo_manager()
 
         shutil.copy(ASSETS / "cover.webp", bad)
         (tmp_path / "out" / "a.webp").unlink()
-        tab._btn_retry.invoke()
+        tab._bar.btn_retry.invoke()
         wait(app, lambda: not tab._rendering)
         assert (tmp_path / "out" / "sub" / "bad.webp").is_file()
         assert not (tmp_path / "out" / "a.webp").exists()
-        assert set(self.rows(tab).values()) == {"✓"} and not tab._btn_retry.winfo_manager()
+        assert set(self.rows(tab).values()) == {"✓"} and not tab._bar.btn_retry.winfo_manager()
         assert not [label for label in tab._covers._labels if "Failed" in label]
 
     def test_cancel(self, app, tab):
@@ -1150,7 +1150,7 @@ class TestControl:
         tab._start_render()
         tab._cancel_render()
         wait(app, lambda: not tab._rendering)
-        assert "cancelled" in tab._elapsed_lbl.cget("text")
+        assert "cancelled" in tab._bar.note.cget("text")
 
     def test_reason_reaches_the_user_when_the_batch_cannot_start(self, app, tab, dialogs):
         tab._form.output.set(tab._covers_var.get())
@@ -1187,7 +1187,7 @@ class TestControl:
         before, asked = self.log(tab), []
         for answer in ("", str(tmp_path / "log.txt"), str(tmp_path / "missing" / "log.txt")):
             monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **kw: asked.append(kw) or answer)
-            tab._save_log()
+            tab._bar.save_log()
             if not answer:
                 assert self.log(tab) == before   # the user closed the dialog
         saved = (tmp_path / "log.txt").read_text(encoding="utf-8")
@@ -1196,13 +1196,13 @@ class TestControl:
         assert asked[0]["initialfile"].endswith(".txt")
 
     def test_time_elapsed_and_left(self, app, tab, monkeypatch):
-        import gui.control_tab as ct
-        assert [ct._clock(s) for s in (0, 12.9, 75, 3725)] == ["0:00", "0:12", "1:15", "1:02:05"]
-        monkeypatch.setattr(tab, "_started", 100.0)
+        import gui.batch_panel as ct
+        assert [ct.clock(s) for s in (0, 12.9, 75, 3725)] == ["0:00", "0:12", "1:15", "1:02:05"]
+        monkeypatch.setattr(tab._bar, "started", 100.0)
         monkeypatch.setattr(ct.time, "monotonic", lambda: 130.0)
-        monkeypatch.setattr(tab, "_progress", (10, 40))
-        tab._show_time()
-        assert tab._elapsed_lbl.cget("text") == "0:30  ·  about 1:30 left"
+        monkeypatch.setattr(tab._bar, "progress", (10, 40))
+        tab._bar.show_time()
+        assert tab._bar.note.cget("text") == "0:30  ·  about 1:30 left"
 
     def test_window_size_is_remembered(self, app, monkeypatch):
         import gui.config as config
@@ -1221,3 +1221,161 @@ class TestControl:
         config.save_config({"window_size": "broken"})
         app._restore_size()
         assert asked == ["1200x700", "1920x1080", "1360x820"]
+
+
+class TestMix:
+
+    settle = staticmethod(TestControl.settle)
+    render = staticmethod(TestControl.render)
+
+    @pytest.fixture
+    def tab(self, app, tmp_path, monkeypatch):
+        """The Mix tab over two covers; only "a" has a marquee and a screenshot."""
+        import gui.control_tab as ct
+        control, tab = app._control_tab, app._mix_tab
+        for name in ("covers", "marquees", "screens"):
+            (tmp_path / name).mkdir()
+        for name in ("a", "b"):
+            shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{name}.webp")
+        shutil.copy(ASSETS / "marquee.webp", tmp_path / "marquees" / "a.webp")
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "screens" / "a.webp")
+        for name in ("snes", "cd", "snes-cart", "cd-disc"):
+            shutil.copytree(ROOTS[name], tmp_path / "profiles" / ROOTS[name].parent.name / name)
+        monkeypatch.setattr(ct, "_PROFILES", tmp_path / "profiles")
+        wait(app, lambda: not control._preview_running)
+        control.reload_profiles(select="snes")
+        control._covers_var.set(str(tmp_path / "covers"))
+        control._marquees_var.set(str(tmp_path / "marquees"))
+        tab._screens_var.set(str(tmp_path / "screens"))
+        tab._output_var.set(str(tmp_path / "out"))
+        app._switch_tab("Mix")
+        wait(app, lambda: tab._covers.screenshots.get(Path("a.webp")) == tmp_path / "screens" / "a.webp")
+        self.settle(app, tab)
+        yield tab
+        wait(app, lambda: not tab._rendering)
+        self.settle(app, tab)
+        for var in (*tab._use.values(), tab._shadow_var, tab._frame_var):
+            var.set(True)
+        for var in (tab._skip_var, tab._dry_var):
+            var.set(False)
+        tab._format_var.set("webp")
+        tab._workers_var.set("4")
+        tab._media_var.set("Cartridge")
+        app._switch_tab("Control")
+        self.settle(app, tab)
+        self.settle(app, control)
+
+    def log(self, tab):
+        return tab._bar.log_box.get("1.0", "end")
+
+    def test_list_and_counts(self, app, tab):
+        tree = tab._covers.tree
+        assert {i: tree.set(i, "note") for i in tree.get_children()} == {"a.webp": "", "b.webp": "no screenshot"}
+        assert tab._covers._labels == ["All 2", "No screenshot 1", "No marquee 1"]
+        tab._covers._choose_filter("No screenshot 1")
+        assert tree.get_children() == ("b.webp",)
+        tab._covers._choose_filter("All 2")
+        assert tab._bar.head.cget("text") == "2 covers: 2 mixes"
+        assert tab._notes["marquee"].cget("text") == tab._notes["screenshot"].cget("text") == "1 of 2 covers"
+        assert "1 cover has no screenshot" in self.log(tab)
+
+    def test_preview_follows_the_pieces_and_is_what_the_batch_makes(self, app, tab, tmp_path):
+        from PIL import Image
+        first = tab._preview.image
+        assert first.size == (1440, 1080)
+        tab._format_var.set("png")
+        self.render(app, tab)
+        assert Image.open(tmp_path / "out" / "a.png").tobytes() == first.tobytes()
+        assert tab._bar.head.cget("text") == "2 ready"
+        self.settle(app, tab)
+        for var in (*tab._use.values(), tab._frame_var, tab._shadow_var):
+            var.set(False)
+            self.settle(app, tab)
+            assert tab._preview.image.tobytes() != first.tobytes()
+            var.set(True)
+
+    def test_the_profiles_are_those_of_the_control_tab(self, app, tab):
+        control = app._control_tab
+        made    = control.form("disc").make.get()
+        tab._media_var.set("Disc")
+        assert tab._notes["media"].cget("textvariable") is not None
+        tab._change("disc")
+        assert list(control._picker._tiles) == ["cd-disc"]
+        control._picker.close()
+        tab._chosen("cd")
+        assert control.form("box").profile.get() == "cd"
+        assert control.form("disc").make.get() is made   # the Control tab makes what it made before
+        self.settle(app, tab)
+        before = tab._preview.image
+        control.form("disc").plastic.set("#c02020")
+        app._switch_tab("Control")
+        app._switch_tab("Mix")
+        self.settle(app, tab)
+        assert tab._preview.image.tobytes() != before.tobytes()
+        control.form("disc").plastic.set("auto")
+
+    def test_nothing_to_draw(self, app, tab, dialogs):
+        tab._use["box"].set(False)
+        tab._use["media"].set(False)
+        self.settle(app, tab)
+        assert "Turn on" in tab._preview._message.cget("text")
+        tab._start_render()
+        assert not tab.busy and "Turn on" in dialogs[-1]
+
+    @pytest.mark.parametrize("change, text", [
+        (lambda app, tab: tab._workers_var.set("0"), "Workers"),
+        (lambda app, tab: tab._output_var.set(" "), "Output directory cannot be empty"),
+        (lambda app, tab: tab._output_var.set(app._control_tab.form("box").output.get()), "same names"),
+    ])
+    def test_wrong_options(self, app, tab, dialogs, change, text):
+        change(app, tab)
+        tab._start_render()
+        assert not tab.busy and text in dialogs[-1]
+
+    def test_failed_covers_and_retry(self, app, tab, tmp_path):
+        good = (tmp_path / "covers" / "b.webp").read_bytes()
+        (tmp_path / "covers" / "b.webp").write_bytes(b"not an image")
+        self.render(app, tab)
+        assert tab._bar.head.cget("text") == "1 ready" and tab._bar.failed.cget("text") == "1 failed"
+        assert tab._covers.tree.set("b.webp", "note") == "failed" and "not a supported image" in self.log(tab)
+        (tmp_path / "covers" / "b.webp").write_bytes(good)
+        tab._bar.btn_retry.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert tab._bar.head.cget("text") == "1 ready" and not tab._bar.btn_retry.winfo_manager()
+        assert (tmp_path / "out" / "b.webp").exists()
+
+    def test_cancel_skip_and_dry_run(self, app, tab, tmp_path):
+        tab._dry_var.set(True)
+        self.render(app, tab)
+        assert tab._bar.head.cget("text") == "2 dry run"
+        tab._dry_var.set(False)
+        tab._start_render()
+        assert tab.busy
+        tab._cancel_render()
+        wait(app, lambda: not tab._rendering)
+        assert "cancelled" in tab._bar.note.cget("text")
+        for name in "ab":
+            (tmp_path / "out" / f"{name}.webp").write_bytes(b"done")
+        tab._skip_var.set(True)
+        self.render(app, tab)
+        assert tab._bar.head.cget("text") == "2 skipped"
+
+    def test_settings_are_kept(self, app, tab, tmp_path):
+        import gui.config as config
+        tab._media_var.set("Disc")
+        tab._frame_var.set(False)
+        tab.save_config()
+        saved = config.load_config()
+        assert saved["mix_media"] == "Disc" and saved["mix_frame"] is False
+        assert saved["mix_screenshots_dir"] == str(tmp_path / "screens")
+        tab._media_var.set("Cartridge")
+        tab._frame_var.set(True)
+        tab._restore_config()
+        assert tab._media_var.get() == "Disc" and tab._frame_var.get() is False
+
+    def test_closing_asks_while_a_mix_is_drawn(self, app, tab, dialogs, monkeypatch):
+        from tkinter import messagebox
+        monkeypatch.setattr(messagebox, "askyesno", lambda _title, text: dialogs.append(text) and False)
+        tab._start_render()
+        app._on_close()
+        assert "still working" in dialogs[-1] and app.winfo_exists()

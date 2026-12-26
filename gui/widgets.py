@@ -2,15 +2,16 @@
 gui/widgets.py — Building blocks of the tabs
 ==============================================
 Small widgets with the colours of the application.  None of them knows about
-profiles, folders or rendering; they only show values and report clicks.
+profiles or rendering; they only show values and report clicks.
 """
 from __future__ import annotations
 
+import logging
 import re
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import colorchooser
+from tkinter import colorchooser, filedialog
 from tkinter import font as tkfont
 from tkinter import ttk
 
@@ -21,6 +22,8 @@ from .constants import (
     _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
 )
 from .fonts import F, get_scale, on_scale
+
+log = logging.getLogger(__name__)
 
 
 def button(parent: tk.Misc, text: str, command: Callable[[], object], **options) -> ctk.CTkButton:
@@ -204,6 +207,45 @@ class ValueSlider(ctk.CTkFrame):
     def _finish(self, _event: object = None) -> None:
         self._typed()
         self.refresh()
+
+
+def count_covers(number: int) -> str:
+    return f"{number} cover{'' if number == 1 else 's'}"
+
+
+def browse_folder(var: ctk.StringVar) -> None:
+    current = var.get()
+    initial = current if Path(current).is_dir() else str(Path.home())
+    chosen  = filedialog.askdirectory(initialdir=initial)
+    if chosen:
+        var.set(chosen)
+
+
+def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
+             browse: Callable[[ctk.StringVar], None], width: int = 66) -> ctk.CTkFrame:
+    """A path: its name, the text and a button to choose it."""
+    line = row(parent)
+    ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=width, anchor="w").pack(side="left")
+    button(line, "…", lambda: browse(var), width=28, height=26).pack(side="right", padx=(6, 0))
+    entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
+                         border_width=1, text_color=_TEXT, font=F(12))
+    entry.pack(side="left", fill="x", expand=True)
+    # The end of a long path says more than its beginning.
+    entry.bind("<Configure>", lambda _e: entry.xview_moveto(1), add="+")
+    entry.bind("<FocusOut>",  lambda _e: entry.xview_moveto(1), add="+")
+    return line
+
+
+def show_file(label: ctk.CTkLabel, path: Path | None, width: int, height: int) -> None:
+    """Show an image file on *label*; "none" without a file, "?" when it cannot be read."""
+    picture = None
+    if path is not None:
+        try:
+            with Image.open(path, formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
+                picture = fitted(img.convert("RGBA"), width, height)
+        except Exception as exc:
+            log.warning("Cannot show %s: %s", path, exc)
+    label.configure(image=picture or "", text="" if picture else "?" if path else "none")
 
 
 class CoverList(ctk.CTkFrame):

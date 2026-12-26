@@ -2,10 +2,11 @@
 gui/app.py — Box3D Desktop GUI entry point
 ===========================================
 Thin shell: window chrome, header (with inline tab nav + font scale controls),
-and two content frames.
+and one content frame for each tab.
 
     Control  → gui/control_tab.py  (ControlTab)
     Designer → gui/designer_tab.py (DesignerTab)
+    Mix      → gui/mix_tab.py      (MixTab)
 
 Run directly::
 
@@ -45,6 +46,7 @@ from gui import fonts                                       # noqa: E402
 from gui.fonts import F                                     # noqa: E402
 from gui.control_tab  import ControlTab                     # noqa: E402
 from gui.designer_tab import DesignerTab                    # noqa: E402
+from gui.mix_tab      import MixTab                         # noqa: E402
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -90,8 +92,8 @@ class App(ctk.CTk):
         hdr.grid(row=0, column=0, sticky="ew")
         hdr.grid_propagate(False)
         hdr.grid_rowconfigure(0, weight=1)
-        # col 5 expands to push right-side controls to the edge
-        hdr.grid_columnconfigure(5, weight=1)
+        # col 6 expands to push right-side controls to the edge
+        hdr.grid_columnconfigure(6, weight=1)
 
         # ── Logo ──────────────────────────────────────────────────────────────
         ctk.CTkLabel(
@@ -118,30 +120,21 @@ class App(ctk.CTk):
         self._font_nav_active = F(13, "bold")
         self._font_nav_dim    = F(13)
 
-        self._btn_ctrl = ctk.CTkButton(
-            hdr, text="Control",
-            width=96, height=52, corner_radius=0,
-            fg_color="transparent", hover_color=_PANEL2,
-            border_width=0,
-            text_color=_ACCENT,
-            font=self._font_nav_active,
-            command=lambda: self._switch_tab("Control"),
-        )
-        self._btn_ctrl.grid(row=0, column=3)
+        self._nav: dict[str, ctk.CTkButton] = {}
+        for column, (name, width) in enumerate((("Control", 96), ("Designer", 118), ("Mix", 80)), start=3):
+            self._nav[name] = ctk.CTkButton(
+                hdr, text=name,
+                width=width, height=52, corner_radius=0,
+                fg_color="transparent", hover_color=_PANEL2,
+                border_width=0,
+                text_color=_ACCENT if name == "Control" else _DIM,
+                font=self._font_nav_active if name == "Control" else self._font_nav_dim,
+                command=partial(self._switch_tab, name),
+            )
+            self._nav[name].grid(row=0, column=column)
 
-        self._btn_dsgn = ctk.CTkButton(
-            hdr, text="Designer",
-            width=118, height=52, corner_radius=0,
-            fg_color="transparent", hover_color=_PANEL2,
-            border_width=0,
-            text_color=_DIM,
-            font=self._font_nav_dim,
-            command=lambda: self._switch_tab("Designer"),
-        )
-        self._btn_dsgn.grid(row=0, column=4)
-
-        # col 5 spacer
-        ctk.CTkFrame(hdr, fg_color="transparent", width=0).grid(row=0, column=5, sticky="ew")
+        # col 6 spacer
+        ctk.CTkFrame(hdr, fg_color="transparent", width=0).grid(row=0, column=6, sticky="ew")
 
         # ── Font scale controls ───────────────────────────────────────────────
         self._scale_label = ctk.CTkLabel(
@@ -159,9 +152,9 @@ class App(ctk.CTk):
             text_color=_DIM,
             font=F(10),
             command=self._font_decrease,
-        ).grid(row=0, column=6, padx=(0, 2))
+        ).grid(row=0, column=7, padx=(0, 2))
 
-        self._scale_label.grid(row=0, column=7, padx=2)
+        self._scale_label.grid(row=0, column=8, padx=2)
 
         ctk.CTkButton(
             hdr, text="A+",
@@ -171,7 +164,7 @@ class App(ctk.CTk):
             text_color=_DIM,
             font=F(11),
             command=self._font_increase,
-        ).grid(row=0, column=8, padx=(2, 12))
+        ).grid(row=0, column=9, padx=(2, 12))
 
         # ── Status label ──────────────────────────────────────────────────────
         self._status_label = ctk.CTkLabel(
@@ -179,10 +172,10 @@ class App(ctk.CTk):
             font=F(11),
             text_color=_OK,
         )
-        self._status_label.grid(row=0, column=9, padx=16)
+        self._status_label.grid(row=0, column=10, padx=16)
 
     # =========================================================================
-    # Content area — two frames, one visible at a time
+    # Content area — three frames, one visible at a time
     # =========================================================================
 
     def _build_content(self) -> None:
@@ -191,26 +184,30 @@ class App(ctk.CTk):
         content.grid_rowconfigure(0, weight=1)
         content.grid_columnconfigure(0, weight=1)
 
-        self._ctrl_frame = ctk.CTkFrame(content, fg_color=_BG, corner_radius=0)
-        self._ctrl_frame.grid(row=0, column=0, sticky="nsew")
-
-        self._dsgn_frame = ctk.CTkFrame(content, fg_color=_BG, corner_radius=0)
-        self._dsgn_frame.grid(row=0, column=0, sticky="nsew")
-        self._dsgn_frame.grid_remove()
+        self._frames: dict[str, ctk.CTkFrame] = {}
+        for name in self._nav:
+            self._frames[name] = ctk.CTkFrame(content, fg_color=_BG, corner_radius=0)
+            self._frames[name].grid(row=0, column=0, sticky="nsew")
+            if name != "Control":
+                self._frames[name].grid_remove()
 
         self._active_tab = "Control"
         self._status: dict[str, tuple[str, str]] = {}   # the last one of each tab
         self._control_tab  = ControlTab(
-            self._ctrl_frame, on_status_change=partial(self._update_status, "Control"),
+            self._frames["Control"], on_status_change=partial(self._update_status, "Control"),
             on_edit_profile=self.edit_profile,
         )
         self._designer_tab = DesignerTab(
-            self._dsgn_frame,
+            self._frames["Designer"],
             on_save=lambda _name: self._control_tab.reload_profiles(),
             on_use=self.reload_and_select_profile,
             on_open=self._open_in_designer,
             on_status=partial(self._update_status, "Designer"),
             control_cover=lambda: self._control_tab.chosen_cover,
+        )
+        self._mix_tab = MixTab(
+            self._frames["Mix"], self._control_tab,
+            on_status_change=partial(self._update_status, "Mix"),
         )
 
     # =========================================================================
@@ -219,18 +216,14 @@ class App(ctk.CTk):
 
     def _switch_tab(self, name: str) -> None:
         self._active_tab = name
-        if name == "Control":
-            self._ctrl_frame.grid()
-            self._dsgn_frame.grid_remove()
-            self._btn_ctrl.configure(text_color=_ACCENT, font=self._font_nav_active)
-            self._btn_dsgn.configure(text_color=_DIM,    font=self._font_nav_dim)
-        else:
-            self._dsgn_frame.grid()
-            self._ctrl_frame.grid_remove()
-            self._btn_dsgn.configure(text_color=_ACCENT, font=self._font_nav_active)
-            self._btn_ctrl.configure(text_color=_DIM,    font=self._font_nav_dim)
+        for other, frame in self._frames.items():
+            active = other == name
+            frame.grid() if active else frame.grid_remove()
+            self._nav[other].configure(text_color=_ACCENT if active else _DIM,
+                                       font=self._font_nav_active if active else self._font_nav_dim)
+        if name != "Control":
             self.update_idletasks()
-            self._designer_tab.shown()
+            (self._designer_tab if name == "Designer" else self._mix_tab).shown()
         text, color = self._status.get(name, ("● READY", _OK))
         self._status_label.configure(text=text, text_color=color)
 
@@ -292,7 +285,7 @@ class App(ctk.CTk):
 
     def _open_in_designer(self) -> None:
         self._control_tab.show_picker(
-            self._dsgn_frame, "Open a profile in the Designer",
+            self._frames["Designer"], "Open a profile in the Designer",
             lambda name: self._designer_tab.load_profile(self._control_tab.profile_file(name)))
 
     def reload_and_select_profile(self, name: str) -> None:
@@ -301,16 +294,18 @@ class App(ctk.CTk):
         self._switch_tab("Control")
 
     def _on_close(self) -> None:
-        if self._control_tab.busy:
+        working = [tab for tab in (self._control_tab, self._mix_tab) if tab.busy]
+        if working:
             if not messagebox.askyesno("Close", "Box3D is still working. Stop and close?"):
                 return
         if not self._designer_tab.confirm_discard():
             return
-        if self._control_tab.busy:
-            self._control_tab.stop()   # otherwise the batch would go on without a window
+        for tab in working:
+            tab.stop()   # otherwise the batch would go on without a window
         self._save_size()
         self._control_tab.save_config()
         self._designer_tab.save_config()
+        self._mix_tab.save_config()
         self.destroy()
 
 
