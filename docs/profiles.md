@@ -158,7 +158,7 @@ The spine has three spaces for logos: **top**, **game** and **bottom**.
 
 ![The three spaces on the flat spine and on the finished box](images/spine-parts.webp)
 
-box3d keeps the proportions of a logo. It makes the logo smaller until it fits in the space, but never larger.
+box3d keeps the proportions of a logo. The logo becomes smaller or larger until it fits in its space.
 
 ![The Designer tab with the game logo selected](images/gui-designer-logos.webp)
 
@@ -183,7 +183,6 @@ Without a spine, the three spaces are on the label or on the disc. You can also 
 - **game** is for the marquee. box3d uses it only when it puts the marquee or the title on a blurred cover.
 - **top** and **bottom** are for logos that are the same for all games, for example the logo of the console.
   box3d draws them on the blurred cover and on the cover itself.
-- A logo becomes smaller or larger until it fits in its space.
 - box3d draws no logos on a real label or on real disc art.
 
 The included profiles have no top or bottom logo. Add your logos in the **Control** tab.

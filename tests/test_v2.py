@@ -2354,9 +2354,9 @@ class TestAuditFixes:
         assert arr[red_row, 30, 0] == 255
         assert arr[200 - red_row, 30, 2] == 255
 
-    def test_spine_logo_is_never_upscaled(self):
-        ys, xs = self._paste(solid((10, 10), (255, 0, 0, 255)))[:, :, 3].nonzero()
-        assert (xs.min(), xs.max(), ys.min(), ys.max()) == (25, 34, 95, 104)
+    def test_small_spine_logo_grows_to_its_space(self):
+        ys, xs = self._paste(solid((10, 5), (255, 0, 0, 255)))[:, :, 3].nonzero()
+        assert (xs.min(), xs.max(), ys.min(), ys.max()) == (5, 54, 88, 112)
 
     def test_spine_logo_is_shrunk_and_kept_inside(self):
         ys, xs = self._paste(solid((100, 100), (255, 0, 0, 255)), center_y=0)[:, :, 3].nonzero()
