@@ -15,6 +15,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Real art of the discs.** Put it in `data/inputs/discs`, or use `--discs-dir` or **Disc art** in the window.
 - `box3d render` puts the discs in `data/output/discs`. It refuses the options of the other types.
 - `--plastic-color` changes the color of the clear ring of a disc.
+- **Top and bottom logos on cartridges and discs.** Put them in the profile, or use `--top-logo` and `--bottom-logo`.
+  box3d does not draw them on a real label or on real disc art.
+- **The Designer shows the three logo spaces of a cartridge or a disc.** Drag them to any position on the label.
+  A new cartridge gets the three spaces.
 
 ---
 

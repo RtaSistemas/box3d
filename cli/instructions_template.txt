@@ -36,8 +36,8 @@ FOLDERS
   │   │       ├── profile.json      position of the cover, the spine and the logos
   │   │       ├── template.png      picture of the empty box
   │   │       └── assets/           logos for all games of this profile (optional)
-  │   │           ├── logo_top.png      logo at the top of the spine
-  │   │           ├── logo_bottom.png   logo at the bottom of the spine
+  │   │           ├── logo_top.png      logo at the top of the spine or label
+  │   │           ├── logo_bottom.png   logo at the bottom of the spine or label
   │   │           └── logo_game.png     used when a game has no logo
   │   ├── cartridges/   one folder for each cartridge
   │   └── discs/        one folder for each disc
@@ -112,8 +112,10 @@ OPTIONS OF "RENDER"
         --no-spine             Draw the box without the spine artwork
 
   Logos and title
-        --top-logo <file>      Use this logo at the top of the spine
-        --bottom-logo <file>   Use this logo at the bottom of the spine
+        --top-logo <file>      Use this logo at the top of the spine, the
+                               label or the disc
+        --bottom-logo <file>   Use this logo at the bottom of the spine, the
+                               label or the disc
     -r, --no-rotate            Do not rotate the logos
     -l, --no-logos             Do not draw logos
         --no-game-logo         Do not draw the game logo

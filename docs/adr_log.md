@@ -283,3 +283,25 @@ in the center, and frequently the title is there.
 - The engine has no new function: `cover_mask.png` makes the round shape and the hole.
 - In `profile.json`, nothing shows the difference between a disc and a cartridge. Only the folder does.
   Thus the Designer saves a disc only when the open profile is a disc.
+
+---
+
+## ADR-016: Cartridges and discs have the three logos of a spine
+
+**Date:** 2026-12
+
+**Problem.** A real label and a real disc show the logo of the game and the logo of the console. box3d had space only
+for the logo of the game, and the Designer did not show this space.
+
+**Decision.**
+
+- `cover_top` and `cover_bottom` are new spaces beside `cover_logo`. The three can have `center_x`: a label is wide.
+- The Designer uses the same tools for the spine and for the cover. The spaces are on the spine, or on the cover when
+  there is no spine.
+- box3d does not draw logos on a real label or on real disc art: these have the logos.
+- box3d does not include logos of companies. The user adds them to the profile.
+
+**Result.**
+
+- A profile without these values gets default spaces. The pictures change only when the profile has a top or bottom logo.
+- `--top-logo`, `--bottom-logo` and `--no-fixed-logos` are for all types. `--no-rotate` stays for the spine only.

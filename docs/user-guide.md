@@ -90,7 +90,7 @@ Boxes, cartridges and discs are separate. Each type has its own profile, options
 
 ![The Control tab with the options of the cartridge](images/gui-cartridge.webp)
 
-A cartridge has no spine. Thus its options show the label, and not the spine and its logos.
+A cartridge has no spine. Thus its options show the label, and not the spine.
 
 ![The Control tab with the options of the disc](images/gui-disc.webp)
 
@@ -116,16 +116,16 @@ Correct the file, then click **Retry failed**. box3d then renders only these cov
 
 To stop a render, click **Cancel**. The pictures that are complete stay in the output folder.
 
-### Set the spine logos
+### Set the logos
 
-The spine has space for three logos. **Spine logos** has one line for each logo:
+A spine, a label and a disc have space for three logos. The **Logos** section has one line for each logo:
 
 | Line | Logo | Where box3d keeps it |
 |---|---|---|
-| Top | The same logo on all boxes | In the profile |
+| Top | The same logo for all games | In the profile |
 | Game | The marquee of each game | In the marquees folder |
 | Fallback | Used when a game has no marquee | In the profile |
-| Bottom | The same logo on all boxes | In the profile |
+| Bottom | The same logo for all games | In the profile |
 
 Click **Choose…** to put a logo in the profile. Click **Remove** to delete it. Use the switch to hide a logo
 without a deletion.
@@ -258,8 +258,9 @@ box3d makes the label from the first item that it finds:
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--plastic-color c02020` changes the color of the plastic. Refer to [Color of the plastic](#color-of-the-plastic).
 - `--labels-dir` uses a different folder for the labels.
-- box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
-  `--no-fixed-logos` and `--no-rotate`.
+- `--top-logo` and `--bottom-logo` put a logo on the label, for example the logo of the console.
+  To keep it for all renders, put it in the profile. box3d does not draw it on your label.
+- box3d refuses the options of the spine: `--spine-source`, `--no-spine` and `--no-rotate`.
 
 ### Discs
 
@@ -283,6 +284,7 @@ box3d makes the disc from the first item that it finds:
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--plastic-color 2a2f8f` changes the color of the clear ring.
 - `--discs-dir` uses a different folder for the art.
+- `--top-logo` and `--bottom-logo` put a logo on the disc. box3d does not draw it on the real art.
 - box3d refuses the options of the spine, and `--labels-dir`.
 
 ### Shadow and reflection

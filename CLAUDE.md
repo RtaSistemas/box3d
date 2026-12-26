@@ -37,7 +37,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`) |
-| `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` for cartridges and discs |
+| `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
@@ -57,7 +57,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
 | `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
-| `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces on the spine in perspective) |
+| `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 
 ### Profiles (Plugin System)
 
@@ -279,6 +279,7 @@ No code changes required.
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
   "cover_logo": <logo slot on the label, used when the cover does not have its shape, optional>,
+  "cover_top", "cover_bottom": <logo slots on a label or a disc, optional; these three can have "center_x">,
   "spine_layout": {
     "game":   { "max_w": <int>, "max_h": <int>, "center_y": <int>, "rotate": <deg> },
     "top":    { "max_w": <int>, "max_h": <int>, "center_y": <int>, "rotate": <deg> },

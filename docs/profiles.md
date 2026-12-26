@@ -7,7 +7,7 @@ A profile is the drawing of a box, a cartridge or a disc. This guide tells you h
 1. [Parts of a profile](#1-parts-of-a-profile)
 2. [Included profiles](#2-included-profiles)
 3. [Make a profile with the Designer](#3-make-a-profile-with-the-designer)
-4. [Logos on the spine](#4-logos-on-the-spine)
+4. [Position of the logos](#4-position-of-the-logos)
 5. [Reference for profile.json](#5-reference-for-profilejson)
 6. [Find the cause of a problem](#6-find-the-cause-of-a-problem)
 
@@ -129,7 +129,7 @@ You need a picture of an empty box:
 4. Click **+ Cover**. Drag its four corners to the four corners of the front.
 5. Click **+ Spine**. Drag its four corners to the four corners of the side.
 6. In **Cover aspect**, enter the width of the real cover divided by its height. For a DVD, this is 0.717.
-7. Put the three logo spaces in position. Refer to [Logos on the spine](#4-logos-on-the-spine).
+7. Put the three logo spaces in position. Refer to [Position of the logos](#4-position-of-the-logos).
 8. Look at the finished box on the right side. To use a different cover, click **Cover: box3d sample**.
 9. Click **Save**. With a spine, the profile is a box. Without a spine, it is a cartridge.
    To make a disc, open an included disc and save it with a new name.
@@ -152,7 +152,7 @@ box3d asks a question before you lose changes:
 
 ---
 
-## 4. Logos on the spine
+## 4. Position of the logos
 
 The spine has three spaces for logos: **top**, **game** and **bottom**.
 
@@ -173,6 +173,20 @@ flowchart LR
     E -- Yes --> F[Write the title]
     E -- No --> G[Empty space]
 ```
+
+### Logos on a cartridge or a disc
+
+Without a spine, the three spaces are on the label or on the disc. You can also move them to the left and to the right.
+
+![The Designer tab with the logo spaces of a disc](images/gui-designer-disc.webp)
+
+- **game** is for the marquee. box3d uses it only when it puts the marquee or the title on a blurred cover.
+- **top** and **bottom** are for logos that are the same for all games, for example the logo of the console.
+  box3d draws them on the blurred cover and on the cover itself.
+- A logo becomes smaller or larger until it fits in its space.
+- box3d draws no logos on a real label or on real disc art.
+
+The included profiles have no top or bottom logo. Add your logos in the **Control** tab.
 
 ---
 
@@ -228,17 +242,19 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `spine_color` | Plain color for the spine, for example `"#ee2016"` | Blurred cover |
 | `plastic_color` | Color of the plastic of a case or a cartridge, for example `"#c02020"` | Colors of `template.png` |
 | `spine_layout` | The three logo spaces | Default spaces |
-| `cover_logo` | Space for the game logo on a label, with the values of a logo space | Always the cover |
+| `cover_logo` | Space for the game logo on a label or a disc | Always the cover |
+| `cover_top`, `cover_bottom` | Spaces for the top and bottom logos on a label or a disc | Default spaces |
 
 Values in each logo space:
 
 | Key | Meaning |
 |---|---|
-| `max_w`, `max_h` | Largest width and height of the logo on the flat spine |
-| `center_y` | Distance from the top of the spine to the center of the logo |
+| `max_w`, `max_h` | Largest width and height of the logo on the flat spine or cover |
+| `center_y` | Distance from the top of the spine or the cover to the center of the logo |
+| `center_x` | Distance from the left side of the cover to the center of the logo. Only on a cover. The default is the middle |
 | `rotate` | Angle in degrees. `-90` turns the logo clockwise, and `90` turns it counterclockwise |
 
-`logo_alpha` is one value for the three logos, from 0.0 (not visible) to 1.0. The default is 0.85.
+`logo_alpha` is one value for the three logos of a spine, from 0.0 (not visible) to 1.0. The default is 0.85.
 
 ### Cartridges
 
@@ -248,7 +264,8 @@ A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a sp
   The cover is visible where the mask is white. It is not visible where the mask is black.
 - In `template.png`, make the area of the label black and opaque.
 - **`cover_logo`** is for covers that do not have the shape of the label. box3d then puts the marquee on a blurred
-  cover. You can change `cover_logo` and the mask only outside the Designer. The Designer keeps them.
+  cover.
+- You can change the mask only outside the Designer. The Designer keeps it.
 
 ### Discs
 
