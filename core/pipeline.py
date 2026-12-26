@@ -422,7 +422,8 @@ class RenderPipeline:
         self._stats: dict[str, int] = {"ok": 0, "skip": 0, "error": 0, "dry": 0}
         self._lock  = Lock()
         # Without the name of the game, a label with a blurred cover says nothing.
-        self._titles = options.spine_title or profile.geometry.cover_logo is not None
+        self._titles = (profile.geometry.cover_logo is not None if options.spine_title is None
+                        else options.spine_title)
         self._names: dict[str, str] = {}   # filled by run() from options.title_names
 
     # ------------------------------------------------------------------

@@ -173,8 +173,8 @@ class TestRegistry:
     @pytest.mark.parametrize("value, ok", [(None, True), (0.7, True), (0, False), (-1, False), ("x", False)])
     def test_cover_aspect_is_optional_and_validated(self, tmp_path, value, ok):
         import json, shutil
-        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
-        path = tmp_path / "dvd" / "profile.json"
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "boxes" / "dvd")
+        path = tmp_path / "boxes" / "dvd" / "profile.json"
         data = json.loads(path.read_text()) | {"cover_aspect": value}
         path.write_text(json.dumps(data))
         registry = ProfileRegistry(tmp_path).load()
@@ -214,16 +214,16 @@ class TestRegistry:
         (None, True), ("#d5111b", True), ("red", False), ("#fff", False), (5, False)])
     def test_spine_color_is_optional_and_validated(self, tmp_path, value, ok):
         import json, shutil
-        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
-        path = tmp_path / "dvd" / "profile.json"
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "boxes" / "dvd")
+        path = tmp_path / "boxes" / "dvd" / "profile.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_color": value}))
         assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
 
     @pytest.mark.parametrize("value, ok", [(0, True), (255, True), (-1, False), (256, False), ("x", False)])
     def test_spine_darken_is_validated(self, tmp_path, value, ok):
         import json, shutil
-        shutil.copytree(PROFILES / "dvd", tmp_path / "dvd")
-        path = tmp_path / "dvd" / "profile.json"
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "boxes" / "dvd")
+        path = tmp_path / "boxes" / "dvd" / "profile.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | {"spine_darken": value}))
         assert ("dvd" in ProfileRegistry(tmp_path).load()) is ok
 
@@ -283,15 +283,15 @@ class TestRegistry:
 
     def test_missing_json_skipped(self, tmp_path):
         """Directory without profile.json is silently skipped."""
-        (tmp_path / "incomplete").mkdir()
-        (tmp_path / "incomplete" / "template.png").touch()
+        (tmp_path / "boxes" / "incomplete").mkdir(parents=True)
+        (tmp_path / "boxes" / "incomplete" / "template.png").touch()
         reg = ProfileRegistry(tmp_path).load()
         assert len(reg) == 0
 
     def test_custom_profile_loaded(self, tmp_path):
         """A custom profile.json is loaded correctly."""
-        prof_dir = tmp_path / "custom"
-        prof_dir.mkdir()
+        prof_dir = tmp_path / "boxes" / "custom"
+        prof_dir.mkdir(parents=True)
         (prof_dir / "template.png").touch()
         data = {
             "name": "custom",
@@ -1752,7 +1752,7 @@ class TestCoverCheck:
         with load(ASSETS / "marquee.webp") as img:
             img.resize(200, 280)
             (d / "tiny.png").write_bytes(_encode(img, "png"))
-        with load(PROFILES / "mvs" / "template.png") as img:
+        with load(PROFILES / "boxes" / "mvs" / "template.png") as img:
             # Enlarged from very few pixels: large enough, but out of focus.
             img.resize(24, 36)
             img.resize(800, 1200)
@@ -1793,7 +1793,7 @@ class TestCoverCheck:
         """The dvd template is mostly flat areas; relative sharpness must accept it."""
         from core.triage import _MIN_SHARPNESS
         from engine.measure import measure
-        assert measure(load(PROFILES / "dvd" / "template.png"))[1] > _MIN_SHARPNESS
+        assert measure(load(PROFILES / "boxes" / "dvd" / "template.png"))[1] > _MIN_SHARPNESS
 
     def test_small_depends_on_the_profile(self):
         from dataclasses import replace
@@ -2523,8 +2523,8 @@ class TestReviewFixes:
         import shutil
         from cli.main import cmd_profiles_validate
         for name in ("mvs", "bad"):
-            shutil.copytree(PROFILES / "mvs", tmp_path / name)
-        path = tmp_path / "bad" / "profile.json"
+            shutil.copytree(PROFILES / "boxes" / "mvs", tmp_path / "boxes" / name)
+        path = tmp_path / "boxes" / "bad" / "profile.json"
         data = json.loads(path.read_text(encoding="utf-8")) | {"name": "bad"}
         path.write_text(json.dumps([] if change is None else data | change), encoding="utf-8")
 
@@ -2553,30 +2553,30 @@ class TestReviewFixes:
         import cli.bootstrap as bs
         src, dest = tmp_path / "src", tmp_path / "dest"
         for name in ("mvs", "dvd", "arcade"):
-            shutil.copytree(PROFILES / name, src / name)
+            shutil.copytree(PROFILES / "boxes" / name, src / "boxes" / name)
         shutil.copytree(src, dest)
         old = b"old template"
         for name in ("mvs", "dvd"):
-            (dest / name / "template.png").write_bytes(old)
-        (dest / "dvd" / "profile.json").write_bytes(
-            (dest / "dvd" / "profile.json").read_bytes().replace(b"\n", b"\r\n"))
-        (dest / "dvd" / "assets" / "logo_top.png").write_bytes(b"mine")
+            (dest / "boxes" / name / "template.png").write_bytes(old)
+        (dest / "boxes" / "dvd" / "profile.json").write_bytes(
+            (dest / "boxes" / "dvd" / "profile.json").read_bytes().replace(b"\n", b"\r\n"))
+        (dest / "boxes" / "dvd" / "assets" / "logo_top.png").write_bytes(b"mine")
         # dvd is as an old release shipped it; mvs is not, so the user edited it.
-        monkeypatch.setattr(bs, "_OLD_BUILTINS", {"dvd": bs._profile_digest(dest / "dvd"), "mvs": "x"})
-        new = (src / "dvd" / "template.png").read_bytes()
+        monkeypatch.setattr(bs, "_OLD_BUILTINS", {"dvd": bs._profile_digest(dest / "boxes" / "dvd"), "mvs": "x"})
+        new = (src / "boxes" / "dvd" / "template.png").read_bytes()
 
         bs._sync_profiles(src, dest)
-        assert (dest / "dvd" / "template.png").read_bytes() == new
-        assert (dest / "dvd" / "assets" / "logo_top.png").read_bytes() == b"mine"
-        assert (dest / "mvs" / "template.png").read_bytes() == old
+        assert (dest / "boxes" / "dvd" / "template.png").read_bytes() == new
+        assert (dest / "boxes" / "dvd" / "assets" / "logo_top.png").read_bytes() == b"mine"
+        assert (dest / "boxes" / "mvs" / "template.png").read_bytes() == old
 
         # The next release changes arcade, and the record tells that it was not edited.
-        (src / "arcade" / "template.png").write_bytes(b"newer")
-        shutil.rmtree(dest / "dvd")
+        (src / "boxes" / "arcade" / "template.png").write_bytes(b"newer")
+        shutil.rmtree(dest / "boxes" / "dvd")
         bs._sync_profiles(src, dest)
-        assert (dest / "arcade" / "template.png").read_bytes() == b"newer"
-        assert (dest / "mvs" / "template.png").read_bytes() == old
-        assert (dest / "dvd" / "template.png").read_bytes() == new
+        assert (dest / "boxes" / "arcade" / "template.png").read_bytes() == b"newer"
+        assert (dest / "boxes" / "mvs" / "template.png").read_bytes() == old
+        assert (dest / "boxes" / "dvd" / "template.png").read_bytes() == new
 
     def test_fast_shadow_blur_looks_like_the_exact_one(self):
         from engine.ground import _blur
@@ -2637,7 +2637,7 @@ class TestCoreForTheGui:
     @pytest.fixture
     def profile(self, tmp_path):
         import shutil
-        shutil.copytree(PROFILES / "mvs", tmp_path / "profiles" / "mvs")
+        shutil.copytree(PROFILES / "boxes" / "mvs", tmp_path / "profiles" / "boxes" / "mvs")
         return ProfileRegistry(tmp_path / "profiles").load().get("mvs")
 
     @pytest.mark.parametrize("slot", ["top", "bottom", "game"])
@@ -2751,10 +2751,10 @@ print("done")
     def test_box_of_a_profile_not_saved_yet(self, covers, tmp_path):
         from core.pipeline import render_thumbnail, save_profile, smooth_template
         from core.registry import parse_profile
-        source   = PROFILES / "mvs"
+        source   = PROFILES / "boxes" / "mvs"
         data     = json.loads((source / "profile.json").read_text(encoding="utf-8")) | {"name": "mine"}
         template = (source / "template.png").read_bytes()
-        profile  = parse_profile(data, tmp_path / "mine")
+        profile  = parse_profile(data, tmp_path / "boxes" / "mine")
         cover    = covers / "a.webp"
         box      = render_thumbnail(profile, cover, 200, template)
         assert box == render_thumbnail(ProfileRegistry(PROFILES).load().get("mvs"), cover, 200)
@@ -2777,17 +2777,87 @@ class TestRegistryNames:
     """Each profile name belongs to one folder."""
 
     def test_second_profile_with_the_same_name_is_reported(self, tmp_path):
-        shutil.copytree(PROFILES / "mvs", tmp_path / "mvs")
-        shutil.copytree(PROFILES / "mvs", tmp_path / "my-copy")   # "name" not changed
+        shutil.copytree(PROFILES / "boxes" / "mvs", tmp_path / "boxes" / "mvs")
+        shutil.copytree(PROFILES / "boxes" / "mvs", tmp_path / "boxes" / "my-copy")   # "name" not changed
         reg = ProfileRegistry(tmp_path).load()
-        assert reg.get("mvs").root == tmp_path / "mvs"
-        assert "mvs already has the name 'mvs'" in reg.skipped["my-copy"]
+        assert reg.get("mvs").root == tmp_path / "boxes" / "mvs"
+        assert "boxes/mvs already has the name 'mvs'" in reg.skipped["my-copy"]
 
     def test_name_with_a_line_break_is_rejected(self, tmp_path):
         from core.registry import ProfileError, parse_profile
-        data = json.loads((PROFILES / "mvs" / "profile.json").read_text(encoding="utf-8"))
+        data = json.loads((PROFILES / "boxes" / "mvs" / "profile.json").read_text(encoding="utf-8"))
         with pytest.raises(ProfileError, match="Invalid profile name"):
             parse_profile(data | {"name": "mvs\n"}, tmp_path)
+
+class TestProfileTypes:
+    """The folder of a profile is its type; the options of one type do not reach the other."""
+
+    def test_each_type_has_its_folder(self):
+        reg = ProfileRegistry(PROFILES).load()
+        assert set(reg.names("cartridge")) == set(CARTRIDGES)
+        assert sorted(reg.names("box") + reg.names("cartridge")) == reg.names()
+        assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges"}[p.kind] for p in reg.all())
+
+    def test_a_profile_in_the_wrong_place_is_reported(self, tmp_path):
+        for source, target in (("boxes/mvs", "cartridges/a"), ("cartridges/n64-cart", "boxes/b"), ("boxes/dvd", "dvd")):
+            shutil.copytree(PROFILES / source, tmp_path / target)
+        reg = ProfileRegistry(tmp_path).load()
+        assert len(reg) == 0
+        assert "move it to boxes" in reg.skipped["a"] and "move it to cartridges" in reg.skipped["b"]
+        assert "/boxes or" in reg.skipped["dvd"]
+
+    def test_profiles_of_older_versions_move_to_their_folder(self, tmp_path):
+        from cli.bootstrap import _sort_profiles
+        old = {"mvs": PROFILES / "boxes" / "mvs", "mine": PROFILES / "boxes" / "dvd",
+               "label": PROFILES / "cartridges" / "n64-cart"}
+        for name, source in old.items():
+            shutil.copytree(source, tmp_path / name)
+            path = tmp_path / name / "profile.json"
+            path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"name": name}))
+        (tmp_path / "mine" / "assets").mkdir(exist_ok=True)
+        (tmp_path / "mine" / "assets" / "logo_top.png").write_bytes(b"my logo")
+        (tmp_path / "broken").mkdir()
+        (tmp_path / "broken" / "profile.json").write_text("[]")
+        for _ in range(2):   # the second start finds nothing to do
+            _sort_profiles(tmp_path)
+            reg = ProfileRegistry(tmp_path).load()
+            assert reg.names("box") == ["mine", "mvs"] and reg.names("cartridge") == ["label"]
+            assert (tmp_path / "boxes" / "mine" / "assets" / "logo_top.png").read_bytes() == b"my logo"
+            assert list(reg.skipped) == ["broken"]
+
+        # git moved the profile, but not a logo of the user; and nothing is replaced
+        (tmp_path / "mvs" / "assets").mkdir(parents=True)
+        (tmp_path / "mvs" / "assets" / "logo_bottom.png").write_bytes(b"left behind")
+        (tmp_path / "mine" / "assets").mkdir(parents=True)
+        (tmp_path / "mine" / "assets" / "logo_top.png").write_bytes(b"other")
+        _sort_profiles(tmp_path)
+        assert (tmp_path / "boxes" / "mvs" / "assets" / "logo_bottom.png").read_bytes() == b"left behind"
+        assert (tmp_path / "boxes" / "mine" / "assets" / "logo_top.png").read_bytes() == b"my logo"
+        assert (tmp_path / "mine" / "assets" / "logo_top.png").read_bytes() == b"other"
+
+    @pytest.mark.parametrize("profile, option, refused", [
+        ("snes-cart", ["--no-spine"], True), ("snes-cart", ["--spine-source", "left"], True),
+        ("snes-cart", ["--top-logo", "x.png"], True), ("snes-cart", ["--no-logos"], False),
+        ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False)])
+    def test_options_of_the_other_type_are_refused(self, tmp_path, caplog, profile, option, refused):
+        from cli.main import build_parser, cmd_render
+        args = build_parser().parse_args(["render", "-p", profile, "-i", str(ASSETS), "-o", str(tmp_path / "out"),
+                                          "--dry-run", *option])
+        assert cmd_render(args, ProfileRegistry(PROFILES).load()) == int(refused)
+        assert ("These options are only for a" in caplog.text and option[0] in caplog.text) is refused
+
+    def test_the_two_types_do_not_share_the_output_folder(self, tmp_path, monkeypatch):
+        """The box and the cartridge of a game have the same file name: one replaced the other."""
+        import cli.main as cm
+        monkeypatch.setattr(cm, "_DATA", tmp_path)
+        (tmp_path / "in").mkdir()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "in" / "game.webp")
+        for profile in ("mvs", "nes-cart"):
+            args = cm.build_parser().parse_args(["render", "-p", profile, "-i", str(tmp_path / "in")])
+            assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
+        assert (tmp_path / "output" / "converted" / "game.webp").exists()
+        assert (tmp_path / "output" / "cartridges" / "game.webp").exists()
+
 
 class TestLogoFormats:
     def test_the_box_shows_every_logo_that_the_gui_shows(self, tmp_path):
@@ -2905,20 +2975,20 @@ class TestCartridges:
         ({"spine": {"width": 10, "height": 10}},                     "spine_quad")])
     def test_bad_values_are_refused(self, change, message):
         from core.registry import parse_profile
-        data = json.loads((PROFILES / "n64-cart" / "profile.json").read_text(encoding="utf-8"))
+        data = json.loads((PROFILES / "cartridges" / "n64-cart" / "profile.json").read_text(encoding="utf-8"))
         with pytest.raises(ProfileError, match=message):
             parse_profile(data | change, Path("x"))
 
     def test_validate_reports_a_bad_mask(self, tmp_path):
         from core.pipeline import template_problem
-        shutil.copytree(PROFILES / "n64-cart", tmp_path / "n64-cart")
-        solid((10, 10), (255, 255, 255, 255)).save(filename=str(tmp_path / "n64-cart" / "cover_mask.png"))
+        shutil.copytree(PROFILES / "cartridges" / "n64-cart", tmp_path / "cartridges" / "n64-cart")
+        solid((10, 10), (255, 255, 255, 255)).save(filename=str(tmp_path / "cartridges" / "n64-cart" / "cover_mask.png"))
         problem = template_problem(ProfileRegistry(tmp_path).load().get("n64-cart"))
         assert problem.startswith("cover_mask.png is 10x10")
 
     def test_a_new_mask_is_an_update(self, tmp_path):
         from cli.bootstrap import _profile_digest
-        shutil.copytree(PROFILES / "n64-cart", tmp_path / "p")
+        shutil.copytree(PROFILES / "cartridges" / "n64-cart", tmp_path / "p")
         before = _profile_digest(tmp_path / "p")
         (tmp_path / "p" / "cover_mask.png").write_bytes(b"x")
         assert _profile_digest(tmp_path / "p") != before

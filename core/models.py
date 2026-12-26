@@ -180,6 +180,10 @@ class SpineLayout:
     logo_alpha: float = 0.85
 
 
+# Type of a profile → its folder in ``profiles/``.  Each profile has one type.
+KIND_FOLDERS: dict[str, str] = {"box": "boxes", "cartridge": "cartridges"}
+
+
 @dataclass(frozen=True)
 class Profile:
     """
@@ -193,6 +197,7 @@ class Profile:
     root:     Path
     geometry: ProfileGeometry
     layout:   SpineLayout
+    kind:     str = "box"   # a key of KIND_FOLDERS
 
     @property
     def template_path(self) -> Path:
@@ -205,8 +210,8 @@ class Profile:
 
     @property
     def uses_labels(self) -> bool:
-        """True for cartridges and the like, where a real label can replace the cover."""
-        return self.geometry.spine_quad is None
+        """True when a real label can replace the cover."""
+        return self.kind == "cartridge"
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +240,7 @@ class RenderOptions:
     no_spine:         bool = False               # skip spine strip entirely
     shadow:           bool = False               # soft shadow under the box
     reflection:       bool = False               # mirrored, fading reflection on the ground
-    spine_title:      bool = False               # write the game title when it has no logo
+    spine_title:      bool | None = None         # write the game title when it has no logo; None = only on labels
     title_font:       Path | None = None         # None = the bundled font
     title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 

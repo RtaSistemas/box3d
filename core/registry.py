@@ -3,9 +3,10 @@ core/registry.py — Profile registry
 =====================================
 Discovers, loads, and caches profiles from the ``profiles/`` directory.
 
-Each profile lives in its own subdirectory and must contain:
+The type of a profile is the folder that it is in.  Each profile lives in its
+own subdirectory and must contain:
 
-    profiles/<name>/
+    profiles/boxes/<name>/   or   profiles/cartridges/<name>/
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
         cover_mask.png   ← optional: where the cover shows
@@ -19,7 +20,7 @@ import re
 from pathlib import Path
 
 from .models import (
-    LogoSlot, Profile, ProfileGeometry, Quad,
+    KIND_FOLDERS, LogoSlot, Profile, ProfileGeometry, Quad,
     SpineLayout,
 )
 
@@ -46,10 +47,14 @@ class ProfileRegistry:
         if not self._dir.is_dir():
             raise ProfileError(f"Profiles directory not found: {self._dir}")
 
-        loaded = 0
+        folders = {self._dir / folder: kind for kind, folder in KIND_FOLDERS.items()}
         for entry in sorted(self._dir.iterdir()):
-            if not entry.is_dir():
-                continue
+            if entry not in folders and (entry / "profile.json").exists():
+                self._skip(entry.name, f"move it to {self._dir.name}/boxes or {self._dir.name}/cartridges")
+
+        found = [(entry, kind) for folder, kind in folders.items() if folder.is_dir()
+                 for entry in sorted(folder.iterdir()) if entry.is_dir()]
+        for entry, kind in found:
             json_path     = entry / "profile.json"
             template_path = entry / "template.png"
 
@@ -61,20 +66,20 @@ class ProfileRegistry:
                 continue
 
             try:
-                profile = _load_profile(entry, json_path)
+                profile = _load_profile(entry, json_path, kind)
                 if profile.name in self._profiles:
-                    raise ProfileError(f"The profile folder {self._profiles[profile.name].root.name} "
+                    other = self._profiles[profile.name].root
+                    raise ProfileError(f"The profile folder {other.parent.name}/{other.name} "
                                        f"already has the name {profile.name!r}")
                 self._profiles[profile.name] = profile
-                log.info("Loaded profile: %s (%dx%d)",
-                         profile.name,
+                log.info("Loaded profile: %s (%s, %dx%d)",
+                         profile.name, kind,
                          profile.geometry.template_w,
                          profile.geometry.template_h)
-                loaded += 1
             except (ProfileError, OSError, ValueError) as exc:
                 self._skip(entry.name, str(exc))
 
-        log.info("Registry: %d profile(s) loaded from %s", loaded, self._dir)
+        log.info("Registry: %d profile(s) loaded from %s", len(self), self._dir)
         return self
 
     def _skip(self, name: str, reason: str) -> None:
@@ -90,8 +95,9 @@ class ProfileRegistry:
             )
         return self._profiles[name]
 
-    def names(self) -> list[str]:
-        return sorted(self._profiles)
+    def names(self, kind: str | None = None) -> list[str]:
+        """Names of all profiles, or of the ones of one type."""
+        return sorted(n for n, p in self._profiles.items() if kind in (None, p.kind))
 
     def all(self) -> list[Profile]:
         return [self._profiles[n] for n in self.names()]
@@ -107,17 +113,21 @@ class ProfileRegistry:
 # JSON loader
 # ---------------------------------------------------------------------------
 
-def _load_profile(directory: Path, json_path: Path) -> Profile:
+def _load_profile(directory: Path, json_path: Path, kind: str) -> Profile:
     try:
         data = json.loads(json_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ProfileError(f"Invalid JSON in {json_path}: {exc}") from exc
 
-    return parse_profile(data, directory)
+    return parse_profile(data, directory, kind)
 
 
-def parse_profile(data: object, directory: Path) -> Profile:
-    """The profile described by the contents of its ``profile.json``, kept in *directory*."""
+def parse_profile(data: object, directory: Path, kind: str | None = None) -> Profile:
+    """
+    The profile described by the contents of its ``profile.json``, kept in *directory*.
+
+    Without *kind*, a profile that has a spine is a box and one without is a cartridge.
+    """
     json_path = directory / "profile.json"
     if not isinstance(data, dict):
         raise ProfileError(f"{json_path} must contain a JSON object")
@@ -136,8 +146,14 @@ def parse_profile(data: object, directory: Path) -> Profile:
     except (KeyError, TypeError, ValueError) as exc:
         raise ProfileError(f"Schema error in {json_path}: {exc}") from exc
 
+    has_spine = geometry.spine_quad is not None
+    kind = kind or ("box" if has_spine else "cartridge")
+    if has_spine != (kind == "box"):
+        raise ProfileError("it has no spine, so it is not a box: move it to cartridges" if kind == "box" else
+                           "it has a spine, so it is a box: move it to boxes")
+
     return Profile(name=name, root=directory,
-                   geometry=geometry, layout=layout)
+                   geometry=geometry, layout=layout, kind=kind)
 
 
 def _parse_geometry(data: dict) -> ProfileGeometry:

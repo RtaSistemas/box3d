@@ -88,7 +88,7 @@ class TestDesigner:
         import gui.designer_tab as designer
         profiles = tmp_path / "profiles"
         for name in ("mvs", "cd"):
-            shutil.copytree(PROFILES / name, profiles / name)
+            shutil.copytree(PROFILES / "boxes" / name, profiles / name)
         for module in (designer, control):
             monkeypatch.setattr(module, "_PROFILES", profiles)
         app._control_tab.reload_profiles()
@@ -137,7 +137,7 @@ class TestDesigner:
     @pytest.mark.parametrize("name", NAMES)
     def test_import_and_export_change_nothing(self, tab, tmp_path, monkeypatch, dialogs, name):
         """The spine of cd went from 194 to 44 px wide and its title was cut."""
-        source = PROFILES / name / "profile.json"
+        source = PROFILES / "boxes" / name / "profile.json"
         self.choose(monkeypatch, source)
         tab._import_profile()
         self.choose(monkeypatch, tmp_path / "out.json", save=True)
@@ -145,13 +145,13 @@ class TestDesigner:
         before = parse_profile(json.loads(source.read_text(encoding="utf-8")), tmp_path)
         after  = parse_profile(json.loads((tmp_path / "out.json").read_text(encoding="utf-8")), tmp_path)
         assert (after.geometry, after.layout) == (before.geometry, before.layout)
-        assert tab._template == (PROFILES / name / "template.png").read_bytes()
+        assert tab._template == (PROFILES / "boxes" / name / "template.png").read_bytes()
         assert not dialogs and not tab.dirty
 
     def test_the_whole_template_is_visible(self, app, tab):
         """A large profile was drawn cut, at the zoom of the one before."""
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
-        tab.load_profile(PROFILES / "cd" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "cd" / "profile.json")
         e = tab._engine
         for view in ("Drawing", "Side by side"):
             tab._view_var.set(view)
@@ -179,7 +179,7 @@ class TestDesigner:
     # ── Drawing ──────────────────────────────────────────────────────────────
 
     def test_fields_move_the_quad_and_set_the_flat_size(self, tab):
-        tab.load_profile(PROFILES / "cd" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "cd" / "profile.json")
         before = self.parsed(tab).geometry
         tab._engine.select("spine")
         assert tab._prop_vars["w"].get() == "194"
@@ -193,7 +193,7 @@ class TestDesigner:
         assert after.spine_quad.br[1] == 1500
 
     def test_drag_a_corner_and_a_piece(self, tab):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         before = self.parsed(tab).geometry.cover_quad
         x = sum(p[0] for p in (before.tl, before.br)) / 2
         y = sum(p[1] for p in (before.tl, before.br)) / 2
@@ -206,7 +206,7 @@ class TestDesigner:
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
 
     def test_arrows(self, tab):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         before = self.parsed(tab)
         tab._engine.select("spine")
         tab._engine._key(SimpleNamespace(keysym="Right", state=0))
@@ -220,7 +220,7 @@ class TestDesigner:
 
     def test_drag_a_logo_space(self, tab):
         """It moves along the spine only, and a corner changes its size around the centre."""
-        tab.load_profile(PROFILES / "superfamicom" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "superfamicom" / "profile.json")
         e = tab._engine
         middle = lambda q: tuple(sum(p[i] for p in q.values()) / 4 for i in (0, 1))   # noqa: E731
         old  = dict(e.slots["game"])
@@ -244,7 +244,7 @@ class TestDesigner:
         from wand.image import Image
 
         from engine.perspective import warp
-        tab.load_profile(PROFILES / "superfamicom" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "superfamicom" / "profile.json")
         e, geom = tab._engine, self.parsed(tab).geometry
         s = e.slots["game"]
         with Image(width=geom.spine_w, height=geom.spine_h, background="transparent") as flat, \
@@ -275,7 +275,7 @@ class TestDesigner:
         assert e.slots["game"]["max_w"] > logo["max_w"] and e.slots["game"]["center_y"] > logo["center_y"]
 
     def test_remove(self, tab):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         tab._engine.select("game")
         assert tab._btn_remove.cget("state") == "disabled"
         tab._engine._key(SimpleNamespace(keysym="Delete", state=0))
@@ -296,7 +296,7 @@ class TestDesigner:
     def test_a_cartridge_keeps_its_mask_and_logo_space(self, tab, tmp_path, monkeypatch):
         import gui.designer_tab as module
         monkeypatch.setattr(module, "_PROFILES", tmp_path)
-        source = PROFILES / "snes-cart"
+        source = PROFILES / "cartridges" / "snes-cart"
         tab.load_profile(source / "profile.json")
         tab._form["name"].set("mine")
         assert tab._save()
@@ -307,7 +307,7 @@ class TestDesigner:
     # ── Undo ─────────────────────────────────────────────────────────────────
 
     def test_undo_and_redo(self, tab, tmp_path, monkeypatch):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         states = [tab._state()]
         assert tab._btn_undo.cget("state") == "disabled"
         self.choose(monkeypatch, ASSETS / "template_arcade.png")
@@ -334,7 +334,7 @@ class TestDesigner:
         assert tab._btn_redo.cget("state") == "disabled"   # another way was taken
 
     def test_a_drag_is_one_step(self, app, tab):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         before, e = tab._state(), tab._engine
         x, y = 400, 500
         e._lmb_down(tab.mouse.event(x, y))
@@ -348,7 +348,7 @@ class TestDesigner:
         assert tab._state() == before and len(tab._history) == 2
 
     def test_keyboard(self, app, tab):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         tab._form["name"].set("other")
         tab._canvas.focus_force()
         app.update()
@@ -360,7 +360,7 @@ class TestDesigner:
     # ── Finished box ─────────────────────────────────────────────────────────
 
     def test_the_box_follows_the_drawing(self, app, tab, monkeypatch):
-        tab.load_profile(PROFILES / "mvs" / "profile.json")
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         first = self.drawn(app, tab).tobytes()
         tab._form["spine_darken"].set("0")
         second = self.drawn(app, tab).tobytes()
@@ -486,7 +486,7 @@ class TestControl:
         for name in ("a", "b"):
             shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{name}.webp")
         for name in ("mvs", "cd"):
-            shutil.copytree(PROFILES / name, tmp_path / "profiles" / name)
+            shutil.copytree(PROFILES / "boxes" / name, tmp_path / "profiles" / name)
         monkeypatch.setattr(ct, "_PROFILES", tmp_path / "profiles")
         wait(app, lambda: not tab._preview_running)
         tab.reload_profiles(select="mvs")
@@ -722,7 +722,7 @@ class TestControl:
         tab._open_picker()
         assert list(tab._picker._tiles) == ["cd", "mvs"]
         wait(app, lambda: set(tab._pictures) == {"cd", "mvs"})
-        shutil.copytree(PROFILES / "dvd", tmp_path / "profiles" / "dvd")
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "dvd")
         (tmp_path / "profiles" / "broken").mkdir()
         (tmp_path / "profiles" / "broken" / "profile.json").write_text("{}")
         tab._picker.reload()
