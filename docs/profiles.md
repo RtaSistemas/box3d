@@ -1,6 +1,6 @@
 # Profile guide
 
-A profile is a type of box or cartridge. This guide tells you how a profile operates and how to make one.
+A profile is the drawing of a box or a cartridge. This guide tells you how a profile operates and how to make one.
 
 **Contents**
 
@@ -15,19 +15,36 @@ A profile is a type of box or cartridge. This guide tells you how a profile oper
 
 ## 1. Parts of a profile
 
-Each folder in `profiles/` is one profile:
+Each profile has a type. The folder sets the type:
+
+| Folder | Type | Contents |
+|---|---|---|
+| `profiles/boxes/` | Box | A cover and a spine |
+| `profiles/cartridges/` | Cartridge | A label, but no spine |
+
+Each folder in these two folders is one profile:
 
 ```
 profiles/
-└── my-box/
-    ├── profile.json      position of the cover, the spine and the logos
-    ├── template.png      picture of the empty box, with a transparent background
-    ├── cover_mask.png    shows where the cover is visible (optional)
-    └── assets/           logos (optional)
-        ├── logo_top.png
-        ├── logo_bottom.png
-        └── logo_game.png
+├── boxes/
+│   └── my-box/
+│       ├── profile.json      position of the cover, the spine and the logos
+│       ├── template.png      picture of the empty box, with a transparent background
+│       └── assets/           logos (optional)
+│           ├── logo_top.png
+│           ├── logo_bottom.png
+│           └── logo_game.png
+└── cartridges/
+    └── my-cart/
+        ├── profile.json      position of the label
+        ├── template.png      picture of the empty cartridge
+        └── cover_mask.png    shape of the label (optional)
 ```
+
+A box and a cartridge cannot have the same name.
+
+Version 3.0.8RC and older versions kept all profiles directly in `profiles/`. On the first start, box3d moves these
+profiles to `profiles/boxes/`. It does not change their contents.
 
 box3d puts the spine and the cover in position. Then it puts the template on them.
 The template adds the edges, the light and the shadows of the box.
@@ -41,6 +58,8 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 ## 2. Included profiles
 
 ![The 14 boxes with their names and sizes](images/profiles.webp)
+
+### Boxes
 
 | Profile | Box | Spine |
 |---|---|---|
@@ -58,16 +77,21 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `saturn` | High CD case | Plain white |
 | `ds` | Black DS case | Blurred cover, light |
 | `3ds` | White 3DS case | Plain white |
-| `snes-cart` | SNES cartridge | No spine |
-| `n64-cart` | Nintendo 64 cartridge | No spine |
-| `nes-cart` | NES cartridge | No spine |
-| `mega-cart` | Mega Drive cartridge | No spine |
-| `gb-cart` | Game Boy cartridge | No spine |
-| `gba-cart` | Game Boy Advance cartridge | No spine |
-| `ds-cart` | DS game card | No spine |
-| `3ds-cart` | 3DS game card | No spine |
-| `switch-cart` | Switch game card | No spine |
-| `neogeo-cart` | Neo Geo cartridge (home console) | No spine |
+
+### Cartridges
+
+| Profile | Cartridge |
+|---|---|
+| `snes-cart` | SNES cartridge |
+| `n64-cart` | Nintendo 64 cartridge |
+| `nes-cart` | NES cartridge |
+| `mega-cart` | Mega Drive cartridge |
+| `gb-cart` | Game Boy cartridge |
+| `gba-cart` | Game Boy Advance cartridge |
+| `ds-cart` | DS game card |
+| `3ds-cart` | 3DS game card |
+| `switch-cart` | Switch game card |
+| `neogeo-cart` | Neo Geo cartridge (home console) |
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
@@ -92,7 +116,7 @@ You need a picture of an empty box:
 6. In **Cover aspect**, enter the width of the real cover divided by its height. For a DVD, this is 0.717.
 7. Put the three logo spaces in position. Refer to [Logos on the spine](#4-logos-on-the-spine).
 8. Look at the finished box on the right side. To use a different cover, click **Cover: box3d sample**.
-9. Click **Save**.
+9. Click **Save**. With a spine, the profile is a box. Without a spine, it is a cartridge.
 10. Click **Use in Control** to make boxes with the new profile.
 
 | Action | Control |
@@ -201,7 +225,7 @@ Values in each logo space:
 
 ### Cartridges
 
-A cartridge is a profile without `spine` and `spine_quad`. In the Designer, do not add a spine.
+A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a spine.
 
 - **`cover_mask.png`** gives the label its shape. It has the size of the template.
   The cover is visible where the mask is white. It is not visible where the mask is black.
@@ -218,6 +242,7 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 | Message | Solution |
 |---|---|
 | `cover_mask.png` is not the correct size | Make the mask the same size as the template |
+| move it to `profiles/boxes` or `profiles/cartridges` | Move the folder of the profile to the folder of its type |
 | no template.png | Put the picture of the box in the folder of the profile |
 | already has the name | You made a copy of a profile. Change `name` in `profile.json` |
 | Invalid profile name | Use only letters, numbers, `-` and `_` |

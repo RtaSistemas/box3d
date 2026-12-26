@@ -216,3 +216,25 @@ cover was always a full quadrilateral.
 - The profiles that users made do not change.
 - A mask can have all shapes. Thus discs do not need a different function.
 - The Designer cannot change the mask.
+
+---
+
+## ADR-013: Each profile has one type
+
+**Date:** 2026-12
+
+**Problem.** Boxes and cartridges were in one list and used the same options. A cartridge showed the options of a spine
+that it does not have. Discs and other types will come later, and one list would then become difficult to use.
+
+**Decision.**
+
+- A profile has one type: box or cartridge. Its folder sets the type: `profiles/boxes/` or `profiles/cartridges/`.
+- Each type has its own options, output folder and place in the window.
+- The command line refuses the options of the other type.
+- A profile does not know the profile of the other type. The window only keeps the last selection of each type.
+
+**Result.**
+
+- A new type needs a new folder and a new `Form` in the window. The types that exist do not change.
+- box3d moves the profiles of older versions to `profiles/boxes/`.
+- On the command line, boxes and cartridges need two commands.

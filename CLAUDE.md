@@ -43,7 +43,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
 | `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`), logging config |
-| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, copying of new profiles and update of the unedited ones |
+| `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, move of old profiles into the type folders, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `auto_logo()` finds a logo of a profile; `parse_rgb_str()` converts "R,G,B" to a color matrix |
@@ -51,16 +51,19 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
-| `gui/control_tab.py` | Control Center tab: options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
+| `gui/forms.py` | `Form` — profile, options and output folder of one type (box, cartridge); the keys of the box in the config have no prefix |
+| `gui/control_tab.py` | Control Center tab: one `Form` per type, options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
-| `gui/profile_picker.py` | `ProfilePicker` — pictures of all profiles, to choose one |
+| `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
 | `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces on the spine in perspective) |
 
 ### Profiles (Plugin System)
 
-Profiles are self-contained directories in `profiles/<name>/`:
+Each profile has one type (ADR-013), set by its folder: `profiles/boxes/<name>/` or `profiles/cartridges/<name>/`
+(`KIND_FOLDERS` in `core/models.py`, `Profile.kind`). Never mix the options of the types; a new type gets its own
+folder and its own `Form`. Profiles are self-contained directories:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
 - `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
@@ -68,7 +71,7 @@ Profiles are self-contained directories in `profiles/<name>/`:
 
 Built-in profiles: `mvs` (Neo Geo MVS), `arcade`, and twelve original drawings: `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`
 
-New profiles require **zero code changes** — drop a directory in `profiles/` and it's discovered automatically.
+New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 
 ---
 
@@ -187,6 +190,7 @@ data/
 │   └── labels/     ← Optional real labels, for profiles without a spine
 └── output/
     ├── converted/  ← Rendered 3D box output
+    ├── cartridges/ ← Rendered cartridge output
     └── logs/       ← Log files (if --log-file used)
 ```
 
@@ -206,7 +210,7 @@ Two-tab interface. Entry point: `gui/app.py:main`.
 
 | Tab | Module | Description |
 |---|---|---|
-| **Control** | `gui/control_tab.py` | Profile pictures, paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
+| **Control** | `gui/control_tab.py` | Make: 3D box, cartridge or both, each with its own profile, options and output; paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
 | **Designer** | `gui/designer_tab.py` | Profile editor: open with pictures, drag spine, cover and the three logo spaces, live finished box, undo/redo, save to `profiles/` with a question before changes are lost, import/export and live view of `profile.json` |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
@@ -246,7 +250,7 @@ xvfb-run -a pytest tests/ -v --tb=short
 
 ## Adding a New Profile
 
-1. Create `profiles/<name>/` directory
+1. Create the directory `profiles/boxes/<name>/` or `profiles/cartridges/<name>/`
 2. Add `profile.json` with geometry spec (see existing profiles for schema)
 3. Add `template.png` — RGBA box template image
 4. Optionally add `assets/logo_top.png`, `assets/logo_bottom.png`, `assets/logo_game.png`
@@ -280,7 +284,7 @@ No code changes required.
 }
 ```
 
-Leave out `spine` and `spine_quad` for a cartridge. All pixel coordinates are within the `template_size` canvas. No dimension may exceed 8192px.
+A cartridge has no `spine` and no `spine_quad`. All pixel coordinates are within the `template_size` canvas. No dimension may exceed 8192px.
 
 ---
 
@@ -291,7 +295,7 @@ box3d [--profiles-dir <dir>] [--verbose] [--log-file <path>] <command>   # these
 
 box3d render --profile <name>
   --input <dir>           Source directory (default: data/inputs/covers)
-  --output <dir>          Output directory (default: data/output/converted)
+  --output <dir>          Output directory (default: data/output/converted; cartridges: data/output/cartridges)
   --workers <n|auto>      Parallel workers (default: 4; "auto" = os.cpu_count())
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
   --darken <n>            Spine dark overlay alpha 0–255 (profile default: spine_darken, or 180)
@@ -318,6 +322,8 @@ box3d render --profile <name>
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)
+
+The options of the spine are refused for a cartridge, and --labels-dir for a box.
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)

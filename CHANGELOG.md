@@ -7,10 +7,19 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Before you update
+
+- **Each profile has a type: box or cartridge.** The boxes are in `profiles/boxes/` and the cartridges are in
+  `profiles/cartridges/`. On the first start, box3d moves your profiles to `profiles/boxes/`.
+
 ### Added
 
 - **Cartridges.** The new profiles `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart` and `neogeo-cart` have a label and no spine.
   The label shows the cover, or the marquee on a blurred cover.
+- **Boxes and cartridges are separate in the window.** Each type has its own profile, options and output folder.
+  One render can make one type or both.
+- `box3d render` puts the cartridges in `data/output/cartridges`. It refuses the options of the other type.
+- `box3d profiles list` shows one group for each type.
 - **Real labels.** Put them in `data/inputs/labels`, or use `--labels-dir` or **Labels** in the window.
 - A profile can have no spine. `cover_mask.png` gives the cover any shape. `cover_logo` puts the marquee on a label.
 - **Save log…** in the Control tab writes the messages to a text file. Include this file when you report a problem.

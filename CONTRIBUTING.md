@@ -50,7 +50,7 @@ If you change the output on purpose:
 - Use type hints. Use the style of the code near your change.
 - Write a test for each correction.
 
-A new profile does not need code. Refer to the [profile guide](docs/profiles.md).
+A new profile does not need code. Put it in `profiles/boxes/` or `profiles/cartridges/`. Refer to the [profile guide](docs/profiles.md).
 Do not send company logos or pictures that you do not own.
 
 ---

@@ -56,9 +56,9 @@ On the first start, box3d makes the folders `data/` and `profiles/` next to the 
 1. Put your covers in `data/inputs/covers/`.
 2. If you have game logos, put them in `data/inputs/marquees/`. Give each logo the file name of its cover.
 3. Make the boxes with one of these two methods:
-   - **Window:** Start `box3d-gui`. Select a profile, then click **Start render**.
+   - **Window:** Start `box3d-gui`. Turn on **3D box**, **Cartridge** or both. Then click **Start render**.
    - **Command line:** Enter `box3d render --profile mvs`.
-4. Find the boxes in `data/output/converted/`.
+4. Find the boxes in `data/output/converted/`, and the cartridges in `data/output/cartridges/`.
 
 ```mermaid
 flowchart LR
@@ -66,6 +66,7 @@ flowchart LR
     B["Game logos (optional)<br/>data/inputs/marquees"] --> D
     C["Profile<br/>mvs, dvd, snes…"] --> D
     D --> E["3D boxes<br/>data/output/converted"]
+    D --> F["Cartridges<br/>data/output/cartridges"]
 ```
 
 Useful commands:
@@ -83,11 +84,12 @@ The [user guide](docs/user-guide.md) shows each option with a picture.
 
 ## Profiles
 
-A profile is a type of box or cartridge. These 14 boxes are included:
+There are two types of profiles: boxes and cartridges. Each type has its own folder and its own options.
+These 14 boxes are included:
 
 ![The 14 boxes](docs/images/profiles.webp)
 
-Cartridges are also included. The cover or the game logo makes the label:
+These 10 cartridges are also included. The cover or the game logo makes the label:
 
 ![Cartridges for SNES, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch and Neo Geo](docs/images/cartridges.webp)
 

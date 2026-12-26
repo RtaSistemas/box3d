@@ -22,9 +22,11 @@ This guide tells you how to make 3D boxes with the window and with the command l
 | Cover | The flat picture of the front of the game box |
 | Spine | The narrow side of the box |
 | Marquee | The logo of one game. box3d puts it on the spine |
-| Profile | A box type, for example `dvd` or `snes` |
-| Template | The picture of the empty box in a profile |
-| Render | To make the box pictures |
+| Cartridge | The part with the game. It has a label, but no spine |
+| Label | The picture on a cartridge |
+| Profile | A drawing of a box or a cartridge, for example `dvd` or `snes-cart` |
+| Template | The picture of the empty box or cartridge in a profile |
+| Render | To make the pictures |
 
 ---
 
@@ -40,6 +42,7 @@ data/
 │   └── labels/       your cartridge labels (optional)
 └── output/
     ├── converted/    the finished boxes
+    ├── cartridges/   the finished cartridges
     └── logs/         reports
 ```
 
@@ -61,30 +64,41 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 
 Start `box3d-gui`. The window has two tabs:
 
-- **Control** makes the boxes.
+- **Control** makes the boxes and the cartridges.
 - **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
 
 | Area | Function |
 |---|---|
-| 1. Profile | Shows the box type. Click **Change** to select a different one |
+| 1. Make | The profile of the box and the profile of the cartridge. The switches select what to make |
 | 2. Paths | The folders for covers, output, marquees and labels, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
-| 4. Preview | The finished box of the selected cover |
+| 4. Preview | The finished box or cartridge of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
-| 6. Options | All options of the spine, the effects, the color and the output |
+| 6. Options | All options of the box or of the cartridge |
 
-### Make the boxes
+### Boxes and cartridges
 
-1. Click **Change** and select a profile.
+Boxes and cartridges are separate. Each type has its own profile, options and output folder.
 
-   ![The pictures of all profiles](images/gui-profiles.webp)
+- To make a type, turn on its switch. You can turn on one type or both.
+- To see a type, click its line. The preview, the options and the output folder change to this type.
+
+![The Control tab with the options of the cartridge](images/gui-cartridge.webp)
+
+A cartridge has no spine. Thus its options show the label, and not the spine and its logos.
+
+### Make the pictures
+
+1. In **Make**, turn on **3D box**, **Cartridge** or both. Click **Change** to select a different profile.
+
+   ![The pictures of the boxes](images/gui-profiles.webp)
 
 2. In **Paths**, make sure that the folders are correct. To select a folder, click **…**.
-3. Click a cover in the list. The preview shows its finished box.
+3. Click a cover in the list. The preview shows the finished picture.
 4. Change the options. The preview changes immediately.
-5. Click **Start render**.
+5. Click **Start render**. box3d makes the boxes first, then the cartridges.
 6. When the render is complete, click **Open output**.
 
 If a cover has a problem, box3d continues with the other covers. The log shows the cause.
@@ -92,7 +106,7 @@ Correct the file, then click **Retry failed**. box3d then renders only these cov
 
 ![One cover failed: the log shows the cause and the button Retry failed](images/gui-done.webp)
 
-To stop a render, click **Cancel**. The boxes that are complete stay in the output folder.
+To stop a render, click **Cancel**. The pictures that are complete stay in the output folder.
 
 ### Set the spine logos
 
@@ -214,9 +228,15 @@ To use a different font, add `--title-font my-font.ttf`.
 
 ### Cartridges
 
-The profiles `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart` and `neogeo-cart` make cartridges. A cartridge has a label, but no spine.
+A cartridge has a label, but no spine. `box3d profiles list` shows the profiles of the cartridges.
+To make the boxes and the cartridges, enter two commands:
 
-**Use a different output folder for the boxes and for the cartridges.** The two pictures of a game have the same file name. In the same folder, the second picture replaces the first.
+```bash
+box3d render -p snes         # boxes, in data/output/converted
+box3d render -p snes-cart    # cartridges, in data/output/cartridges
+```
+
+The two pictures of a game have the same file name. Thus, if you use `--output`, select two different folders.
 
 ![Cartridges with different labels](images/cartridges.webp)
 
@@ -230,6 +250,8 @@ box3d makes the label from the first item that it finds:
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--rgb` changes the color of the plastic.
 - `--labels-dir` uses a different folder for the labels.
+- box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
+  `--no-fixed-logos` and `--no-rotate`.
 
 ### Shadow and reflection
 
@@ -297,9 +319,9 @@ Example: `box3d --verbose render -p mvs`.
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-p`, `--profile <name>` | Box or cartridge (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
-| `-o`, `--output <dir>` | Folder for the boxes | `data/output/converted` |
+| `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
@@ -314,7 +336,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-l`, `--no-logos` | No logos | Off |
 | `--no-game-logo` | No game logo and no title | Off |
 | `--no-fixed-logos` | No top and bottom logos | Off |
-| `--spine-title` | Write the game title when there is no game logo | Off |
+| `--spine-title` | Write the game title when there is no game logo | Off. Always on for a cartridge |
 | `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--shadow` | Soft shadow on the ground | Off |
