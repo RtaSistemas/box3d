@@ -8,6 +8,7 @@ or the pipeline, and never modify their arguments.
     scale_alpha         — multiply the alpha channel (opacity)
     apply_color_matrix  — diagonal RGB scale
     smooth_alpha        — anti-alias a hard template silhouette
+    grey_to_alpha       — turn a black and white picture into a mask
 
 Blending happens in sRGB because the profile templates were authored that
 way; see ADR-009.
@@ -17,6 +18,10 @@ from __future__ import annotations
 
 from wand.color import Color
 from wand.image import Image
+
+
+# Gray of the plain plastic in a neutral template.  There is space above it for lit edges.
+NEUTRAL = 160
 
 
 def is_rgba(img: Image) -> bool:
@@ -77,6 +82,35 @@ def apply_color_matrix(img: Image, matrix_str: str) -> Image:
     out = img.clone()
     out.color_matrix([v[0:3], v[3:6], v[6:9]])
     out.clamp()   # HDRI builds (ImageMagick 7) keep values above white otherwise
+    return out
+
+
+def paint_plastic(body: Image, color: str, light: Image | None = None) -> Image:
+    """
+    Return the neutral template *body* in *color* (``"#rrggbb"``).
+
+    The gray ``NEUTRAL`` becomes *color*; darker grays become its shadows.  *light* holds the
+    reflections.  They are added after the color, so black plastic shines and red plastic
+    has white reflections.  The alpha channel of *body* does not change.
+    """
+    assert is_rgba(body), f"body must be RGBA, got {describe(body)}"
+    r, g, b = (int(color[i:i + 2], 16) / NEUTRAL for i in (1, 3, 5))
+    out = apply_color_matrix(body, f"{r} 0 0  0 {g} 0  0 0 {b}")
+    if light is not None:
+        with light.clone() as shine:
+            shine.alpha_channel = "off"
+            out.alpha_channel   = "off"
+            out.composite(shine, operator="screen")
+            out.alpha_channel   = "set"
+            out.composite(body, operator="dst_in")   # restore the alpha of body
+    return out
+
+
+def grey_to_alpha(img: Image) -> Image:
+    """Return a mask whose alpha is the brightness of *img*; transparent parts count as black."""
+    out = Image(width=img.width, height=img.height, background=Color("black"))
+    out.composite(img, operator="over")
+    out.alpha_channel = "copy"
     return out
 
 

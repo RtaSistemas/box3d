@@ -25,6 +25,7 @@ from wand.drawing import Drawing
 from wand.image import Image
 
 from core.models import RenderOptions
+from core.pipeline import _load_mask, load_template
 from core.registry import ProfileRegistry
 from engine.compositor import compose_cover
 from engine.spine_builder import build_spine
@@ -49,7 +50,7 @@ def art() -> Image:
 
 
 def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
-        title: str | None = None, **options) -> Image:
+        title: str | None = None, plastic: str | None = None, **options) -> Image:
     """One finished box.  *logos* names the logos to draw: top, game, bottom."""
     prof  = REGISTRY.get(profile)
     names = ("top", "game", "bottom") if logos is True else logos or ()
@@ -58,7 +59,8 @@ def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[st
     options.setdefault("cover_fit", "crop")
     return compose_cover(
         cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
-        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load(prof.template_path), title=title)
+        top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load_template(prof, plastic), title=title,
+        mask_img=_load_mask(prof))
 
 
 def write(img: Image, x: float, y: float, text: str, size: int, color: str = _INK,
@@ -131,6 +133,33 @@ def profiles() -> Image:
     return variants(cases, width=190, height=270, columns=7)
 
 
+def cartridges() -> Image:
+    label = Image(width=1131, height=504, pseudo="gradient:#ffb347-#c2185b")
+    write(label, 565, 320, "MY LABEL", 200, "#ffffff")
+    wide = art()
+    wide.crop(0, 190, width=726, height=520)
+    wide.reset_coords()
+    square = art()
+    square.crop(0, 110, width=square.width, height=square.width)
+    square.reset_coords()
+    return variants([
+        ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
+        ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
+        ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
+        ("n64-cart", "High cover", dict(profile="n64-cart", logos=("game",))),
+        ("n64-cart", "Wide cover, marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
+        ("nes-cart", "High cover", dict(profile="nes-cart", logos=(), cover_fit=None)),
+        ("mega-cart", "Cover and marquee", dict(profile="mega-cart", logos=("game",))),
+        ("gb-cart", "Square cover", dict(profile="gb-cart", logos=(), cover=square)),
+        ("gba-cart", "Cover and marquee", dict(profile="gba-cart", logos=("game",), cover=square)),
+        ("ds-cart", "Square cover", dict(profile="ds-cart", logos=(), cover=square)),
+        ("3ds-cart", "Square cover", dict(profile="3ds-cart", logos=(), cover=square)),
+        ("switch-cart", "High cover", dict(profile="switch-cart", logos=(), cover_fit=None)),
+        ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
+        ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
+    ], width=330, height=300, columns=4)
+
+
 def options_blur() -> Image:
     return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
                      ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
@@ -199,6 +228,12 @@ def options_rgb() -> Image:
         ("--rgb 1,1,1", "Default", rgb(1, 1, 1)), ("--rgb 1.6,1,0.5", "Warm", rgb(1.6, 1, .5)),
         ("--rgb 0.5,1,1.8", "Cool", rgb(.5, 1, 1.8)),
         ("--template-opacity 0.3", "Weak light", dict(profile="arcade", template_opacity=.3))])
+
+
+def plastic() -> Image:
+    return variants([(f"--plastic-color {color}", name, dict(profile=name, plastic=f"#{color}", logos=("game",)))
+                     for name, color in (("dvd", "f0f0ee"), ("bluray", "1c1c1f"), ("wii", "2f6fd0"), ("switch", "e8344e"),
+                                         ("3ds", "26262a"), ("ds", "d8a520"), ("gb-cart", "c8202c"), ("mega-cart", "e8e8e4"))])
 
 
 def options_kernel() -> Image:
@@ -319,9 +354,10 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "blur": options_blur, "darken": options_darken, "source": options_source,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges,
+    "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
-    "rgb": options_rgb, "kernel": options_kernel, "check": cover_check, "files": game_files,
+    "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,
     "spine-parts": spine_parts, "profile-points": profile_points, "steps": steps,
 }
 

@@ -1,5 +1,5 @@
 """
-engine/spine_builder.py — 2-D spine strip builder
+engine/spine_builder.py — 2-D spine strip and label builder
 ====================================================
 Generates the flat spine strip that is later perspective-warped by the
 compositor.  Uses ImageMagick through Wand — in memory, no disk I/O.
@@ -11,6 +11,9 @@ Pipeline:
     3. Optional dark overlay.
     4. Composite logos (top → game → bottom) with per-slot rotation.
     5. Return the finished RGBA strip.
+
+``build_label`` makes the label of a cartridge in the same way: the blurred
+cover with the game logo on it.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from wand.image import Image
 
 from core.models import LogoSlot, ProfileGeometry, SpineLayout
 from engine.blending import scale_alpha
+from engine.perspective import fit_box
 
 log = logging.getLogger("box3d.spine")
 
@@ -103,6 +107,25 @@ def build_spine(
     return canvas
 
 
+def build_label(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_alpha: int,
+                logo: Image) -> Image:
+    """
+    Return the flat label, ``(geom.cover_w × geom.cover_h)``: *logo* in the space
+    ``geom.cover_logo`` over the blurred and darkened *cover*.
+    """
+    assert geom.cover_logo is not None, "the profile has no cover_logo"
+    w, h = geom.cover_w, geom.cover_h
+    # A background with empty bands is of no use, so "fit" fills the label too.
+    mode = "stretch" if geom.cover_fit == "stretch" else "crop"
+    x0, y0, x1, y1 = (round(v) for v in fit_box(*cover.size, geom.cover_aspect or w / h, 1, mode))
+    canvas = cover.clone()
+    canvas.crop(x0, y0, max(x1, x0 + 1), max(y1, y0 + 1))
+    _soften(canvas, w, h, blur_radius, darken_alpha)
+    # The logo is the subject here, not a detail: small ones grow to fill their space.
+    _paste_logo(canvas, logo, geom.cover_logo, 1.0, enlarge=True)
+    return canvas
+
+
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
@@ -133,6 +156,12 @@ def _cover_strip(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_a
 
     canvas = cover.clone()
     canvas.crop(x0, 0, x1, ch)
+    _soften(canvas, sw, sh, blur_radius, darken_alpha)
+    return canvas
+
+
+def _soften(canvas: Image, sw: int, sh: int, blur_radius: int, darken_alpha: int) -> None:
+    """Resize *canvas* to *sw* × *sh*, blur it and darken it (in place)."""
     canvas.reset_coords()
     canvas.resize(sw, sh, filter="lanczos")
     if blur_radius > 0:
@@ -143,10 +172,10 @@ def _cover_strip(cover: Image, geom: ProfileGeometry, blur_radius: int, darken_a
         with Image(width=sw, height=sh,
                    background=Color(f"rgba(0,0,0,{darken_alpha / 255:.6f})")) as overlay:
             canvas.composite(overlay, operator="over")
-    return canvas
 
 
-def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) -> None:
+def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float,
+                enlarge: bool = False) -> None:
     """
     Rotate, shrink to fit and composite one logo onto *canvas* (in place).
 
@@ -159,9 +188,9 @@ def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) ->
             logo.rotate(-slot.rotate, background=Color("transparent"))
             logo.reset_coords()
 
-        # Fit within (max_w × max_h), never upscale
-        scale = min(slot.max_w / logo.width, slot.max_h / logo.height, 1.0)
-        if scale < 1.0:
+        # Fit within (max_w × max_h); on a spine, never upscale
+        scale = min(slot.max_w / logo.width, slot.max_h / logo.height)
+        if scale < 1.0 or enlarge:
             logo.resize(max(1, int(logo.width * scale)),
                         max(1, int(logo.height * scale)), filter="lanczos")
 

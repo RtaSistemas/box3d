@@ -1,0 +1,41 @@
+{
+  "name": "mega-cart",
+  "description": "Black cartridge with round sides, Mega Drive-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1791,
+    "height": 1206
+  },
+  "cover": {
+    "width": 1331,
+    "height": 1065
+  },
+  "cover_quad": {
+    "tl": [
+      229,
+      10
+    ],
+    "tr": [
+      1560,
+      10
+    ],
+    "br": [
+      1560,
+      1075
+    ],
+    "bl": [
+      229,
+      1075
+    ]
+  },
+  "plastic_color": "#2f2f32",
+  "cover_aspect": 1.25,
+  "cover_fit": "crop",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 1091,
+    "max_h": 479,
+    "center_y": 532
+  }
+}

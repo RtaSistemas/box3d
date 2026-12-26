@@ -1,0 +1,41 @@
+{
+  "name": "ds-cart",
+  "description": "Dark game card with finger notches, DS-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1694,
+    "height": 1761
+  },
+  "cover": {
+    "width": 1372,
+    "height": 1446
+  },
+  "cover_quad": {
+    "tl": [
+      167,
+      155
+    ],
+    "tr": [
+      1539,
+      155
+    ],
+    "br": [
+      1539,
+      1601
+    ],
+    "bl": [
+      167,
+      1601
+    ]
+  },
+  "plastic_color": "#424046",
+  "cover_aspect": 0.949,
+  "cover_fit": "stretch",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 1180,
+    "max_h": 578,
+    "center_y": 723
+  }
+}

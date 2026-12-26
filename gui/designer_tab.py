@@ -22,7 +22,10 @@ import customtkinter as ctk
 from PIL import Image
 
 from cli.bootstrap import _PROFILES
-from core.pipeline import profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template
+from core.models import KIND_FOLDERS
+from core.pipeline import (
+    profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
+)
 from core.registry import ProfileError, parse_profile
 
 from .config import load_config, save_config as _save_config_file
@@ -47,7 +50,7 @@ _MAX_UNDO     = 100
 # The fields of the form with the value for a new profile.
 _NEW = {
     "name": "my_profile", "description": "", "spine_source": "left", "cover_fit": "stretch",
-    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "spine_darken": "180",
+    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "plastic_color": "", "spine_darken": "180",
     "logo_alpha": "1.0",
 }
 _NUMBERS = {
@@ -81,6 +84,7 @@ class DesignerTab:
 
         self._form = {key: ctk.StringVar(value=value) for key, value in _NEW.items()}
         self._author = ""                     # not shown; kept from an opened profile
+        self._cover_logo: dict | None = None  # the same: the logo space of a label
         self._template: bytes | None = None   # contents of the image file
         self._folder:   Path | None  = None   # of the opened profile; its logos are there
         self._replaced  = ""                  # the profile that the user agreed to replace
@@ -336,6 +340,7 @@ class DesignerTab:
             ("spine_source_frac", "Spine fraction (0–1)", None),
             ("cover_aspect",      "Cover aspect (W ÷ H)", None),
             ("spine_color",       "Spine color (#rrggbb)", None),
+            ("plastic_color",     "Plastic (#rrggbb)",    None),
             ("spine_darken",      "Spine darken (0–255)", None),
         ):
             line = row(card)
@@ -350,6 +355,8 @@ class DesignerTab:
                 entry.pack(side="left", fill="x", expand=True)
                 if key == "spine_color":
                     self._show_when_empty(entry, self._form[key], "from the cover")
+                elif key == "plastic_color":
+                    self._show_when_empty(entry, self._form[key], "as in the image")
 
         card = section(self._parts["json"], "JSON preview (always up to date)")
         self._json_box = ctk.CTkTextbox(card, height=230, fg_color=_BG, text_color=_DIM, wrap="none",
@@ -650,6 +657,8 @@ class DesignerTab:
         logos = {slot: path for slot in SLOTS if (path := profile_logo(profile, slot))}
         if self._engine.current and self._engine.current["type"] == "spine":
             logos = dict.fromkeys(SLOTS, _SAMPLE_LOGO) | logos
+        elif profile.geometry.cover_logo:
+            logos = {"game": _SAMPLE_LOGO} | logos
         cover, template = self._cover or _SAMPLE_COVER, self._template
 
         def done(answer: object) -> None:
@@ -729,7 +738,7 @@ class DesignerTab:
                 extras[key] = kind(extras[key].replace(",", ".")) if extras[key] else default
             except ValueError:
                 raise ValueError(f"{label}: {extras[key]!r} is not a number") from None
-        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author})
+        return self._engine.build_profile(extras.pop("name"), extras | {"author": self._author, "cover_logo": self._cover_logo})
 
     def confirm_discard(self) -> bool:
         """Ask what to do with changes not saved.  ``False``: stay with them."""
@@ -752,6 +761,7 @@ class DesignerTab:
         if not self.confirm_discard():
             return
         self._author, self._folder, self._replaced = "", None, ""
+        self._cover_logo = None
         self._engine.selected = None
         self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
         self._start_history()
@@ -779,8 +789,9 @@ class DesignerTab:
             template, picture = self._template, e.template_img   # loaded before the JSON
 
         self._author   = data.get("author", "")
+        self._cover_logo = data.get("cover_logo")
         self._folder   = path.parent if path.name == "profile.json" else None
-        self._replaced = path.parent.name if path.parent.parent == _PROFILES else ""
+        self._replaced = path.parent.name if path.parent.parent.parent == _PROFILES else ""
         self._template = template
         e.set_template(picture)
         e.import_profile(data)
@@ -799,11 +810,14 @@ class DesignerTab:
     def _save(self) -> bool:
         """Write the profile to ``profiles/``.  ``False`` when it was not saved."""
         self._commit()
-        name   = self._form["name"].get().strip()
-        folder = _PROFILES / name
+        name = self._form["name"].get().strip()
         try:
-            data = self._data()
-            parse_profile(data, folder)   # checks the name before it is used as a path
+            data   = self._data()
+            kind   = parse_profile(data, _PROFILES / "new").kind   # checks the name before it is used as a path
+            folder = _PROFILES / KIND_FOLDERS[kind] / name
+            for other, place in KIND_FOLDERS.items():
+                if other != kind and (_PROFILES / place / name).exists():
+                    raise ValueError(f"The {other} “{name}” already has this name. A {kind} needs a different name.")
             if self._template is None and not (folder / "template.png").is_file():
                 raise ValueError("Load the template image first")
         except (ValueError, ProfileError) as exc:
@@ -819,6 +833,9 @@ class DesignerTab:
                 for slot in SLOTS:
                     if logo := profile_logo(source, slot):
                         save_profile_logo(target, slot, logo)
+                for old, new in ((source.mask_path, target.mask_path), (source.light_path, target.light_path)):
+                    if old.exists():
+                        write_atomic(new, old.read_bytes(), f".{new.name}.tmp")
         except Exception as exc:
             messagebox.showerror("Cannot save the profile", str(exc))
             return False
@@ -831,7 +848,7 @@ class DesignerTab:
     def _use_in_control(self) -> None:
         """Save, when there is something to save, and choose the profile in the Control tab."""
         name  = self._form["name"].get().strip()
-        ready = self._folder == _PROFILES / name and not self.dirty
+        ready = self._folder and self._folder.name == name and self._replaced == name and not self.dirty
         if ready or self._save():
             self._on_use(name)
 

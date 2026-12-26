@@ -6,9 +6,11 @@ profiles, folders or rendering; they only show values and report clicks.
 """
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
+from tkinter import colorchooser
 from tkinter import font as tkfont
 from tkinter import ttk
 
@@ -76,6 +78,55 @@ def dropdown(parent: tk.Misc, label: str, var: ctk.StringVar, values: list[str],
         text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
     ).pack(side="left", fill="x", expand=True)
     return frame
+
+
+class ColorField(ctk.CTkFrame):
+    """
+    A color with a field for its code.  A click on it opens the color window of the system.
+
+    *var* is ``"#rrggbb"``, or ``"auto"`` for the color that *default* returns.
+    """
+
+    def __init__(self, parent: tk.Misc, var: ctk.StringVar, default: Callable[[], str | None]) -> None:
+        super().__init__(parent, fg_color="transparent")
+        self.pack(fill="x", padx=10, pady=4)
+        self._var, self._default = var, default
+        self.swatch = ctk.CTkButton(self, text="", width=165, height=26, corner_radius=4, border_width=1,
+                                    border_color=_BORDER, command=self._choose)
+        self.swatch.pack(side="left")   # a button without text does not grow
+        self.auto = button(self, "auto", lambda: var.set("auto"), height=22, font=F(11))
+        self.auto.pack(side="right", padx=(8, 0))
+        self.entry = ctk.CTkEntry(self, width=78, height=24, justify="center", fg_color=_BG,
+                                  border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+        self.entry.pack(side="right", padx=(8, 0))
+        self.entry.bind("<KeyRelease>", self._typed)
+        var.trace_add("write", self.refresh)
+        self.refresh()
+
+    @property
+    def color(self) -> str | None:
+        """The color shown; ``None`` while the text is not a color."""
+        text  = self._var.get().strip()
+        color = self._default() if text in ("", "auto") else "#" + text.lstrip("#")
+        return color if color and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else None
+
+    def refresh(self, *_) -> None:
+        auto, color = self._var.get().strip() in ("", "auto"), self.color
+        self.swatch.configure(fg_color=color or _PANEL, hover_color=color or _PANEL)
+        self.auto.configure(border_color=_ACCENT if auto else _BORDER, text_color=_ACCENT if auto else _DIM)
+        if color and self.entry.get().strip().lstrip("#") != color.lstrip("#"):
+            self.entry.delete(0, "end")
+            self.entry.insert(0, color)
+
+    def _typed(self, *_) -> None:
+        text = self.entry.get().strip()
+        if text != self.color:   # a key such as Tab changes nothing
+            self._var.set(text or "auto")
+
+    def _choose(self) -> None:
+        _, color = colorchooser.askcolor(self.color, title="Color", parent=self)
+        if color:
+            self._var.set(color)
 
 
 class ValueSlider(ctk.CTkFrame):

@@ -62,6 +62,7 @@ flowchart LR
         control[control_tab.py]
         designer[designer_tab.py]
         canvas[designer_engine.py]
+        forms[forms.py]
         picker[profile_picker.py]
         widgets[widgets.py]
         jobs[jobs.py]
@@ -85,7 +86,7 @@ flowchart LR
     main --> boot & im & diag
     main --> registry & pipeline
     app --> control & designer
-    control --> picker & widgets & jobs
+    control --> forms & picker & widgets & jobs
     designer --> canvas & widgets & jobs
     control --> registry & pipeline
     designer --> registry & pipeline
@@ -105,9 +106,9 @@ flowchart LR
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
-| `engine/spine_builder.py` | `build_spine()` draws the flat spine |
+| `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
-| `engine/blending.py` | `screen_over()` puts the template on the box |
+| `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color |
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
 | `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |
@@ -129,7 +130,7 @@ flowchart TD
     COVER --> FIT["Stretch, fit or crop<br/>fit_box()"] --> W2["Perspective<br/>warp()"]
     W1 --> CANVAS[Transparent canvas]
     W2 --> CANVAS
-    TEMPLATE[/template.png/] --> TINT["Color and opacity<br/>--rgb, --template-opacity"] --> SCREEN
+    TEMPLATE[/template.png/] --> TINT["Color and opacity<br/>--plastic-color or --rgb, --template-opacity"] --> SCREEN
     CANVAS --> SCREEN["Screen blend<br/>screen_over()"]
     SCREEN --> GROUND["Shadow and reflection (optional)<br/>add_ground()"]
     GROUND --> BOX[/Finished box/]
@@ -317,7 +318,17 @@ classDiagram
     SpineLayout *-- "3" LogoSlot : top, game, bottom
 ```
 
-`ProfileRegistry.load()` examines each folder in `profiles/`. If a profile has an error, box3d continues with the
+Each profile has one type. The folder sets it, and a wrong folder is an error ([ADR-013](docs/adr_log.md#adr-013-each-profile-has-one-type)):
+
+```mermaid
+flowchart LR
+    P["profiles/"] --> B["boxes/"] --> KB["kind = box<br/>needs a spine"]
+    P --> C["cartridges/"] --> KC["kind = cartridge<br/>has no spine"]
+    KB --> OB["Options of the spine<br/>data/output/converted"]
+    KC --> OC["Options of the label<br/>data/output/cartridges"]
+```
+
+`ProfileRegistry.load()` examines each profile in these folders. If a profile has an error, box3d continues with the
 other profiles. `registry.skipped` contains the cause, and `box3d profiles validate` shows it.
 
 The [profile guide](docs/profiles.md) describes each value.
@@ -348,7 +359,7 @@ flowchart TD
     A([Start]) --> B["Make data/<br/>and instructions.txt"]
     B --> C{Executable?}
     C -- No --> D[Use profiles/ of the project]
-    C -- Yes --> E["Copy new profiles.<br/>Update the profiles that the user did not change"]
+    C -- Yes --> E["Move old profiles to profiles/boxes.<br/>Copy new profiles.<br/>Update the profiles that the user did not change"]
     D --> F{ImageMagick<br/>available?}
     E --> F
     F -- Yes --> OK([Continue])
@@ -368,6 +379,7 @@ box3d keeps the hash of each profile that it copies. Thus it knows if the user c
 flowchart TD
     APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py"]
     APP --> DT["designer_tab.py"]
+    CT --> FO["forms.py<br/>one Form for each type"]
     CT --> CL["CoverList"]
     CT --> PP["PreviewPane"]
     CT --> PI["ProfilePicker"]
@@ -397,6 +409,7 @@ sequenceDiagram
     Note over Tab: If an option changed during the work,<br/>the tab draws the box again.
 ```
 
+- Each type of profile has one `Form` with its options. A batch makes the types one after the other.
 - The batch runs in its own thread. It sends each result through a queue, and the window reads the queue every 100 ms.
 - A thread that uses ImageMagick is not a daemon thread. Python would stop a daemon thread during an operation,
   and that crashed the program.

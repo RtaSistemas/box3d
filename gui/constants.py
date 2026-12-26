@@ -12,6 +12,7 @@ _PANEL2  = "#181d28"
 _BORDER  = "#2a3348"
 _ACCENT  = "#00eaff"
 _ACCENT2 = "#ff2bd6"
+_SELECTED = "#123039"   # background of what is chosen
 _WARN    = "#ffb347"
 _OK      = "#39ff7a"
 _ERROR   = "#ff4757"

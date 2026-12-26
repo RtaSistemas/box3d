@@ -16,10 +16,10 @@ script smooths the 0→255 alpha boundary by:
 
 Usage::
 
-    python tools/fix_template_alpha.py profiles/mvs/template.png
-    python tools/fix_template_alpha.py profiles/mvs/template.png --radius 2.0
-    python tools/fix_template_alpha.py profiles/mvs/template.png --output profiles/mvs/template_aa.png
-    python tools/fix_template_alpha.py profiles/*/template.png          # all profiles
+    python tools/fix_template_alpha.py profiles/boxes/mvs/template.png
+    python tools/fix_template_alpha.py profiles/boxes/mvs/template.png --radius 2.0
+    python tools/fix_template_alpha.py profiles/boxes/mvs/template.png --output profiles/boxes/mvs/template_aa.png
+    python tools/fix_template_alpha.py profiles/*/*/template.png          # all profiles
 
 The RGB colour data is never modified — only the alpha channel is touched.
 """
@@ -46,7 +46,7 @@ def fix_alpha(
     Parameters
     ----------
     template_path:
-        Input RGBA PNG (typically ``profiles/<name>/template.png``).
+        Input RGBA PNG (typically ``profiles/<type>/<name>/template.png``).
     radius:
         Gaussian blur radius in pixels applied to the alpha boundary.
         1.0–1.5 px is enough for sub-pixel smoothing; 2.0–3.0 px for

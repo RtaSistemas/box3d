@@ -22,7 +22,7 @@ from engine.blending import (
 )
 from engine.ground import add_ground
 from engine.perspective import fit_box, warp
-from engine.spine_builder import build_spine
+from engine.spine_builder import build_label, build_spine
 from engine.title import render_title
 
 
@@ -35,11 +35,13 @@ def compose_cover(
     bottom_logo:  Image | None = None,
     template_img: Image | None = None,
     title:        str | None = None,
+    mask_img:     Image | None = None,
 ) -> Image:
     """
-    Compose a complete 3-D box from pre-loaded images.
+    Compose a complete 3-D box, or a cartridge, from pre-loaded images.
 
-    *title* is written on the spine when there is no *game_logo*.
+    *title* is written on the spine, or on the label, when there is no *game_logo*.
+    The alpha channel of *mask_img* tells where the cover shows (``None`` = everywhere).
 
     Pure function: no disk I/O, no side effects.
     Returns the final composited RGBA image.
@@ -58,7 +60,7 @@ def compose_cover(
     layout = _effective_layout(profile, options)
 
     spine_strip: Image | None = None
-    if not options.no_spine:
+    if geom.spine_quad is not None and not options.no_spine:
         if game_logo is None and title:
             slot  = layout.game
             # The slot is measured on the upright spine; the text runs along it.
@@ -83,6 +85,13 @@ def compose_cover(
             bottom_logo  = bottom_logo,
         )
 
+    if geom.needs_logo(*cover_img.size):
+        slot = geom.cover_logo
+        logo = game_logo or (render_title(title, slot.max_w, slot.max_h, options.title_font)
+                             if title else None)
+        if logo is not None:   # otherwise the label shows the cover itself
+            cover_img = build_label(cover_img, geom, options.blur_radius, geom.spine_darken, logo)
+
     result = _composite(
         cover_img         = cover_img,
         spine_img         = spine_strip,
@@ -91,6 +100,7 @@ def compose_cover(
         template_opacity  = options.template_opacity,
         template_img      = template_img,
         warp_kernel       = options.warp_kernel,
+        mask_img          = mask_img,
     )
     if options.shadow or options.reflection:
         result = add_ground(result, shadow=options.shadow, reflection=options.reflection)
@@ -109,12 +119,13 @@ def _composite(
     template_img:     Image,
     template_opacity: float = 1.0,
     warp_kernel:      str = "robidoux",
+    mask_img:         Image | None = None,
 ) -> Image:
     """Spine warp → cover warp → template Screen blend.
 
     The output silhouette is the union of the three layers, which is what the
     ``over`` operator produces; no separate clipping mask is needed.
-    *spine_img* is ``None`` in ``--no-spine`` mode.
+    *spine_img* is ``None`` in ``--no-spine`` mode and for profiles without a spine.
     """
     assert template_img is not None, (
         "template_img is required — engine/ must not perform disk I/O. "
@@ -130,6 +141,8 @@ def _composite(
     aspect = geom.cover_aspect or geom.cover_w / geom.cover_h
     box = fit_box(*cover_img.size, aspect, 1, geom.cover_fit)
     with warp(cover_img, tw, th, geom.cover_quad.as_list(), box, kernel=warp_kernel) as face:
+        if mask_img is not None:
+            face.composite(mask_img, operator="dst_in")
         canvas.composite(face, operator="over")
 
     template = template_img

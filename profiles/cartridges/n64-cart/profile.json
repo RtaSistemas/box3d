@@ -1,0 +1,41 @@
+{
+  "name": "n64-cart",
+  "description": "Gray cartridge with a curved top, Nintendo 64-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1817,
+    "height": 1212
+  },
+  "cover": {
+    "width": 905,
+    "height": 1030
+  },
+  "cover_quad": {
+    "tl": [
+      460,
+      93
+    ],
+    "tr": [
+      1365,
+      93
+    ],
+    "br": [
+      1365,
+      1123
+    ],
+    "bl": [
+      460,
+      1123
+    ]
+  },
+  "plastic_color": "#98989d",
+  "cover_aspect": 0.879,
+  "cover_fit": "crop",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 778,
+    "max_h": 412,
+    "center_y": 515
+  }
+}

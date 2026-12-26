@@ -1,0 +1,41 @@
+{
+  "name": "neogeo-cart",
+  "description": "Wide black cartridge with ribs at the bottom, Neo Geo-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1805,
+    "height": 1330
+  },
+  "cover": {
+    "width": 896,
+    "height": 592
+  },
+  "cover_quad": {
+    "tl": [
+      453,
+      5
+    ],
+    "tr": [
+      1349,
+      5
+    ],
+    "br": [
+      1349,
+      597
+    ],
+    "bl": [
+      453,
+      597
+    ]
+  },
+  "plastic_color": "#303033",
+  "cover_aspect": 1.514,
+  "cover_fit": "crop",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 753,
+    "max_h": 296,
+    "center_y": 296
+  }
+}

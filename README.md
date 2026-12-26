@@ -12,7 +12,7 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **14 box types.** Each box type is a profile. You can make your own profiles.
+- **14 box types, and cartridges.** Each one is a profile. You can make your own profiles.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
@@ -56,9 +56,9 @@ On the first start, box3d makes the folders `data/` and `profiles/` next to the 
 1. Put your covers in `data/inputs/covers/`.
 2. If you have game logos, put them in `data/inputs/marquees/`. Give each logo the file name of its cover.
 3. Make the boxes with one of these two methods:
-   - **Window:** Start `box3d-gui`. Select a profile, then click **Start render**.
+   - **Window:** Start `box3d-gui`. Turn on **3D box**, **Cartridge** or both. Then click **Start render**.
    - **Command line:** Enter `box3d render --profile mvs`.
-4. Find the boxes in `data/output/converted/`.
+4. Find the boxes in `data/output/converted/`, and the cartridges in `data/output/cartridges/`.
 
 ```mermaid
 flowchart LR
@@ -66,6 +66,7 @@ flowchart LR
     B["Game logos (optional)<br/>data/inputs/marquees"] --> D
     C["Profile<br/>mvs, dvd, snes…"] --> D
     D --> E["3D boxes<br/>data/output/converted"]
+    D --> F["Cartridges<br/>data/output/cartridges"]
 ```
 
 Useful commands:
@@ -83,9 +84,14 @@ The [user guide](docs/user-guide.md) shows each option with a picture.
 
 ## Profiles
 
-A profile is a box type. These 14 profiles are included:
+There are two types of profiles: boxes and cartridges. Each type has its own folder and its own options.
+These 14 boxes are included:
 
-![The 14 profiles](docs/images/profiles.webp)
+![The 14 boxes](docs/images/profiles.webp)
+
+These 10 cartridges are also included. The cover or the game logo makes the label:
+
+![Cartridges for SNES, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch and Neo Geo](docs/images/cartridges.webp)
 
 You can make a profile in the **Designer** tab. No code is necessary.
 Refer to the [profile guide](docs/profiles.md).

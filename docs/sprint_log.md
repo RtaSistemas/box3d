@@ -21,6 +21,8 @@ timeline
             : 14 profiles
             : New window
             : Web interface removed
+            : Cartridges
+            : Color of the plastic
 ```
 
 | Step | Result |
@@ -39,3 +41,5 @@ timeline
 | New functions | Shadow, reflection, spine title, names lists, cover check, test of one cover |
 | New window | Preview of the finished box, list of covers, logos in the profile, new Designer |
 | Public release | Review of the code, new documents with pictures and diagrams |
+| Cartridges | Ten drawings, real labels, one type for each profile ([ADR-013](adr_log.md#adr-013-each-profile-has-one-type)) |
+| Color of the plastic | One neutral drawing for all colors ([ADR-014](adr_log.md#adr-014-the-color-of-the-plastic-is-in-the-profile)) |

@@ -92,6 +92,8 @@ def build_report(
 
 def _enlargement(s: CoverStats, geom: ProfileGeometry) -> float:
     """How many times the cover must grow to fill the box face."""
+    if geom.needs_logo(s.width, s.height):
+        return 0   # the cover is only a blurred background
     q = geom.cover_quad
     return max(
         max(math.dist(q.tl, q.tr), math.dist(q.bl, q.br)) / s.width,
@@ -107,12 +109,13 @@ def _problems(s: CoverStats, geom: ProfileGeometry) -> list[str]:
     if enlargement > _MAX_ENLARGEMENT:
         found.append(f"small ({s.width}x{s.height}, enlarged {enlargement:.1f}x)")
     # Without the real proportions there is nothing to compare: perspective narrows the quad.
-    if geom.cover_aspect is not None:
+    # A label is never the shape of the cover.
+    if geom.cover_aspect is not None and geom.spine_quad is not None:
         ratio = s.width / s.height / geom.cover_aspect
         if max(ratio, 1 / ratio) > _MAX_DISTORTION:
             found.append(f"wrong shape for this box ({s.width}x{s.height}, "
                          f"{'too wide' if ratio > 1 else 'too tall'})")
-    if s.sharpness < _MIN_SHARPNESS:
+    if s.sharpness < _MIN_SHARPNESS and not geom.needs_logo(s.width, s.height):
         found.append("blurry")
     return found
 

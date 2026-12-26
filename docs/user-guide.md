@@ -22,9 +22,11 @@ This guide tells you how to make 3D boxes with the window and with the command l
 | Cover | The flat picture of the front of the game box |
 | Spine | The narrow side of the box |
 | Marquee | The logo of one game. box3d puts it on the spine |
-| Profile | A box type, for example `dvd` or `snes` |
-| Template | The picture of the empty box in a profile |
-| Render | To make the box pictures |
+| Cartridge | The part with the game. It has a label, but no spine |
+| Label | The picture on a cartridge |
+| Profile | A drawing of a box or a cartridge, for example `dvd` or `snes-cart` |
+| Template | The picture of the empty box or cartridge in a profile |
+| Render | To make the pictures |
 
 ---
 
@@ -36,9 +38,11 @@ On the first start, box3d makes these folders next to the program:
 data/
 ├── inputs/
 │   ├── covers/       your covers
-│   └── marquees/     your game logos (optional)
+│   ├── marquees/     your game logos (optional)
+│   └── labels/       your cartridge labels (optional)
 └── output/
     ├── converted/    the finished boxes
+    ├── cartridges/   the finished cartridges
     └── logs/         reports
 ```
 
@@ -60,30 +64,41 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 
 Start `box3d-gui`. The window has two tabs:
 
-- **Control** makes the boxes.
+- **Control** makes the boxes and the cartridges.
 - **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
 
 | Area | Function |
 |---|---|
-| 1. Profile | Shows the box type. Click **Change** to select a different one |
-| 2. Paths | The folders for covers, output and marquees, and the optional names list |
+| 1. Make | The profile of the box and the profile of the cartridge. The switches select what to make |
+| 2. Paths | The folders for covers, output, marquees and labels, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
-| 4. Preview | The finished box of the selected cover |
+| 4. Preview | The finished box or cartridge of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
-| 6. Options | All options of the spine, the effects, the color and the output |
+| 6. Options | All options of the box or of the cartridge |
 
-### Make the boxes
+### Boxes and cartridges
 
-1. Click **Change** and select a profile.
+Boxes and cartridges are separate. Each type has its own profile, options and output folder.
 
-   ![The pictures of all profiles](images/gui-profiles.webp)
+- To make a type, turn on its switch. You can turn on one type or both.
+- To see a type, click its line. The preview, the options and the output folder change to this type.
+
+![The Control tab with the options of the cartridge](images/gui-cartridge.webp)
+
+A cartridge has no spine. Thus its options show the label, and not the spine and its logos.
+
+### Make the pictures
+
+1. In **Make**, turn on **3D box**, **Cartridge** or both. Click **Change** to select a different profile.
+
+   ![The pictures of the boxes](images/gui-profiles.webp)
 
 2. In **Paths**, make sure that the folders are correct. To select a folder, click **…**.
-3. Click a cover in the list. The preview shows its finished box.
+3. Click a cover in the list. The preview shows the finished picture.
 4. Change the options. The preview changes immediately.
-5. Click **Start render**.
+5. Click **Start render**. box3d makes the boxes first, then the cartridges.
 6. When the render is complete, click **Open output**.
 
 If a cover has a problem, box3d continues with the other covers. The log shows the cause.
@@ -91,7 +106,7 @@ Correct the file, then click **Retry failed**. box3d then renders only these cov
 
 ![One cover failed: the log shows the cause and the button Retry failed](images/gui-done.webp)
 
-To stop a render, click **Cancel**. The boxes that are complete stay in the output folder.
+To stop a render, click **Cancel**. The pictures that are complete stay in the output folder.
 
 ### Set the spine logos
 
@@ -211,15 +226,53 @@ The list can be an EmulationStation `gamelist.xml` file. It can also be a MAME o
 The default font does not have all characters, for example Japanese characters.
 To use a different font, add `--title-font my-font.ttf`.
 
+### Cartridges
+
+A cartridge has a label, but no spine. `box3d profiles list` shows the profiles of the cartridges.
+To make the boxes and the cartridges, enter two commands:
+
+```bash
+box3d render -p snes         # boxes, in data/output/converted
+box3d render -p snes-cart    # cartridges, in data/output/cartridges
+```
+
+The two pictures of a game have the same file name. Thus, if you use `--output`, select two different folders.
+
+![Cartridges with different labels](images/cartridges.webp)
+
+box3d makes the label from the first item that it finds:
+
+1. **Your label.** Put it in `data/inputs/labels/`, with the file name of the cover. The cover is also necessary.
+2. **The cover,** when its shape is almost the shape of the label.
+3. **The marquee,** on a blurred cover. If there is no marquee, box3d writes the title.
+
+- To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
+- `--blur-radius` and `--darken` change the blurred cover.
+- `--plastic-color c02020` changes the color of the plastic. Refer to [Color of the plastic](#color-of-the-plastic).
+- `--labels-dir` uses a different folder for the labels.
+- box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
+  `--no-fixed-logos` and `--no-rotate`.
+
 ### Shadow and reflection
 
 **`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
 
 ![No effect, shadow, reflection and the two effects](images/ground.webp)
 
-### Color and light of the box
+### Color of the plastic
+
+**`--plastic-color`** gives a plastic case or a cartridge a different color. The cover and the reflections do not change.
+
+![Cases and cartridges in different colors](images/plastic.webp)
+
+- It is for the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, and for all cartridges.
+- In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
+- The color of a plain spine does not change. It is the color of the paper.
+
+### Color and light of the other boxes
 
 **`--rgb`** multiplies the red, green and blue values of the template. It does not change the cover.
+It is for the profiles without plastic: `mvs`, `arcade`, `snes`, `superfamicom`, `gba`, `cd` and `saturn`.
 **`--template-opacity`** decreases the light and the edges of the template.
 
 ![Three RGB values and a weak template](images/rgb.webp)
@@ -277,10 +330,11 @@ Example: `box3d --verbose render -p mvs`.
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-p`, `--profile <name>` | Box or cartridge (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
-| `-o`, `--output <dir>` | Folder for the boxes | `data/output/converted` |
+| `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
 | `-b`, `--blur-radius <n>` | Blur of the spine background, 0 to 100 | 20 |
@@ -293,12 +347,13 @@ Example: `box3d --verbose render -p mvs`.
 | `-l`, `--no-logos` | No logos | Off |
 | `--no-game-logo` | No game logo and no title | Off |
 | `--no-fixed-logos` | No top and bottom logos | Off |
-| `--spine-title` | Write the game title when there is no game logo | Off |
+| `--spine-title` | Write the game title when there is no game logo | Off. Always on for a cartridge |
 | `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--shadow` | Soft shadow on the ground | Off |
 | `--reflection` | Reflection below the box | Off |
-| `-R`, `--rgb <R,G,B>` | Color of the template, 0 to 5 for each value | `1,1,1` |
+| `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
+| `--plastic-color <RRGGBB>` | Color of the plastic, for cases and cartridges | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |

@@ -20,6 +20,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from core.models import KIND_FOLDERS
+
 
 # ---------------------------------------------------------------------------
 # Runtime path roots
@@ -72,14 +74,18 @@ def _bootstrap_data_dir() -> None:
           inputs/
             covers/      <- drop cover images here
             marquees/    <- optional per-cover game marquees
+            labels/      <- optional per-cover labels, for cartridges
           output/
             converted/   <- rendered 3-D box art written here
+            cartridges/  <- rendered cartridges written here
             logs/        <- log files when --log-file="" is used
     """
     for sub in (
         "inputs/covers",
         "inputs/marquees",
+        "inputs/labels",
         "output/converted",
+        "output/cartridges",
         "output/logs",
     ):
         (_DATA / sub).mkdir(parents=True, exist_ok=True)
@@ -98,9 +104,44 @@ def _profile_digest(directory: Path) -> str:
     try:
         # Windows builds may carry the JSON with CRLF line endings.
         spec = (directory / "profile.json").read_bytes().replace(b"\r\n", b"\n")
-        return hashlib.sha256(spec + (directory / "template.png").read_bytes()).hexdigest()
+        more = (directory / name for name in ("cover_mask.png", "light.png"))
+        return hashlib.sha256(spec + (directory / "template.png").read_bytes()
+                              + b"".join(p.read_bytes() for p in more if p.exists())).hexdigest()
     except OSError:
         return ""
+
+
+def _sort_profiles(root: Path) -> None:
+    """
+    Move the profiles that are directly in *root* to the folder of their type.
+
+    Up to v3.0.8RC there was one folder for all.  Nothing is replaced: a name
+    that the folder of the type already has stays where it is.
+    """
+    log = logging.getLogger("box3d.cli")
+    for old in sorted(p for p in root.iterdir() if p.is_dir() and p.name not in KIND_FOLDERS.values()):
+        spec = old / "profile.json"
+        if spec.exists():
+            try:
+                data = json.loads(spec.read_text(encoding="utf-8"))
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                continue   # the registry tells the user about it
+            kind = "box" if "spine" in data or "spine_quad" in data else "cartridge"
+            new  = root / KIND_FOLDERS[kind] / old.name
+            if not new.exists():
+                new.parent.mkdir(exist_ok=True)
+                old.rename(new)
+                log.info("Profile moved: %s → %s", old.name, new)
+        elif (new := root / KIND_FOLDERS["box"] / old.name).is_dir() and (old / "assets").is_dir():
+            # An update with git moves the profile, but not the logos that the user added.
+            for logo in (old / "assets").iterdir():
+                target = new / "assets" / logo.name
+                if not target.exists():
+                    target.parent.mkdir(exist_ok=True)
+                    logo.rename(target)
+                    log.info("Logo moved: %s → %s", logo, target)
 
 
 def _sync_profiles(src: Path, dest: Path) -> None:
@@ -116,17 +157,18 @@ def _sync_profiles(src: Path, dest: Path) -> None:
         installed = _OLD_BUILTINS | json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         installed = dict(_OLD_BUILTINS)
-    current = {p.name: _profile_digest(p) for p in sorted(src.iterdir()) if p.is_dir()}
+    builtin = {p.name: p for folder in KIND_FOLDERS.values() for p in sorted((src / folder).glob("*/"))}
+    current = {name: _profile_digest(p) for name, p in builtin.items()}
 
     for name, digest in current.items():
-        target = dest / name
+        target = dest / builtin[name].relative_to(src)
         if not target.exists():
             log.info("Built-in profile added: %s", name)
         elif (found := _profile_digest(target)) == digest or found != installed.get(name):
             continue
         else:
             log.info("Built-in profile updated: %s", name)
-        shutil.copytree(src / name, target, dirs_exist_ok=True)
+        shutil.copytree(builtin[name], target, dirs_exist_ok=True)
 
     if installed != current:
         record.write_text(json.dumps(current, indent=2), encoding="utf-8")
@@ -146,15 +188,18 @@ def _bootstrap_profiles() -> Path:
     In development (not frozen):
       - Returns ``<project_root>/profiles/`` directly — no copying needed.
 
+    In both, profiles from a version with one folder for all types are moved
+    to the folder of their type.
+
     Returns the path that should be used as the default ``--profiles-dir``.
     """
-    if not getattr(sys, "frozen", False):
-        return _BUNDLE / "profiles"          # dev: already on disk, editable
-
-    dest = Path(sys.executable).parent / "profiles"
+    frozen = getattr(sys, "frozen", False)
+    dest   = (Path(sys.executable).parent if frozen else _BUNDLE) / "profiles"
     try:
         dest.mkdir(exist_ok=True)
-        _sync_profiles(_BUNDLE / "profiles", dest)
+        _sort_profiles(dest)
+        if frozen:   # in development they are already on disk, editable
+            _sync_profiles(_BUNDLE / "profiles", dest)
     except OSError as exc:   # e.g. a read-only folder: what is there still works
         logging.getLogger("box3d.cli").warning("Could not update %s: %s", dest, exc)
     return dest

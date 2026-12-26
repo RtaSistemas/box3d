@@ -195,3 +195,68 @@ The web interface had fewer functions, and the same error was in the two editors
 - Each option has one place in the window.
 - The executables are smaller.
 - You cannot use box3d from a telephone or from a different computer.
+
+---
+
+## ADR-012: Cartridges are profiles without a spine
+
+**Date:** 2026-12
+
+**Problem.** A cartridge has a label with rounded corners and no spine. Each profile needed a spine, and the
+cover was always a full quadrilateral.
+
+**Decision.**
+
+- `spine` and `spine_quad` are optional.
+- An optional picture, `cover_mask.png`, gives the shape of the cover. There are no values for corners or curves.
+- `cover_logo` puts the marquee on a blurred cover. box3d uses it only when the cover does not have the shape of the label.
+
+**Result.**
+
+- The profiles that users made do not change.
+- A mask can have all shapes. Thus discs do not need a different function.
+- The Designer cannot change the mask.
+
+---
+
+## ADR-013: Each profile has one type
+
+**Date:** 2026-12
+
+**Problem.** Boxes and cartridges were in one list and used the same options. A cartridge showed the options of a spine
+that it does not have. Discs and other types will come later, and one list would then become difficult to use.
+
+**Decision.**
+
+- A profile has one type: box or cartridge. Its folder sets the type: `profiles/boxes/` or `profiles/cartridges/`.
+- Each type has its own options, output folder and place in the window.
+- The command line refuses the options of the other type.
+- A profile does not know the profile of the other type. The window only keeps the last selection of each type.
+
+**Result.**
+
+- A new type needs a new folder and a new `Form` in the window. The types that exist do not change.
+- box3d moves the profiles of older versions to `profiles/boxes/`.
+- On the command line, boxes and cartridges need two commands.
+
+---
+
+## ADR-014: The color of the plastic is in the profile
+
+**Date:** 2026-12
+
+**Problem.** `--rgb` multiplies the colors of the template. A black cartridge could not become a good white or red one:
+the reflections became too strong, and the label changed color too.
+
+**Decision.**
+
+- The template of a cartridge or a plastic case is a neutral gray body. `light.png` contains only the reflections.
+- `plastic_color` in the profile gives the body its color. box3d adds the reflections after the color.
+- `--plastic-color` and the window change the color for one render. `--rgb` is only for
+  profiles without `plastic_color`. Thus each profile has one color option.
+
+**Result.**
+
+- One drawing makes cases and cartridges in all colors. The cover and the label do not change.
+- The included profiles look the same as before.
+- Cardboard boxes, `mvs`, `arcade`, `cd` and `saturn` keep their own colors: these are a part of the drawing.

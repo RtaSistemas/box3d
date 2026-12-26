@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -76,19 +77,25 @@ The program with windows is box3d-gui. It also has the profile editor.
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
     # --- Render ---
-    render_p = subparsers.add_parser("render", help="Make a 3D box from each cover")
+    render_p = subparsers.add_parser("render", help="Make a 3D box or a cartridge from each cover")
     render_p.add_argument("--profile", "-p", required=True,
-                          help="Profile name, for example mvs, dvd or snes (see: box3d profiles list)")
+                          help="Profile name. The profile sets the type: for example, snes makes boxes and "
+                               "snes-cart makes cartridges (see: box3d profiles list)")
     render_p.add_argument("--input", "-i", type=str,
                           help="Folder with the covers (default: data/inputs/covers)")
     render_p.add_argument("--output", "-o", type=str,
-                          help="Folder for the boxes (default: data/output/converted)")
+                          help="Output folder (default: data/output/converted for boxes, "
+                               "data/output/cartridges for cartridges)")
     render_p.add_argument("--blur-radius", "-b", type=int, default=20,
                           help="Blur of the spine background, 0-100 (default: 20)")
     render_p.add_argument("--darken", "-d", type=int,
                           help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
-                          help="Color of the box template, R,G,B from 0 to 5, for example 1.1,1.0,0.9 (default: 1,1,1)")
+                          help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
+                               "(default: 1,1,1)")
+    render_p.add_argument("--plastic-color", type=str, metavar="RRGGBB",
+                          help="Color of the plastic of a case or a cartridge, for example c02020 "
+                               "(default: set by the profile)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Part of the cover that makes the spine background (default: set by the profile)")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
@@ -108,13 +115,13 @@ The program with windows is box3d-gui. It also has the profile editor.
     render_p.add_argument("--reflection", action="store_true",
                           help="Add a reflection below the box (the picture becomes larger)")
     render_p.add_argument("--no-logos", "-l", action="store_true",
-                          help="Do not draw logos on the spine")
+                          help="Do not draw logos on the spine or on the label")
     render_p.add_argument("--no-game-logo", action="store_true",
                           help="Do not draw the game logo; keep the top and bottom logos")
     render_p.add_argument("--no-fixed-logos", action="store_true",
                           help="Do not draw the top and bottom logos; keep the game logo")
     render_p.add_argument("--spine-title", action="store_true",
-                          help="Write the game title on a spine that has no game logo")
+                          help="Write the game title on a spine that has no game logo (cartridges always do)")
     render_p.add_argument("--title-names", type=str,
                           help="gamelist.xml or MAME DAT (XML) file with the full game names "
                                "(also sets --spine-title)")
@@ -126,6 +133,9 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Picture for the bottom logo, in place of the logo from the profile")
     render_p.add_argument("--marquees-dir", type=str,
                           help="Folder with the game logos (default: data/inputs/marquees)")
+    render_p.add_argument("--labels-dir", type=str,
+                          help="Folder with real labels for cartridges. A label replaces the cover with the "
+                               "same file name (default: data/inputs/labels)")
     render_p.add_argument("--output-format", "-f", choices=["webp", "png"],
                           default="webp", help="File format of the boxes (default: webp)")
     render_p.add_argument("--skip-existing", "-s", action="store_true",
@@ -212,6 +222,14 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
         log.warning("%d error(s) — the messages above show the causes", report.failed)
 
 
+# Options for only one type of profile: attribute of the arguments → option
+_ONLY_FOR = {
+    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
+                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo"},
+    "cartridge": {"labels_dir": "--labels-dir"},
+}
+
+
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     try:
         profile = registry.get(args.profile)
@@ -220,7 +238,15 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     covers_dir = Path(args.input)  if args.input  else _DATA / "inputs"  / "covers"
-    output_dir = Path(args.output) if args.output else _DATA / "output"  / "converted"
+    output_dir = Path(args.output) if args.output else (
+        _DATA / "output" / ("cartridges" if profile.kind == "cartridge" else "converted"))
+
+    for kind, options_of_kind in _ONLY_FOR.items():
+        wrong = [option for name, option in options_of_kind.items() if getattr(args, name, None)]
+        if wrong and kind != profile.kind:
+            log.error("The profile %s is a %s. These options are only for a %s: %s",
+                      profile.name, profile.kind, kind, ", ".join(wrong))
+            return 1
 
     if not covers_dir.exists():
         log.error("Input directory not found: %s", covers_dir)
@@ -240,6 +266,11 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     rgb_matrix = parse_rgb_str(args.rgb) if args.rgb else None
+    plastic = f"#{args.plastic_color.lstrip('#')}" if args.plastic_color else None
+    if plastic and not re.fullmatch(r"#[0-9a-fA-F]{6}", plastic):
+        log.error("--plastic-color %s is not a color. Example: c02020", args.plastic_color)
+        return 1
+
     if args.rgb and not rgb_matrix:
         log.error("Invalid RGB matrix format: %s", args.rgb)
         return 1
@@ -264,6 +295,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         blur_radius      = args.blur_radius,
         darken_alpha     = args.darken,
         rgb_matrix       = rgb_matrix,
+        plastic_color    = plastic,
         template_opacity = args.template_opacity,
         cover_fit        = args.cover_fit,
         spine_source     = args.spine_source,
@@ -272,7 +304,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         no_spine         = args.no_spine,
         shadow           = args.shadow,
         reflection       = args.reflection,
-        spine_title      = args.spine_title or bool(args.title_font or args.title_names),
+        spine_title      = args.spine_title or bool(args.title_font or args.title_names) or None,
         title_font       = Path(args.title_font) if args.title_font else None,
         title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
@@ -289,6 +321,7 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         options        = options,
         logo_paths     = logo_paths,
         marquees_dir   = marquees_dir,
+        labels_dir     = Path(args.labels_dir) if args.labels_dir else _DATA / "inputs" / "labels",
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
@@ -356,11 +389,12 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
 
 def cmd_profiles_list(registry: ProfileRegistry) -> int:
-    print("\nLoaded Profiles:")
-    for name in registry.names():
-        prof = registry.get(name)
-        print(f"  - {name:<10} ({prof.geometry.template_w}x{prof.geometry.template_h})"
-              f"  template: {prof.template_path}")
+    for kind, title in (("box", "3D boxes"), ("cartridge", "Cartridges")):
+        print(f"\n{title}:")
+        for name in registry.names(kind):
+            prof = registry.get(name)
+            print(f"  - {name:<12} ({prof.geometry.template_w}x{prof.geometry.template_h})"
+                  f"  template: {prof.template_path}")
     print()
     return 0
 

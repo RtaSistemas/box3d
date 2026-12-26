@@ -60,15 +60,15 @@ class Quad:
 @dataclass(frozen=True)
 class LogoSlot:
     """
-    A named slot on the spine strip where a logo is composited.
+    A named slot on the spine strip, or on the flat cover, where a logo is composited.
 
-    Coordinates are in *spine-strip* space (not template space).
+    Coordinates are in the space of that flat picture (not template space).
     ``rotate`` is a counter-clockwise angle in degrees (negative = clockwise).
     Default 0 = no rotation.
     """
     max_w:    int    # maximum logo width  after rotation
     max_h:    int    # maximum logo height
-    center_y: int    # vertical centre in the spine strip (px)
+    center_y: int    # vertical centre in the flat picture (px)
     rotate:   int = 0  # rotation angle in degrees (negative = clockwise)
 
 
@@ -76,9 +76,17 @@ class LogoSlot:
 # Profile definition
 # ---------------------------------------------------------------------------
 
+# A label shows the cover itself when at most this part is cut away: 1.3 = 23 %.
+_MAX_LABEL_CUT = 1.3
+
 SpineSource = Literal["left", "right", "center"]
 CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
+
+
+def _check_color(label: str, color: str | None) -> None:
+    if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise ValueError(f"{label}={color!r} is not a #rrggbb color")
 
 
 @dataclass(frozen=True)
@@ -91,7 +99,7 @@ class ProfileGeometry:
     template_w: int
     template_h: int
 
-    # Spine strip dimensions
+    # Spine strip dimensions; 0 when the profile has no spine
     spine_w: int
     spine_h: int
 
@@ -100,7 +108,7 @@ class ProfileGeometry:
     cover_h: int
 
     # Warp targets on the template canvas
-    spine_quad: Quad
+    spine_quad: Quad | None   # None = only a cover face, e.g. the label of a cartridge
     cover_quad: Quad
 
     # Sampling behaviour
@@ -115,14 +123,23 @@ class ProfileGeometry:
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
+    # "#rrggbb": color of the plastic of a case or a cartridge.  The template is then a neutral gray.
+    plastic_color:     str | None = None
+
     # Opacity of the black layer over the blurred cover on the spine (0–255).
     spine_darken:      int = 180
+
+    # Space for the game logo on the label of a cartridge.  It is used when the shape of
+    # the cover does not suit the label; the cover is then a blurred background.
+    cover_logo:        LogoSlot | None = None
 
     def __post_init__(self):
         """Reject values that would exhaust the memory or fail on every cover."""
         for label, w, h in (("template", self.template_w, self.template_h),
                             ("spine",    self.spine_w,    self.spine_h),
                             ("cover",    self.cover_w,    self.cover_h)):
+            if label == "spine" and self.spine_quad is None:
+                continue
             if w < 1 or h < 1:
                 raise ValueError(f"{label} size {w}x{h} must be positive")
         for label, value, valid in (("spine_source", self.spine_source, get_args(SpineSource)),
@@ -141,10 +158,24 @@ class ProfileGeometry:
             raise ValueError("Cover resolution exceeds hard limit.")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
-        if self.spine_color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.spine_color):
-            raise ValueError(f"spine_color={self.spine_color!r} is not a #rrggbb color")
+        for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
+            _check_color(label, color)
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
+        if self.cover_logo is not None:
+            slot = self.cover_logo
+            if slot.max_w < 1 or slot.max_h < 1:
+                raise ValueError("cover_logo: max_w and max_h must be positive")
+            if not 0 <= slot.center_y <= self.cover_h:
+                raise ValueError(f"cover_logo: center_y={slot.center_y} is outside "
+                                 f"the cover (0 to {self.cover_h})")
+
+    def needs_logo(self, width: int, height: int) -> bool:
+        """True when a label cut from a *width* × *height* cover would lose too much of it."""
+        if self.cover_logo is None:
+            return False
+        ratio = width / height / (self.cover_aspect or self.cover_w / self.cover_h)
+        return max(ratio, 1 / ratio) > _MAX_LABEL_CUT
 
 
 @dataclass(frozen=True)
@@ -155,6 +186,10 @@ class SpineLayout:
     bottom: LogoSlot
 
     logo_alpha: float = 0.85
+
+
+# Type of a profile → its folder in ``profiles/``.  Each profile has one type.
+KIND_FOLDERS: dict[str, str] = {"box": "boxes", "cartridge": "cartridges"}
 
 
 @dataclass(frozen=True)
@@ -170,10 +205,26 @@ class Profile:
     root:     Path
     geometry: ProfileGeometry
     layout:   SpineLayout
+    kind:     str = "box"   # a key of KIND_FOLDERS
 
     @property
     def template_path(self) -> Path:
         return self.root / "template.png"
+
+    @property
+    def mask_path(self) -> Path:
+        """Optional: white where the cover shows, black where it does not."""
+        return self.root / "cover_mask.png"
+
+    @property
+    def light_path(self) -> Path:
+        """Optional: the reflections on the plastic.  They keep their color when the plastic changes."""
+        return self.root / "light.png"
+
+    @property
+    def uses_labels(self) -> bool:
+        """True when a real label can replace the cover."""
+        return self.kind == "cartridge"
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +244,8 @@ class RenderOptions:
     """
     blur_radius:      int        = 20
     darken_alpha:     int | None = None      # overrides profile default (spine_darken)
-    rgb_matrix:       str | None = None
+    rgb_matrix:       str | None = None      # only for a profile without plastic_color
+    plastic_color:    str | None = None      # overrides profile default
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default
     spine_source:     SpineSource | None = None  # overrides profile default
@@ -202,7 +254,7 @@ class RenderOptions:
     no_spine:         bool = False               # skip spine strip entirely
     shadow:           bool = False               # soft shadow under the box
     reflection:       bool = False               # mirrored, fading reflection on the ground
-    spine_title:      bool = False               # write the game title when it has no logo
+    spine_title:      bool | None = None         # write the game title when it has no logo; None = only on labels
     title_font:       Path | None = None         # None = the bundled font
     title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 
@@ -212,6 +264,7 @@ class RenderOptions:
     dry_run:        bool      = False
 
     def __post_init__(self) -> None:
+        _check_color("plastic_color", self.plastic_color)
         if not (0.0 <= self.template_opacity <= 1.0):
             raise ValueError(
                 f"template_opacity={self.template_opacity!r} is out of bounds [0.0, 1.0]"

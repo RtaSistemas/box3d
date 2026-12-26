@@ -1,0 +1,41 @@
+{
+  "name": "nes-cart",
+  "description": "Gray cartridge with a high label, NES-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1605,
+    "height": 1797
+  },
+  "cover": {
+    "width": 767,
+    "height": 1225
+  },
+  "cover_quad": {
+    "tl": [
+      640,
+      7
+    ],
+    "tr": [
+      1407,
+      7
+    ],
+    "br": [
+      1407,
+      1232
+    ],
+    "bl": [
+      640,
+      1232
+    ]
+  },
+  "plastic_color": "#a09fa3",
+  "cover_aspect": 0.626,
+  "cover_fit": "stretch",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 660,
+    "max_h": 417,
+    "center_y": 612
+  }
+}
