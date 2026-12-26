@@ -12,7 +12,7 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **14 box types and 2 cartridges.** Each one is a profile. You can make your own profiles.
+- **14 box types, and cartridges.** Each one is a profile. You can make your own profiles.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
@@ -87,9 +87,9 @@ A profile is a type of box or cartridge. These 14 boxes are included:
 
 ![The 14 boxes](docs/images/profiles.webp)
 
-Two cartridges are also included. The cover or the game logo makes the label:
+Cartridges are also included. The cover or the game logo makes the label:
 
-![Cartridges for SNES and Nintendo 64](docs/images/cartridges.webp)
+![Cartridges for SNES, Nintendo 64, NES and Mega Drive](docs/images/cartridges.webp)
 
 You can make a profile in the **Designer** tab. No code is necessary.
 Refer to the [profile guide](docs/profiles.md).

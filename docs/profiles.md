@@ -60,6 +60,8 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `3ds` | White 3DS case | Plain white |
 | `snes-cart` | SNES cartridge | No spine |
 | `n64-cart` | Nintendo 64 cartridge | No spine |
+| `nes-cart` | NES cartridge | No spine |
+| `mega-cart` | Mega Drive cartridge | No spine |
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.

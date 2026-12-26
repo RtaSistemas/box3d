@@ -9,7 +9,7 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ### Added
 
-- **Cartridges.** The new profiles `snes-cart` and `n64-cart` have a label and no spine.
+- **Cartridges.** The new profiles `nes-cart`, `snes-cart`, `n64-cart` and `mega-cart` have a label and no spine.
   The label shows the cover, or the marquee on a blurred cover.
 - **Real labels.** Put them in `data/inputs/labels`, or use `--labels-dir` or **Labels** in the window.
 - A profile can have no spine. `cover_mask.png` gives the cover any shape. `cover_logo` puts the marquee on a label.

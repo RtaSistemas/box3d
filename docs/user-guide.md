@@ -214,9 +214,9 @@ To use a different font, add `--title-font my-font.ttf`.
 
 ### Cartridges
 
-The profiles `snes-cart` and `n64-cart` make cartridges. A cartridge has a label, but no spine.
+The profiles `nes-cart`, `snes-cart`, `n64-cart` and `mega-cart` make cartridges. A cartridge has a label, but no spine.
 
-![Six cartridges with different labels](images/cartridges.webp)
+![Cartridges with different labels](images/cartridges.webp)
 
 box3d makes the label from the first item that it finds:
 
