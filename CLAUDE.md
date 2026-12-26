@@ -34,15 +34,16 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
 | `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
-| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor). **Only module that reads/writes disk.** |
+| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` (uses one `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`) |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
+| `engine/mix.py` | `compose_mix()` — finished pieces + marquee + screenshot on one 1440 × 1080 canvas; the layout numbers live here (ADR-017) |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
-| `cli/main.py` | argparse setup, CLI command handlers (`render`, `check`, `profiles`), logging config |
+| `cli/main.py` | argparse setup, CLI command handlers (`render`, `mix`, `check`, `profiles`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, move of old profiles into the type folders, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
@@ -53,6 +54,8 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
 | `gui/forms.py` | `Form` — profile, options and output folder of one type (box, cartridge, disc); the keys of the box in the config have no prefix |
 | `gui/control_tab.py` | Control Center tab: one `Form` per type, options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
+| `gui/mix_tab.py` | Mix tab: pieces, screenshots, preview, batch. Covers, marquees, profiles and the options of each type come from `ControlTab` (`folders`, `form()`, `pipeline()`); never repeat them here |
+| `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control and the Mix tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
 | `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion`, `TypeQuestion` and small helpers |
@@ -131,7 +134,7 @@ pip install -e ".[dev,gui]"
 # Via installed entrypoint
 box3d render --profile mvs
 
-# Desktop GUI (two tabs: Control + Designer)
+# Desktop GUI (three tabs: Control + Designer + Mix)
 box3d-gui
 
 # Direct module
@@ -143,6 +146,9 @@ python -m cli.main render --profile mvs
 ```bash
 # Unit + integration tests — always run this
 pytest tests/test_v2.py -v
+
+# Mixes: engine, pipeline, command line
+pytest tests/test_mix.py -v
 
 # Documents: every option is described, links and pictures exist
 pytest tests/test_docs.py -v
@@ -189,11 +195,13 @@ data/
 │   ├── covers/     ← Input .webp/.png/.jpg cover images
 │   ├── marquees/   ← Optional per-game spine logos
 │   ├── labels/     ← Optional real labels, for cartridges
-│   └── discs/      ← Optional real art, for discs
+│   ├── discs/      ← Optional real art, for discs
+│   └── screenshots/ ← Optional screenshots, for mixes
 └── output/
     ├── converted/  ← Rendered 3D box output
     ├── cartridges/ ← Rendered cartridge output
     ├── discs/      ← Rendered disc output
+    ├── mixes/      ← Rendered mixes
     └── logs/       ← Log files (if --log-file used)
 ```
 
@@ -209,12 +217,13 @@ Requires `pip install -e ".[gui]"` (CustomTkinter).
 box3d-gui
 ```
 
-Two-tab interface. Entry point: `gui/app.py:main`.
+Three-tab interface. Entry point: `gui/app.py:main`.
 
 | Tab | Module | Description |
 |---|---|---|
 | **Control** | `gui/control_tab.py` | Make: 3D box, cartridge and disc, each with its own profile, options and output; paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
 | **Designer** | `gui/designer_tab.py` | Profile editor: open with pictures, drag spine, cover and the three logo spaces, live finished box, undo/redo, save to `profiles/` with a question before changes are lost, import/export and live view of `profile.json` |
+| **Mix** | `gui/mix_tab.py` | One picture per game: box, cartridge or disc, marquee and screenshot; the pieces use the profiles and the options of the Control tab |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
 
@@ -333,6 +342,14 @@ box3d render --profile <name>
 The options of the spine are refused for cartridges and discs. --labels-dir is only for cartridges, --discs-dir only for discs.
 A profile has one color option: --plastic-color when it has a plastic_color, --rgb when it does not (ADR-014).
 Load templates with `load_template()` (`core/pipeline.py`): it paints the plastic.
+
+box3d mix --box <name> [--cartridge <name> | --disc <name>]   One picture per game, 1440 × 1080
+  --screenshots-dir <dir> Screenshots, same file name as the cover (default: data/inputs/screenshots)
+  --output <dir>          Output directory (default: data/output/mixes)
+  --box-color, --box-rgb, --cartridge-color, --disc-color   Color of each piece
+  --no-marquee, --no-screenshot, --no-shadow, --no-frame
+  Also the options of render that are not in _ONLY_FOR, --shadow, --reflection, --rgb, --plastic-color,
+  --top-logo or --bottom-logo: `shared` in `build_parser()` holds the ones for both commands.
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
