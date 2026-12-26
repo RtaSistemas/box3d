@@ -130,7 +130,7 @@ flowchart TD
     COVER --> FIT["Stretch, fit or crop<br/>fit_box()"] --> W2["Perspective<br/>warp()"]
     W1 --> CANVAS[Transparent canvas]
     W2 --> CANVAS
-    TEMPLATE[/template.png/] --> TINT["Color and opacity<br/>--rgb, --template-opacity"] --> SCREEN
+    TEMPLATE[/template.png/] --> TINT["Color and opacity<br/>--plastic-color or --rgb, --template-opacity"] --> SCREEN
     CANVAS --> SCREEN["Screen blend<br/>screen_over()"]
     SCREEN --> GROUND["Shadow and reflection (optional)<br/>add_ground()"]
     GROUND --> BOX[/Finished box/]

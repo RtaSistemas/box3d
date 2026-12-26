@@ -250,12 +250,13 @@ the reflections became too strong, and the label changed color too.
 
 **Decision.**
 
-- The template of a cartridge is a neutral gray body. `light.png` contains only the reflections.
+- The template of a cartridge or a plastic case is a neutral gray body. `light.png` contains only the reflections.
 - `plastic_color` in the profile gives the body its color. box3d adds the reflections after the color.
-- `--plastic-color` and the window change the color for one render. `--rgb` is only for boxes.
+- `--plastic-color` and the window change the color for one render. `--rgb` is only for
+  profiles without `plastic_color`. Thus each profile has one color option.
 
 **Result.**
 
-- One drawing makes cartridges in all colors, and the label does not change.
-- The included cartridges look the same as before.
-- Cardboard boxes, `mvs` and `arcade` keep their own colors: their color is a part of the drawing.
+- One drawing makes cases and cartridges in all colors. The cover and the label do not change.
+- The included profiles look the same as before.
+- Cardboard boxes, `mvs`, `arcade`, `cd` and `saturn` keep their own colors: these are a part of the drawing.

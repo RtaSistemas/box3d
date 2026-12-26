@@ -26,6 +26,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.models    import LogoSlot, ProfileGeometry, Quad, RenderOptions, SpineLayout
+from core.pipeline  import load_template
 from core.registry  import ProfileRegistry, ProfileError, _load_profile
 from engine.blending    import apply_color_matrix, is_rgba, scale_alpha, screen_over
 from engine.perspective import fit_box, warp
@@ -112,11 +113,11 @@ class TestRegistry:
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
         """The template matches its JSON, frames the box and leaves the cover visible."""
-        from core.pipeline import _safe_open
+        from core.pipeline import load_template
         from engine.compositor import compose_cover
         p = ProfileRegistry(PROFILES).load().get(name)
         g = p.geometry
-        template = _safe_open(p.template_path)
+        template = load_template(p)
         assert template.size == (g.template_w, g.template_h)
         for x, y in g.cover_quad.as_list() + g.spine_quad.as_list():
             assert 0 <= x <= g.template_w and 0 <= y <= g.template_h
@@ -161,12 +162,12 @@ class TestRegistry:
                 assert abs(x0) < 1 and abs(y0) < 1 and abs(x1 - w) < 1 and abs(y1 - 1000) < 1
 
     def test_crop_and_fit_equal_stretch_for_a_matching_cover(self):
-        from core.pipeline import _safe_open
+        from core.pipeline import load_template
         from engine.compositor import compose_cover
         p     = ProfileRegistry(PROFILES).load().get("dvd")
         cover = solid((round(p.geometry.cover_aspect * 1000), 1000), (200, 60, 60, 255))
         a, b, c = (pixels(compose_cover(cover, p, RenderOptions(cover_fit=m),
-                                        template_img=_safe_open(p.template_path))).astype(int)
+                                        template_img=load_template(p))).astype(int)
                    for m in ("stretch", "crop", "fit"))
         assert abs(a - b).max() <= 2 and abs(a - c).max() <= 2
 
@@ -188,7 +189,7 @@ class TestRegistry:
         from engine.compositor import compose_cover
         profile = ProfileRegistry(PROFILES).load().get(name)
         box = compose_cover(solid((400, 400), (120, 120, 120, 255)), profile, RenderOptions(),
-                            template_img=load(profile.template_path))
+                            template_img=load_template(profile))
         for q in (profile.geometry.cover_quad, profile.geometry.spine_quad):
             x      = (q.bl[0] + q.br[0]) // 2
             y      = (q.bl[1] + q.br[1]) // 2
@@ -230,7 +231,7 @@ class TestRegistry:
     @pytest.mark.parametrize("profile, option, used", [
         ("dvd", None, 180), ("gba", None, 60), ("gba", 200, 200), ("gba", 0, 0)])
     def test_the_profile_sets_the_spine_darkness_unless_overridden(self, monkeypatch, profile, option, used):
-        from core.pipeline import _safe_open
+        from core.pipeline import load_template
         from engine import compositor
         p, seen = ProfileRegistry(PROFILES).load().get(profile), {}
         def spy(**kw):
@@ -238,7 +239,7 @@ class TestRegistry:
             return build_spine(**kw)
         monkeypatch.setattr(compositor, "build_spine", spy)
         compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(darken_alpha=option),
-                                 template_img=_safe_open(p.template_path))
+                                 template_img=load_template(p))
         assert seen["darken_alpha"] == used
 
     def test_spine_color_replaces_the_cover_and_keeps_logos(self):
@@ -255,14 +256,14 @@ class TestRegistry:
         (None, False, True), ("#d5111b", False, False), ("#f4f4f5", True, False)])
     def test_title_style_depends_on_the_spine(self, monkeypatch, color, dark, outlined):
         from dataclasses import replace
-        from core.pipeline import _safe_open
+        from core.pipeline import load_template
         from engine import compositor
         p = ProfileRegistry(PROFILES).load().get("dvd")
         p = replace(p, geometry=replace(p.geometry, spine_color=color))
         seen = {}
         monkeypatch.setattr(compositor, "render_title", lambda *a, **k: seen.update(k))
         compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(),
-                                 template_img=_safe_open(p.template_path), title="Go")
+                                 template_img=load_template(p), title="Go")
         assert seen["outline"] is outlined
         assert (seen["color"] != "white") is dark
 
@@ -2940,6 +2941,23 @@ class TestCartridges:
         assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
         assert (own[..., 3] == red[..., 3]).all()
 
+    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds"])
+    def test_a_case_has_the_color_that_was_asked_for(self, name):
+        """The color is only on the frame: the reflections on the art stay white."""
+        from core.pipeline import load_template
+        p = ProfileRegistry(PROFILES).load().get(name)
+        own, red = (pixels(load_template(p, c)).astype(int) for c in (None, "#c02020"))
+        q     = p.geometry.cover_quad
+        left, right = max(q.tl[0], q.bl[0]) + 12, min(q.tr[0], q.br[0]) - 12
+        top, bottom = max(q.tl[1], q.tr[1]) + 12, min(q.bl[1], q.br[1]) - 12
+        gloss = np.s_[top:bottom, left:right]
+        assert (own[gloss] == red[gloss]).all() and (own[..., 3] == red[..., 3]).all()
+        lit   = red[gloss][red[gloss][..., 3] > 8]
+        assert len(lit) and np.ptp(lit[:, :3], axis=1).max() <= 2
+        frame = red[red[..., 3] > 200].astype(int)
+        r, g, b = np.median(frame[:, :3], axis=0)
+        assert r > g + 60 and r > b + 60
+
     def test_plastic_color_in_a_render(self, tmp_path):
         from core.pipeline import RenderPipeline
         corner = lambda pipe: self.whole(pipe)[-60, 200, :3]
@@ -2950,6 +2968,8 @@ class TestCartridges:
         plain = dataclasses.replace(pipe.profile, geometry=dataclasses.replace(pipe.profile.geometry, plastic_color=None))
         report = RenderPipeline(plain, pipe.covers_dir, pipe.output_dir, pipe.options).run()
         assert not report.total and "no plastic_color" in report.errors[0]
+        pipe.options = RenderOptions(rgb_matrix="1 0 0  0 1 0  0 0 2")
+        assert "--plastic-color in place of --rgb" in pipe.run().errors[0]
 
     @staticmethod
     def whole(pipe):
@@ -2967,7 +2987,8 @@ class TestCartridges:
     @pytest.mark.parametrize("args, code", [
         (["-p", "gb-cart", "--plastic-color", "c02020"], 0), (["-p", "gb-cart", "--plastic-color", "#c02020"], 0),
         (["-p", "gb-cart", "--plastic-color", "red"], 1), (["-p", "mvs", "--plastic-color", "c02020"], 1),
-        (["-p", "gb-cart", "--rgb", "1,1,2"], 1)])
+        (["-p", "dvd", "--plastic-color", "f0f0f0"], 0), (["-p", "dvd", "--rgb", "1,1,2"], 1),
+        (["-p", "gb-cart", "--rgb", "1,1,2"], 1), (["-p", "snes", "--rgb", "1,1,2"], 0)])
     def test_plastic_color_on_the_command_line(self, tmp_path, args, code):
         import cli.main as cm
         self.pipeline(tmp_path, "gb-cart", (300, 300))

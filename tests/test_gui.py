@@ -789,37 +789,53 @@ class TestControl:
         assert cart.logo_paths == {} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
 
     def test_color_of_the_plastic(self, app, both, tmp_path, monkeypatch):
-        import gui.control_tab as ct
+        import gui.widgets as widgets
         tab, form, asked = both, both._form, []
-        own = tab._profile.geometry.plastic_color
-        shown = lambda: tab._plastic.cget("fg_color")
-        assert shown() == own and tab._build_pipeline().options.plastic_color is None
+        parts, own = tab._colors["cartridge"], tab._profile.geometry.plastic_color
+        field = parts["field"]
+        asks  = lambda: tab._build_pipeline().options.plastic_color
+        assert field.color == own == field.swatch.cget("fg_color") and asks() is None
         for answer in ("#c02020", None):   # None: the user closed the window
-            monkeypatch.setattr(ct.colorchooser, "askcolor", lambda color, **_: asked.append(color) or (None, answer))
-            tab._plastic.invoke()
-            assert shown() == "#c02020" == tab._build_pipeline().options.plastic_color
+            monkeypatch.setattr(widgets.colorchooser, "askcolor",
+                                lambda color, **_: asked.append(color) or (None, answer))
+            field.swatch.invoke()
+            assert field.color == "#c02020" == asks()
         assert asked == [own, "#c02020"]
-        entry = tab._plastic_entry
-        entry.delete(0, "end")
-        entry.insert(0, "20c020")           # typed without "#"
-        tab._type_plastic()
-        assert entry.get() == "20c020"
-        assert shown() == "#20c020" == tab._build_pipeline().options.plastic_color
+        field.entry.delete(0, "end")
+        field.entry.insert(0, "20c020")     # typed without "#"
+        field._typed()
+        assert field.entry.get() == "20c020" and field.color == "#20c020" == asks()
         form.plastic.set("20c0")            # not complete
+        assert field.color is None
         with pytest.raises(ValueError, match="plastic_color"):
             tab._build_pipeline()
-        tab._plastic_auto.invoke()
-        assert shown() == own == entry.get()
-        tab._type_plastic()
+        field.auto.invoke()
+        assert field.color == own == field.entry.get()
+        field._typed()
         assert form.plastic.get() == "auto"
         form.plastic.set("#c02020")
         tab._select_profile("snes-cart")    # a different cartridge has its own color
-        assert form.plastic.get() == "auto" and shown() == tab._profile.geometry.plastic_color
+        assert form.plastic.get() == "auto" and field.color == tab._profile.geometry.plastic_color
 
-        spec = tmp_path / "profiles" / "cartridges" / "snes-cart" / "profile.json"
-        spec.write_text(spec.read_text().replace('"plastic_color": "#9d9eaa",', ""))
+    def test_a_profile_has_one_color_option(self, app, tab, tmp_path):
+        """The color of the plastic, or the RGB tint when the template has its own colors."""
+        shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "boxes" / "dvd", dirs_exist_ok=True)
         tab.reload_profiles()
-        assert tab._plastic.cget("state") == "disabled"
+        parts = tab._colors["box"]
+        shown = lambda: [name for name in ("plastic", "tint") if parts[name].winfo_manager()]
+        form  = tab._forms["box"]
+        form.rgb[0].set("1.50")
+        assert shown() == ["tint"] and tab._build_pipeline().options.rgb_matrix
+        tab._select_profile("dvd")
+        form.plastic.set("#f0f0f0")
+        options = tab._build_pipeline().options
+        assert shown() == ["plastic"] and options.plastic_color == "#f0f0f0" and options.rgb_matrix is None
+        tab._select_profile("mvs")
+        form.plastic.set("#f0f0f0")
+        options = tab._build_pipeline().options
+        assert shown() == ["tint"] and options.plastic_color is None and options.rgb_matrix
+        form.plastic.set("auto")
+        form.reset_rgb()
 
     def test_the_picker_shows_one_type(self, app, both):
         tab = both

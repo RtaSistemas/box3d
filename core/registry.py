@@ -10,7 +10,7 @@ own subdirectory and must contain:
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
         cover_mask.png   ← optional: where the cover shows
-        light.png        ← optional: the reflections on the plastic of a cartridge
+        light.png        ← optional: the reflections on the plastic
 """
 
 from __future__ import annotations

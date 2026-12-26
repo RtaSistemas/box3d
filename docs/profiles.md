@@ -30,6 +30,7 @@ profiles/
 │   └── my-box/
 │       ├── profile.json      position of the cover, the spine and the logos
 │       ├── template.png      picture of the empty box, with a transparent background
+│       ├── light.png         reflections on the plastic (optional)
 │       └── assets/           logos (optional)
 │           ├── logo_top.png
 │           ├── logo_bottom.png
@@ -211,7 +212,7 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `spine_source_frac` | Width of this part: 0.2 is 20 % of the cover | 0.2 |
 | `spine_darken` | Dark layer on the spine, 0 to 255 | 180 |
 | `spine_color` | Plain color for the spine, for example `"#ee2016"` | Blurred cover |
-| `plastic_color` | Color of the plastic of a cartridge, for example `"#c02020"` | Colors of `template.png` |
+| `plastic_color` | Color of the plastic of a case or a cartridge, for example `"#c02020"` | Colors of `template.png` |
 | `spine_layout` | The three logo spaces | Default spaces |
 | `cover_logo` | Space for the game logo on a label, with the values of a logo space | Always the cover |
 
@@ -232,14 +233,21 @@ A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a sp
 - **`cover_mask.png`** gives the label its shape. It has the size of the template.
   The cover is visible where the mask is white. It is not visible where the mask is black.
 - In `template.png`, make the area of the label black and opaque.
-- **`plastic_color`** gives the plastic its color. The template must then be gray:
-  - Draw the plain plastic in the gray `#a0a0a0`. box3d changes this gray to `plastic_color`.
-  - Draw the shadows darker, and the lit edges lighter.
-  - Put the reflections in `light.png`, white on black, with the size of the template. They stay white on all colors.
-- To make a cartridge in a different color, copy its folder. Then change `name` and `plastic_color`.
-- Without `plastic_color`, the template keeps its own colors, and `--plastic-color` is not possible.
 - **`cover_logo`** is for covers that do not have the shape of the label. box3d then puts the marquee on a blurred
   cover. You can change `cover_logo` and the mask only outside the Designer. The Designer keeps them.
+
+### Color of the plastic
+
+**`plastic_color`** gives the plastic its color. It is for cases and for cartridges. The template must then be gray:
+
+- Draw the plain plastic in the gray `#a0a0a0`. box3d changes this gray to `plastic_color`.
+- Draw the shadows darker, and the lit edges lighter.
+- Put the reflections in `light.png`, white on black, with the size of the template. They stay white on all colors.
+- Where the cover shows, make the template black. Put the reflections on the cover in `light.png`.
+
+To make a case or a cartridge in a different color, copy its folder. Then change `name` and `plastic_color`.
+
+Without `plastic_color`, the template keeps its own colors. Use `--rgb` to change them.
 
 ---
 

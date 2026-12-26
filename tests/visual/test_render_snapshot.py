@@ -46,7 +46,7 @@ sys.path.insert(0, str(ROOT))
 from core.models    import RenderOptions
 from core.registry  import ProfileRegistry
 from tests.helpers import load
-from core.pipeline import _encode
+from core.pipeline import _encode, load_template
 from engine.blending import is_rgba
 from engine.compositor import compose_cover
 from tests.visual.cases import CASES, SnapshotCase
@@ -78,7 +78,7 @@ def registry():
 def _render(case: SnapshotCase, registry: ProfileRegistry) -> Image:
     profile  = registry.get(case.profile_name)
     cover    = load(ASSETS / "cover.webp")
-    template = load(profile.template_path)
+    template = load_template(profile)
 
     top_logo    = load(ASSETS / "logo_top.png")    if case.with_logos else None
     bottom_logo = load(ASSETS / "logo_bottom.png") if case.with_logos else None

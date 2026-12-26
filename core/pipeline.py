@@ -810,9 +810,12 @@ class RenderPipeline:
         for label, path in self.logo_paths.items():
             if path is not None and not path.exists():
                 problems.append(f"--{label}-logo: file not found: {path}")
-        if self.options.plastic_color and not self.profile.geometry.plastic_color:
-            problems.append(f"The color of the profile {self.profile.name} cannot change: "
-                            "it has no plastic_color")
+        plastic = self.profile.geometry.plastic_color
+        if self.options.plastic_color and not plastic:
+            problems.append(f"The profile {self.profile.name} has no plastic_color: use --rgb")
+        if self.options.rgb_matrix and plastic:
+            problems.append(f"The profile {self.profile.name} has a plastic_color: "
+                            "use --plastic-color in place of --rgb")
         font = self.options.title_font
         if font is not None and not _is_font(font):
             problems.append(f"--title-font: not a TTF or OTF font file: {font}")

@@ -248,11 +248,10 @@ box3d makes the label from the first item that it finds:
 
 - To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
 - `--blur-radius` and `--darken` change the blurred cover.
-- `--plastic-color c02020` changes the color of the plastic. Each profile has its own color.
-  In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
+- `--plastic-color c02020` changes the color of the plastic. Refer to [Color of the plastic](#color-of-the-plastic).
 - `--labels-dir` uses a different folder for the labels.
 - box3d refuses the options of the spine: `--spine-source`, `--no-spine`, `--top-logo`, `--bottom-logo`,
-  `--no-fixed-logos` and `--no-rotate`. It also refuses `--rgb`.
+  `--no-fixed-logos` and `--no-rotate`.
 
 ### Shadow and reflection
 
@@ -260,9 +259,20 @@ box3d makes the label from the first item that it finds:
 
 ![No effect, shadow, reflection and the two effects](images/ground.webp)
 
-### Color and light of the box
+### Color of the plastic
+
+**`--plastic-color`** gives a plastic case or a cartridge a different color. The cover and the reflections do not change.
+
+![Cases and cartridges in different colors](images/plastic.webp)
+
+- It is for the cases `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, and for all cartridges.
+- In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
+- The color of a plain spine does not change. It is the color of the paper.
+
+### Color and light of the other boxes
 
 **`--rgb`** multiplies the red, green and blue values of the template. It does not change the cover.
+It is for the profiles without plastic: `mvs`, `arcade`, `snes`, `superfamicom`, `gba`, `cd` and `saturn`.
 **`--template-opacity`** decreases the light and the edges of the template.
 
 ![Three RGB values and a weak template](images/rgb.webp)
@@ -342,8 +352,8 @@ Example: `box3d --verbose render -p mvs`.
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--shadow` | Soft shadow on the ground | Off |
 | `--reflection` | Reflection below the box | Off |
-| `-R`, `--rgb <R,G,B>` | Color of the template, for boxes only. 0 to 5 for each value | `1,1,1` |
-| `--plastic-color <RRGGBB>` | Color of the plastic, for cartridges only | Set by the profile |
+| `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
+| `--plastic-color <RRGGBB>` | Color of the plastic, for cases and cartridges | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |

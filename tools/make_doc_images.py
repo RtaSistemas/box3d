@@ -230,6 +230,12 @@ def options_rgb() -> Image:
         ("--template-opacity 0.3", "Weak light", dict(profile="arcade", template_opacity=.3))])
 
 
+def plastic() -> Image:
+    return variants([(f"--plastic-color {color}", name, dict(profile=name, plastic=f"#{color}", logos=("game",)))
+                     for name, color in (("dvd", "f0f0ee"), ("bluray", "1c1c1f"), ("wii", "2f6fd0"), ("switch", "e8344e"),
+                                         ("3ds", "26262a"), ("ds", "d8a520"), ("gb-cart", "c8202c"), ("mega-cart", "e8e8e4"))])
+
+
 def options_kernel() -> Image:
     def zoom(kernel: str) -> Image:
         img = box(warp_kernel=kernel, logos=False)
@@ -351,7 +357,7 @@ PICTURES = {
     "hero": hero, "profiles": profiles, "cartridges": cartridges,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
-    "rgb": options_rgb, "kernel": options_kernel, "check": cover_check, "files": game_files,
+    "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,
     "spine-parts": spine_parts, "profile-points": profile_points, "steps": steps,
 }
 

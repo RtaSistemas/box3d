@@ -91,9 +91,11 @@ The program with windows is box3d-gui. It also has the profile editor.
     render_p.add_argument("--darken", "-d", type=int,
                           help="Dark layer on the spine background, 0-255 (default: set by the profile, usually 180)")
     render_p.add_argument("--rgb", "-R", type=str,
-                          help="Color of the box template, R,G,B from 0 to 5, for example 1.1,1.0,0.9 (default: 1,1,1)")
+                          help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
+                               "(default: 1,1,1)")
     render_p.add_argument("--plastic-color", type=str, metavar="RRGGBB",
-                          help="Color of the plastic of a cartridge, for example c02020 (default: set by the profile)")
+                          help="Color of the plastic of a case or a cartridge, for example c02020 "
+                               "(default: set by the profile)")
     render_p.add_argument("--spine-source", choices=["left", "right", "center"],
                           help="Part of the cover that makes the spine background (default: set by the profile)")
     render_p.add_argument("--cover-fit", "-c", choices=["stretch", "fit", "crop"],
@@ -223,9 +225,8 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
 # Options for only one type of profile: attribute of the arguments → option
 _ONLY_FOR = {
     "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
-                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo",
-                  "rgb": "--rgb"},
-    "cartridge": {"labels_dir": "--labels-dir", "plastic_color": "--plastic-color"},
+                  "no_fixed_logos": "--no-fixed-logos", "top_logo": "--top-logo", "bottom_logo": "--bottom-logo"},
+    "cartridge": {"labels_dir": "--labels-dir"},
 }
 
 

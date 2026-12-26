@@ -88,9 +88,9 @@ OPTIONS OF "RENDER"
 
   Cover and box
     -c, --cover-fit <mode>     stretch, fit or crop (default: set by the profile)
-    -R, --rgb <R,G,B>          Color of the box template, 0 to 5 (default: 1,1,1),
-                               for boxes only
-        --plastic-color <RRGGBB>  Color of the plastic, for cartridges only
+    -R, --rgb <R,G,B>          Color of the template, 0 to 5 (default: 1,1,1),
+                               for templates without plastic
+        --plastic-color <RRGGBB>  Color of the plastic, for cases and cartridges
                                (default: set by the profile)
         --template-opacity <n> Strength of the box template, 0.0 to 1.0 (default: 1.0)
         --warp-kernel <name>   robidoux, robidoux-sharp, mitchell or catrom
@@ -135,7 +135,8 @@ EXAMPLES
   box3d render -p snes
   box3d render -p snes-cart
 
-  # A red cartridge
+  # A white DVD case and a red cartridge
+  box3d render -p dvd --plastic-color f4f4f4
   box3d render -p gb-cart --plastic-color c02020
 
   # Look at one box before you make all boxes

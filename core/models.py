@@ -123,7 +123,7 @@ class ProfileGeometry:
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
-    # "#rrggbb": color of the plastic of a cartridge.  The template is then a neutral gray.
+    # "#rrggbb": color of the plastic of a case or a cartridge.  The template is then a neutral gray.
     plastic_color:     str | None = None
 
     # Opacity of the black layer over the blurred cover on the spine (0–255).
@@ -244,7 +244,7 @@ class RenderOptions:
     """
     blur_radius:      int        = 20
     darken_alpha:     int | None = None      # overrides profile default (spine_darken)
-    rgb_matrix:       str | None = None
+    rgb_matrix:       str | None = None      # only for a profile without plastic_color
     plastic_color:    str | None = None      # overrides profile default
     template_opacity: float      = 1.0       # 0.0 = no lighting, 1.0 = full (default)
     cover_fit:        CoverFit | None   = None   # overrides profile default
