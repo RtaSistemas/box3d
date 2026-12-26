@@ -12,6 +12,9 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Reflection** works in the executables. In version 3.0.9RC it stopped with the error `UnableToOpenBlob`.
 - Covers that you copy to the folder while the window is open now appear in the list.
 - **Open output** starts the file manager from the Linux executable. If it cannot, a message shows the cause.
+- On Linux, **Ctrl+A** selects all the text of a field, and a paste replaces the selected text.
+- In the Designer, the arrow keys also move a piece that you select in the **Objects** list.
+- The **Failed** filter goes away after **Retry failed** corrects all the covers.
 
 ---
 

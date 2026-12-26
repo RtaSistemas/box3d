@@ -205,6 +205,12 @@ class TestDesigner:
         tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
 
+    def test_the_arrows_move_a_piece_of_the_list(self, app, tab):
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        tab._items["cover"].invoke()
+        app.update()
+        assert tab._engine.selected == "cover" and app.focus_lastfor() == tab._engine.canvas
+
     def test_arrows(self, tab):
         tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         before = self.parsed(tab)
@@ -933,6 +939,25 @@ class TestControl:
         app.update()
         assert not drawn
 
+    @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Tk already does this elsewhere")
+    def test_select_all_and_paste(self, app, tab):
+        field = next(w for w in tab._covers.winfo_children() if "entry" in str(w))
+        field.insert(0, "old text")
+        entry = field._entry
+        app.clipboard_clear()
+        app.clipboard_append("new")
+        app.update()
+        try:
+            entry.focus_force()
+            app.update()
+            entry.event_generate("<Control-a>")
+            assert entry.selection_get() == "old text"
+            entry.event_generate("<Control-v>")
+            assert entry.get() == "new"
+        finally:
+            entry.delete(0, "end")
+            app.focus_force()
+
     def test_open_output(self, app, tab, tmp_path, monkeypatch):
         """The file manager must not get the libraries of the executable."""
         import gui.control_tab as ct
@@ -1005,6 +1030,7 @@ class TestControl:
         assert (tmp_path / "out" / "sub" / "bad.webp").is_file()
         assert not (tmp_path / "out" / "a.webp").exists()
         assert set(self.rows(tab).values()) == {"✓"} and not tab._btn_retry.winfo_manager()
+        assert not [label for label in tab._covers._labels if "Failed" in label]
 
     def test_cancel(self, app, tab):
         tab._workers_var.set("1")
