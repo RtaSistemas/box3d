@@ -89,7 +89,7 @@ A profile is a type of box or cartridge. These 14 boxes are included:
 
 Cartridges are also included. The cover or the game logo makes the label:
 
-![Cartridges for SNES, Nintendo 64, NES and Mega Drive](docs/images/cartridges.webp)
+![Cartridges for SNES, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS and 3DS](docs/images/cartridges.webp)
 
 You can make a profile in the **Designer** tab. No code is necessary.
 Refer to the [profile guide](docs/profiles.md).

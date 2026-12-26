@@ -139,6 +139,9 @@ def cartridges() -> Image:
     wide = art()
     wide.crop(0, 190, width=726, height=520)
     wide.reset_coords()
+    square = art()
+    square.crop(0, 110, width=square.width, height=square.width)
+    square.reset_coords()
     return variants([
         ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
@@ -147,6 +150,10 @@ def cartridges() -> Image:
         ("n64-cart", "Wide cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
         ("nes-cart", "High cover", dict(profile="nes-cart", logos=(), cover_fit=None)),
         ("mega-cart", "Cover and marquee", dict(profile="mega-cart", logos=("game",))),
+        ("gb-cart", "Square cover", dict(profile="gb-cart", logos=(), cover=square)),
+        ("gba-cart", "Cover and marquee", dict(profile="gba-cart", logos=("game",), cover=square)),
+        ("ds-cart", "Square cover", dict(profile="ds-cart", logos=(), cover=square)),
+        ("3ds-cart", "Square cover", dict(profile="3ds-cart", logos=(), cover=square)),
         ("n64-cart", "--rgb 1.2,0.95,0.4", dict(profile="n64-cart", logos=(), rgb_matrix="1.2 0 0  0 .95 0  0 0 .4")),
     ], width=330, height=300, columns=4)
 

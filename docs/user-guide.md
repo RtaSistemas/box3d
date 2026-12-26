@@ -214,7 +214,9 @@ To use a different font, add `--title-font my-font.ttf`.
 
 ### Cartridges
 
-The profiles `nes-cart`, `snes-cart`, `n64-cart` and `mega-cart` make cartridges. A cartridge has a label, but no spine.
+The profiles `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart` and `3ds-cart` make cartridges. A cartridge has a label, but no spine.
+
+**Use a different output folder for the boxes and for the cartridges.** The two pictures of a game have the same file name. In the same folder, the second picture replaces the first.
 
 ![Cartridges with different labels](images/cartridges.webp)
 

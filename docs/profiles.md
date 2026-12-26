@@ -62,6 +62,10 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `n64-cart` | Nintendo 64 cartridge | No spine |
 | `nes-cart` | NES cartridge | No spine |
 | `mega-cart` | Mega Drive cartridge | No spine |
+| `gb-cart` | Game Boy cartridge | No spine |
+| `gba-cart` | Game Boy Advance cartridge | No spine |
+| `ds-cart` | DS game card | No spine |
+| `3ds-cart` | 3DS game card | No spine |
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
