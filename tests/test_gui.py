@@ -803,7 +803,7 @@ class TestControl:
         notes = lambda: [tab._art["box"][name].cget("text") for name in ("note", "warning")]
         (tmp_path / "spines").mkdir()
         shutil.copy(ASSETS / "marquee.webp", tmp_path / "spines" / "A.webp")
-        before = tab._preview.image.tobytes()
+        before, folder = tab._preview.image.tobytes(), tab._art_vars["box"].get()
         tab._art_vars["box"].set(str(tmp_path / "spines"))
         try:
             self.settle(app, tab)
@@ -814,7 +814,7 @@ class TestControl:
             self.settle(app, tab)
             assert tab._preview.image.tobytes() != before
         finally:
-            tab._art_vars["box"].set("")
+            tab._art_vars["box"].set(folder)
 
     def test_slider_and_field_agree(self, app, tab):
         darken, var = tab._art["box"]["sliders"][1], tab._form.darken
