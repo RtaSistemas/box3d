@@ -18,9 +18,10 @@ def title_from_stem(stem: str) -> str:
     """
     Turn a file name into a game title.
 
-    ``Legend of Zelda, The - Oracle (USA) [!]`` → ``The Legend of Zelda - Oracle``
+    ``Legend of Zelda, The - Oracle (USA) [!]`` → ``The Legend of Zelda - Oracle``.
+    LaunchBox adds the number of the picture, ``-01``, to the name of the game.
     """
-    return _clean(stem.replace("_", " "))
+    return _clean(re.sub(r"(?<=\S)-0[1-9]$", "", stem).replace("_", " "))
 
 
 def read_names(stream: BinaryIO) -> dict[str, str]:

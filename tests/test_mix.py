@@ -176,6 +176,18 @@ class TestMixPipeline:
         red   = pipeline(folders, registry, names=["snes-cart"], piece={"plastic_color": "#c02020"})
         assert red.render_preview() != plain
 
+    def test_a_screenshot_in_the_subfolder_of_the_cover(self, tmp_path, registry, caplog):
+        for kind, asset in (("covers", "cover.webp"), ("screens", "screenshot.png")):
+            (tmp_path / kind / "USA").mkdir(parents=True)
+            shutil.copy(ASSETS / asset, tmp_path / kind / "USA" / f"game{Path(asset).suffix}")
+        box = RenderPipeline(registry.get("dvd"), tmp_path / "covers", tmp_path / "out", RenderOptions())
+        mix = MixPipeline([box], tmp_path / "covers", tmp_path / "out", MixOptions(), screenshots_dir=tmp_path / "screens")
+        with caplog.at_level(logging.WARNING):
+            size, data = mix.render_preview()
+        assert "without a screenshot" not in caplog.text
+        x, y = 1300, 100   # inside the screenshot; empty in a mix without one
+        assert data[(y * size[0] + x) * 4 + 3] == 255
+
     def test_skip_existing_and_dry_run(self, folders, registry):
         assert pipeline(folders, registry, dry_run=True).run().dry == 1
         assert not list((folders / "out").rglob("*.png"))

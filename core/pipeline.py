@@ -176,20 +176,27 @@ def _encode(img: Image, output_format: str) -> bytes:
 
 
 def _index_assets(directory: Path) -> dict[str, Path]:
-    """Map the lower-case stem of every image in *directory* to its (first) file."""
+    """Map the lower-case path in *directory*, without the extension, of every image to its (first) file."""
     index: dict[str, Path] = {}
-    if directory.is_dir():
-        for f in sorted(directory.iterdir()):
-            if f.suffix.lower() in VALID_EXT and f.is_file():
-                index.setdefault(f.stem.lower(), f)
+    for f in _find_covers(directory):
+        index.setdefault(_asset_key(f.relative_to(directory)), f)
     return index
+
+
+def _asset_key(rel: Path) -> str:
+    return rel.with_suffix("").as_posix().lower()
+
+
+def _asset_of(index: dict[str, Path], cover: Path) -> Path | None:
+    """The file for *cover*, a path in the covers folder: from the same subfolder, or else from the main folder."""
+    return index.get(_asset_key(cover)) or index.get(cover.stem.lower())
 
 
 def scan_covers(covers_dir: Path, marquees_dir: Path | None) -> dict[Path, Path | None]:
     """Every cover, relative to *covers_dir*, with its marquee or ``None``."""
     marquees = _index_assets(marquees_dir) if marquees_dir else {}
-    return {cover.relative_to(covers_dir): marquees.get(cover.stem.lower())
-            for cover in _find_covers(covers_dir)}
+    return {rel: _asset_of(marquees, rel)
+            for rel in (cover.relative_to(covers_dir) for cover in _find_covers(covers_dir))}
 
 
 def profile_logo(profile: Profile, slot: str) -> Path | None:
@@ -258,6 +265,14 @@ def _find_covers(directory: Path) -> list[Path]:
         f for f in directory.rglob("*")
         if f.is_file() and f.suffix.lower() in VALID_EXT
     )
+
+
+def _is_current(output: Path, cover: Path) -> bool:
+    """True when *output* exists and *cover* was not replaced after it."""
+    try:
+        return output.stat().st_mtime_ns >= cover.stat().st_mtime_ns
+    except OSError:
+        return False
 
 
 def _stem(cover: Path, covers_dir: Path) -> str:
@@ -642,7 +657,7 @@ class _Batch:
             log.info("[DRY-RUN] %s", rel)
             return CoverResult(stem=stem, status="dry", elapsed=0.0)
 
-        if self.options.skip_existing and output_path.exists():
+        if self.options.skip_existing and _is_current(output_path, cover_path):
             log.info("[SKIP]    %s — already exists", rel)
             return CoverResult(stem=stem, status="skip", elapsed=0.0)
 
@@ -715,19 +730,19 @@ class RenderPipeline(_Batch):
             log.warning("Cannot open %s logo '%s': %s", key, path, exc)
             return None
 
-    def _load_game_logo(self, stem: str) -> Image | None:
+    def _load_game_logo(self, cover: Path) -> Image | None:
         """Find and load the per-cover game logo with OOM Hardening.
 
         Resolution order
         ----------------
-        1. <marquees_dir>/<stem>.*  — dynamic per-game marquee.
+        1. <marquees_dir>/<path of the cover>.*, or <marquees_dir>/<stem>.*  — dynamic per-game marquee.
         2. <profile>/assets/logo_game.*  — profile-level fallback logo
            (e.g. the system manufacturer logo used when no specific marquee
            exists for the current cover).
         3. None  — spine rendered without a game logo.
         """
         # Stage 1: dynamic marquee matched by cover filename stem
-        path = self._marquees.get(stem.lower())
+        path = _asset_of(self._marquees, cover)
 
         # Stage 2: profile-level fallback — logo_game.* inside assets/
         if path is None:
@@ -799,10 +814,11 @@ class RenderPipeline(_Batch):
         from engine.compositor import compose_cover
 
         # --- Disk read: cover + game logo (OOM Hardened) ---
-        label         = self._labels.get(cover_path.stem.lower())
+        rel           = cover_path.relative_to(self.covers_dir)
+        label         = _asset_of(self._labels, rel)
         with_logo     = label is None and not self._skip_game_logo   # a real label has it already
         cover_img     = _safe_open(label or cover_path)
-        game_logo_img = self._load_game_logo(cover_path.stem) if with_logo else None
+        game_logo_img = self._load_game_logo(rel) if with_logo else None
 
         title = None
         if with_logo and self._titles:
@@ -895,7 +911,7 @@ class MixPipeline(_Batch):
             piece._prepare(covers)
         self._marquees    = _index_assets(self.marquees_dir) if self.marquees_dir else {}
         self._screenshots = _index_assets(self.screenshots_dir) if self.screenshots_dir else {}
-        without = sum(cover.stem.lower() not in self._screenshots for cover in covers)
+        without = sum(_asset_of(self._screenshots, cover.relative_to(self.covers_dir)) is None for cover in covers)
         if self.screenshots_dir and without:
             log.warning("%d cover(s) without a screenshot: their pieces go to the center", without)
 
@@ -903,7 +919,7 @@ class MixPipeline(_Batch):
         from engine.mix import compose_mix
 
         def read(index: dict[str, Path]) -> Image | None:
-            path = index.get(cover_path.stem.lower())
+            path = _asset_of(index, cover_path.relative_to(self.covers_dir))
             try:
                 return _safe_open(path) if path else None
             except Exception as exc:

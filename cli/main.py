@@ -121,7 +121,8 @@ The program with windows is box3d-gui. It also has the profile editor.
     shared.add_argument("--output-format", "-f", choices=["webp", "png"],
                         default="webp", help="File format of the pictures (default: webp)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
-                        help="Skip each cover that already has a picture in the output folder")
+                        help="Skip each cover that already has a picture in the output folder, "
+                             "unless the cover is newer")
     shared.add_argument("--workers", "-w", type=_workers_type, default=4,
                         help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
     shared.add_argument("--dry-run", action="store_true",
