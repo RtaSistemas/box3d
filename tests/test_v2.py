@@ -3284,7 +3284,8 @@ class TestCartridges:
         seen, compose = [], compositor.compose_cover
         monkeypatch.setattr(compositor, "compose_cover", lambda **k: seen.append(k) or compose(**k))
         self.pipeline(tmp_path, name, (700, 1000), options=RenderOptions(missing_logo=missing)).render_test()
-        assert (seen[0]["game_logo"] is not None, seen[0]["title"] is not None) == (fallback, title)
+        logo = seen[0]["game_logo"] is not None
+        assert (logo, seen[0]["title"] is not None and not logo) == (fallback, title)   # a logo hides the title
 
     @pytest.mark.parametrize("options, art, missing", [
         ([], "picture", None), (["--art", "logo"], "logo", None), (["--spine-title"], "picture", "title"),
