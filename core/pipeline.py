@@ -515,7 +515,13 @@ class _Batch:
         if problems := self._validate():
             raise ValueError("; ".join(problems))
         self._prepare([cover])
-        return cover, self._draw(cover)
+        return cover, self._finished(cover)
+
+    def _finished(self, cover: Path) -> Image:
+        """The picture of *cover* in the size of the output."""
+        from engine.blending import scaled
+
+        return scaled(self._draw(cover), self.options.output_size)
 
     # ------------------------------------------------------------------
     # Main run
@@ -551,7 +557,7 @@ class _Batch:
         log.info("box3d pipeline — starting")
         for name, value in (*self._describe(),
                             ("Covers", str(self.covers_dir)),
-                            ("Output", f"{self.output_dir}  [{self.options.output_format}]"),
+                            ("Output", f"{self.output_dir}  [{self.options.output_format}, {self.options.output_size} %]"),
                             ("Workers", str(self.options.workers))):
             log.info("  %-9s: %s", name, value)
         log.info("=" * 62)
@@ -669,7 +675,7 @@ class _Batch:
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
-            result_img = self._draw(cover_path)
+            result_img = self._finished(cover_path)
 
             # --- Disk write: atomic temp+rename ---
             # A crash mid-write must never leave a partial file at output_path,

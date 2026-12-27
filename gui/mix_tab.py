@@ -28,6 +28,7 @@ from .config import load_config, save_config as _save_config_file
 from .constants import _BG, _BORDER, _DIM, _ERROR, _OK, _PANEL, _TEXT, _WARN
 from .control_tab import ControlTab
 from .fonts import F, get_scale, on_scale
+from .forms import SIZES, size_percent
 from .jobs import in_background
 from .widgets import (
     CoverList, PreviewPane, browse_folder, button, count_covers, dropdown, fitted, path_row, row,
@@ -100,8 +101,9 @@ class MixTab:
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and parent.winfo_ismapped()
                     and self._later("scan", 400, self._start_scan), add="+")
-        for var in (*self._use.values(), self._media_var, self._shadow_var, self._frame_var):
+        for var in (*self._use.values(), self._media_var, self._shadow_var, self._frame_var, self._size_var):
             var.trace_add("write", self._request_preview)
+        self._size_var.trace_add("write", self._show_size)
         self._media_var.trace_add("write", self._show_media)
 
     def _make_variables(self) -> None:
@@ -113,6 +115,7 @@ class MixTab:
         self._shadow_var  = flag(value=True)
         self._frame_var   = flag(value=True)
         self._format_var  = text(value="webp")
+        self._size_var    = text(value=SIZES[0])
         self._workers_var = text(value="4")
         self._skip_var    = flag(value=False)
         self._dry_var     = flag(value=False)
@@ -125,6 +128,7 @@ class MixTab:
             "shadow":          self._shadow_var,
             "frame":           self._frame_var,
             "output_format":   self._format_var,
+            "output_size":     self._size_var,
             "workers":         self._workers_var,
             "skip_existing":   self._skip_var,
             "dry_run":         self._dry_var,
@@ -186,8 +190,9 @@ class MixTab:
         line = row(card)
         line.grid_columnconfigure((0, 1), weight=1, uniform="pair")
         dropdown(line, "Format", self._format_var, ["webp", "png"]).grid(row=0, column=0, sticky="ew")
+        dropdown(line, "Size", self._size_var, SIZES).grid(row=0, column=1, sticky="ew", padx=(8, 0))
         dropdown(line, "Workers", self._workers_var, ["auto", "1", "2", "4", "8"], True).grid(
-            row=0, column=1, sticky="ew", padx=(8, 0))
+            row=1, column=0, sticky="ew", pady=(8, 0))
         switches(card, ("Skip existing", self._skip_var), ("Dry run", self._dry_var))
 
     def _piece_row(self, parent: ctk.CTkFrame, piece: str, title: str | None,
@@ -307,11 +312,16 @@ class MixTab:
                 number_of = len(with_marquee)
                 self._bar.head.configure(text=str(answer) if failed else (
                     f"{count_covers(number_of)}: {number_of} mix{'' if number_of == 1 else 'es'}"))
-                self._bar.note.configure(text="1440 × 1080 px")
+                self._show_size()
                 self._warn()
             self._request_preview()
 
         in_background(self._parent, work, done, daemon=True)   # a network folder may not answer
+
+    def _show_size(self, *_) -> None:
+        if not self._rendering:
+            percent = size_percent(self._size_var.get())
+            self._bar.note.configure(text=f"{1440 * percent // 100} × {1080 * percent // 100} px")
 
     def _warn(self) -> None:
         """Say what happens to the covers without a screenshot."""
@@ -385,6 +395,7 @@ class MixTab:
                 shadow        = self._shadow_var.get(),
                 frame         = self._frame_var.get(),
                 output_format = self._format_var.get(),   # type: ignore[arg-type]
+                output_size   = size_percent(self._size_var.get()),
                 skip_existing = self._skip_var.get(),
                 workers       = os.cpu_count() or 1 if workers == "auto" else int(workers),
                 dry_run       = self._dry_var.get(),
@@ -531,6 +542,8 @@ class MixTab:
                 var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._media_var.get() not in _MEDIA:
             self._media_var.set("Cartridge")
+        if self._size_var.get() not in SIZES:
+            self._size_var.set(SIZES[0])
         self._preview.set_background(cfg.get("mix_background", ""))
 
     def save_config(self) -> None:

@@ -25,7 +25,8 @@ from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
 from core.models   import (
-    ART_MODES, CoverResult, MISSING_LOGO, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS,
+    ART_MODES, CoverResult, MISSING_LOGO, MixOptions, OUTPUT_SIZES, Profile, RenderOptions, RenderSummary,
+    WARP_KERNELS,
 )
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
@@ -132,6 +133,9 @@ The program with windows is box3d-gui. It also has the profile editor.
                         help="TTF or OTF font file for the title (also sets --missing-logo title)")
     shared.add_argument("--output-format", "-f", choices=["webp", "png"],
                         default="webp", help="File format of the pictures (default: webp)")
+    shared.add_argument("--size", type=int, choices=OUTPUT_SIZES, default=OUTPUT_SIZES[0],
+                        help="Width and height of the pictures, in percent. A smaller picture makes a smaller file "
+                             "(default: 100)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
                         help="Skip each cover that already has a picture in the output folder, "
                              "unless the cover is newer")
@@ -328,6 +332,7 @@ def _shared_options(args: argparse.Namespace) -> dict:
         title_font       = Path(args.title_font) if args.title_font else None,
         title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
+        output_size      = args.size,
         skip_existing    = args.skip_existing,
         workers          = max(1, args.workers),
         dry_run          = args.dry_run,
@@ -464,6 +469,7 @@ def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
             shadow        = not args.no_shadow,
             frame         = not args.no_frame,
             output_format = args.output_format,
+            output_size   = args.size,
             skip_existing = args.skip_existing,
             workers       = max(1, args.workers),
             dry_run       = args.dry_run,

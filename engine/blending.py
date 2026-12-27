@@ -150,6 +150,14 @@ def soft_blur(img: Image, sigma: float, keep: int = 8) -> None:
         img.resize(*size, filter="triangle")
 
 
+def scaled(img: Image, percent: int) -> Image:
+    """A copy of *img* with *percent* of its width and height."""
+    out = img.clone()
+    if percent != 100:
+        out.resize(*(max(1, round(side * percent / 100)) for side in img.size), filter="lanczos")
+    return out
+
+
 def alpha_bytes(img: Image) -> bytes:
     """The alpha of each pixel, 0 to 255, row after row."""
     with img.clone() as copy:

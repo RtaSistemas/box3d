@@ -36,7 +36,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` (uses one `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
-| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `alpha_bytes` |
+| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `scaled` (size of the output), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
@@ -69,11 +69,11 @@ Each profile has one type (ADR-013), set by its folder: `profiles/boxes/<name>/`
 folder and its own `Form`. Profiles are self-contained directories:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
-- `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
+- `cover_mask.png` — Optional: white where the cover and the spine show (label shapes, curves of a box; ADR-012)
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
+Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
 
 New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 
@@ -331,6 +331,7 @@ box3d render --profile <name>
   --labels-dir <dir>      Real labels that replace the cover on cartridges (default: data/inputs/labels)
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
+  --size <percent>        100 | 75 | 50 | 25: width and height of the finished picture (default: 100)
   --skip-existing         Skip already-rendered files, except when the cover is newer than its picture
   --dry-run               Validate inputs without rendering
   --test [GAME]           Render one cover to box3d-test.* in the output directory and stop

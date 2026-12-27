@@ -9,7 +9,7 @@ own subdirectory and must contain:
     profiles/boxes/<name>/   profiles/cartridges/<name>/   profiles/discs/<name>/
         profile.json     ← geometry + layout JSON
         template.png     ← RGBA box template
-        cover_mask.png   ← optional: where the cover shows
+        cover_mask.png   ← optional: where the cover and the spine show
         light.png        ← optional: the reflections on the plastic
 """
 

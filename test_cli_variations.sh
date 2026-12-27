@@ -22,6 +22,7 @@ refuse() { echo "  error expected:  $*"; ! "$@" > "$TMP/log" 2>&1 || { echo "FAI
 
 echo "[1/3] Values that box3d must refuse"
 refuse render --profile mvs --darken 300
+refuse render --profile mvs --size 33 --dry-run
 refuse render --profile mvs --blur-radius -10
 refuse render --profile mvs --template-opacity 2
 refuse render --profile snes --rgb 1.0,AB
@@ -46,7 +47,7 @@ accept render --profile mvs --blur-radius 0 --darken 0
 accept render --profile snes --rgb 1.2,1.2,1.2 --dry-run
 accept render --profile arcade --plastic-color 2f6fd0 --dry-run
 accept render --profile dvd --spine-source right --cover-fit crop --dry-run
-accept render --profile mvs --no-rotate --no-logos --output-format png --dry-run
+accept render --profile mvs --no-rotate --no-logos --output-format png --size 50 --dry-run
 accept render --profile arcade --workers auto --skip-existing --dry-run
 accept render --profile mvs --shadow --reflection --warp-kernel catrom --dry-run
 accept render --profile gba --spine-title --no-game-logo --no-fixed-logos --dry-run

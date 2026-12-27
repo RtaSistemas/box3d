@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from wand.color import Color
 from wand.image import Image
 
 ROOT = Path(__file__).parent.parent
@@ -101,7 +102,7 @@ class TestModels:
 # ===========================================================================
 
 DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba",
-                  "cd", "saturn", "ds", "3ds"]
+                  "cd", "saturn", "ds", "3ds", "neogeo"]
 
 
 class TestRegistry:
@@ -109,6 +110,18 @@ class TestRegistry:
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
         assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES, *TestDiscs.NAMES}
+
+    def test_mask_of_a_box_cuts_the_cover_and_the_spine(self):
+        from core.pipeline import _load_mask, load_template
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get("neogeo")
+        base, mask = load_template(p), pixels(load(p.mask_path))[..., 0]
+        out = pixels(compose_cover(solid((300, 300), (255, 255, 255, 255)), p, RenderOptions(darken_alpha=0),
+                                   template_img=base, mask_img=_load_mask(p))).astype(int)
+        assert abs(out - pixels(base).astype(int))[mask == 0].max() <= 1   # no art on the plastic
+        inside = np.s_[:, 10:p.geometry.cover_quad.tr[0] - 2]
+        assert out[inside][mask[inside] == 255][:, 3].min() >= 250         # no hole at the curves or the corner
+        assert (out[1000, 40:140, 0] > 100).all()                          # the spine is there
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -180,6 +193,22 @@ class TestRegistry:
         assert ("dvd" in registry) is ok
         if ok:
             assert registry.get("dvd").geometry.cover_aspect == value
+
+    @pytest.mark.parametrize("name", ["mvs", "arcade", *DRAWN_PROFILES])
+    def test_no_gap_between_the_spine_and_the_cover(self, name):
+        """The two faces overlap a little, or the background shows as a thin line at the corner."""
+        from core.pipeline import _load_mask, load_template
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get(name)
+        template = load_template(p)
+        out = pixels(compose_cover(solid((300, 300), (200, 40, 40, 255)), p, RenderOptions(),
+                                   template_img=template, mask_img=_load_mask(p)))[..., 3]
+        own, s, c = pixels(template)[..., 3], p.geometry.spine_quad, p.geometry.cover_quad
+        for v in (0.1, 0.5, 0.9):
+            y = int(c.tl[1] + v * (c.bl[1] - c.tl[1]))
+            a, b = (q[0] + v * (r[0] - q[0]) for q, r in ((s.tr, s.br), (c.tl, c.bl)))
+            row = np.s_[y, int(min(a, b)) - 5:int(max(a, b)) + 6]
+            assert (out[row] >= np.where(own[row] > 225, own[row], 240)).all()   # clear plastic is clear
 
     @pytest.mark.parametrize("name", ["dvd", "wii", "wii-red", "ds", "3ds"])
     def test_no_gap_between_the_art_and_an_opaque_frame(self, name):
@@ -3188,7 +3217,7 @@ class TestCartridges:
         assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
         assert (own[..., 3] == red[..., 3]).all()
 
-    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds"])
+    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo"])
     def test_a_case_has_the_color_that_was_asked_for(self, name):
         """The color is only on the frame: the reflections on the art stay white."""
         from core.pipeline import load_template
@@ -3454,3 +3483,50 @@ class TestCartridges:
         before = _profile_digest(tmp_path / "p")
         (tmp_path / "p" / "cover_mask.png").write_bytes(b"x")
         assert _profile_digest(tmp_path / "p") != before
+
+
+class TestOutputSize:
+    """The percentage is of the width and the height of the finished picture."""
+
+    def render(self, tmp_path, **options):
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get("snes-cart")
+        (tmp_path / "covers").mkdir(exist_ok=True)
+        (tmp_path / "covers" / "a.webp").write_bytes((ASSETS / "cover.webp").read_bytes())
+        pipe = RenderPipeline(profile, tmp_path / "covers", tmp_path / "out", RenderOptions(**options))
+        assert pipe.run().succeeded == 1
+        with Image(filename=str(tmp_path / "out" / f"a.{options['output_format']}")) as img:
+            assert pipe.render_preview()[0] == img.size   # the preview has the size of the file
+            return img.size
+
+    @pytest.mark.parametrize("fmt", ["png", "webp"])
+    def test_the_batch_and_the_preview(self, tmp_path, fmt):
+        w, h  = self.render(tmp_path, output_format=fmt)
+        files = [(tmp_path / "out" / f"a.{fmt}").stat().st_size]
+        for percent in (75, 50, 25):
+            assert self.render(tmp_path, output_format=fmt, output_size=percent) == (
+                round(w * percent / 100), round(h * percent / 100))
+            files.append((tmp_path / "out" / f"a.{fmt}").stat().st_size)
+        assert files == sorted(files, reverse=True) and files[-1] < files[0] / 4
+
+    def test_scaled_keeps_the_picture_and_the_transparent_edge(self):
+        """No dark or light line where the box ends."""
+        from engine.blending import scaled
+        with Image(width=80, height=40, background=Color("none")) as img:
+            with Image(width=40, height=40, background=Color("#c08040")) as half:
+                img.composite(half, 0, 0)
+            before = img.make_blob("rgba")
+            with scaled(img, 25) as small, scaled(img, 100) as same:
+                assert small.size == (20, 10) and same.make_blob("rgba") == before
+                small.depth = 8
+                data = small.make_blob("rgba")
+            assert img.make_blob("rgba") == before
+        for i in range(0, len(data), 4):
+            if data[i + 3] > 8:
+                assert all(abs(a - b) <= 3 for a, b in zip(data[i:i + 3], (0xc0, 0x80, 0x40)))
+
+    def test_wrong_size(self):
+        from core.models import MixOptions
+        for options in (RenderOptions, MixOptions):
+            with pytest.raises(ValueError, match="output_size=33"):
+                options(output_size=33)

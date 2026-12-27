@@ -40,7 +40,7 @@ profiles/
 │   └── my-cart/
 │       ├── profile.json      position of the label
 │       ├── template.png      picture of the empty cartridge
-│       ├── cover_mask.png    shape of the label (optional)
+│       ├── cover_mask.png    shape of the art (optional)
 │       └── light.png         reflections on the plastic (optional)
 └── discs/
     └── my-disc/              the same files as a cartridge
@@ -62,13 +62,14 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ## 2. Included profiles
 
-![The 14 boxes with their names and sizes](images/profiles.webp)
+![The 15 boxes with their names and sizes](images/profiles.webp)
 
 ### Boxes
 
 | Profile | Box | Spine |
 |---|---|---|
 | `mvs` | Neo Geo MVS cartridge box | Blurred cover |
+| `neogeo` | Neo Geo box with a round spine (home console) | Blurred cover |
 | `arcade` | Box for arcade games | Blurred cover |
 | `snes` | Wide cardboard box | Plain black |
 | `superfamicom` | High cardboard box | Blurred cover, light |
@@ -215,6 +216,11 @@ Values in each logo space:
 | `rotate` | Angle in degrees. `-90` turns the logo clockwise, and `90` turns it counterclockwise |
 
 `logo_alpha` is one value for the three logos of a spine, from 0.0 (not visible) to 1.0. The default is 0.85.
+
+### Boxes with a curve
+
+A box can also have a **`cover_mask.png`**. It has the size of the template. The cover and the spine are visible only
+where the mask is white. The profile `neogeo` uses it for the curved ends of its round spine.
 
 ### Cartridges
 

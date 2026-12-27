@@ -263,15 +263,32 @@ is one logo for all these games, for example the logo of the console. box3d keep
 | Option | Function |
 |---|---|
 | **Format** | **webp** makes small files. **png** makes large files, for programs that cannot read WebP |
+| **Size** | Width and height of the pictures: 100, 75, 50 or 25 %. Refer to [Make smaller files](#make-smaller-files) |
 | **Workers** | Covers that box3d renders at the same time. **auto** uses all cores of the processor |
 | **Fit** | For covers with a different shape. **stretch** fills the front, **fit** shows the full cover with bars, **crop** cuts the edges. **auto**: the value of the profile |
 | **Filter** | Method for the perspective. **robidoux** is the most faithful, and **catrom** is the sharpest |
 | **Skip existing** | Keeps the finished pictures. If you replaced a cover, box3d makes its picture again |
 | **Dry run** | Shows the list of covers, but makes no pictures |
 
-After you change an option, a logo, a spine or a label, turn off **Skip existing**. If not, the old pictures stay.
+After you change the size, an option, a logo, a spine or a label, turn off **Skip existing**. If not, the old pictures stay.
 
-**Format**, **Workers**, **Filter**, **Skip existing** and **Dry run** are the same for the three types.
+**Format**, **Size**, **Workers**, **Filter**, **Skip existing** and **Dry run** are the same for the three types.
+
+#### Make smaller files
+
+A PNG file keeps each pixel, so it is much larger than a WebP file. If your program can read WebP, use **webp**.
+If not, use a smaller **Size**. These are the files of one DVD case:
+
+| Size | Pixels | PNG | Part of the full file |
+|---|---|---|---|
+| 100 % | 1109 × 2000 | 2.4 MB | 100 % |
+| 75 % | 832 × 1500 | 1.6 MB | approximately 70 % |
+| 50 % | 554 × 1000 | 0.8 MB | approximately 35 % |
+| 25 % | 277 × 500 | 0.25 MB | approximately 10 % |
+
+- For most screens, 50 % is sufficient.
+- box3d draws the box in its full size and then makes it smaller. Thus the picture stays sharp.
+- The preview shows the picture in the selected size. A 25 % picture can be smaller than the preview area.
 
 ### Progress and messages
 
@@ -312,7 +329,7 @@ If a game has no screenshot, its pieces go to the center and become larger.
 | **Change** | Selects a different profile |
 | **Shadow** | A soft shadow behind the pieces |
 | **Frame on screen** | A light frame around the screenshot. It is gray without a screenshot |
-| **Format**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for the mixes |
+| **Format**, **Size**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for the mixes |
 
 ![A mix without a screenshot](images/gui-mix-pieces.webp)
 
@@ -499,7 +516,7 @@ box3d mix --box cd --disc cd-disc
 
 ![Four mixes: with a cartridge, with a disc, without a screenshot and without a marquee](images/mix.webp)
 
-- Each mix is 1440 × 1080 pixels, and its background is transparent.
+- Each mix is 1440 × 1080 pixels with a **Size** of 100 %, and its background is transparent.
 - Put the screenshots in `data/inputs/screenshots/`. Give each one the file name of its cover.
 - Only the cover is necessary. If a game has no screenshot, its pieces become larger and go to the center.
   If a game has no marquee, its place stays empty.
@@ -596,6 +613,7 @@ Example: `box3d --verbose render -p mvs`.
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `--discs-dir <dir>` | Folder with the real art, for discs only | `data/inputs/discs` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
+| `--size <percent>` | Width and height of the pictures: `100`, `75`, `50` or `25` percent | 100 |
 | `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
 | `-b`, `--blur-radius <n>` | Blur of the spine background, 0 to 100 | 20 |
 | `-d`, `--darken <n>` | Dark layer on the spine background, 0 to 255 | Set by the profile, usually 180 |
@@ -666,6 +684,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
+| `--size <percent>` | Width and height of the pictures: `100`, `75`, `50` or `25` percent | 100 |
 | `-s`, `--skip-existing` | Skip the covers that have a mix | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no mixes | Off |

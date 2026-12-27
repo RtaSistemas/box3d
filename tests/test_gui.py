@@ -734,7 +734,7 @@ class TestControl:
         for var, value in [
             (tab._form.fit, "crop"), (tab._form.spine_source, "right"), (tab._form.darken, "7"),
             (tab._form.blur, "3"), (tab._form.opacity, "40"), (tab._warp_kernel_var, "catrom"),
-            (tab._format_var, "png"), (tab._workers_var, "3"), (tab._names_var, "x.xml"),
+            (tab._format_var, "png"), (tab._size_var, "75 %"), (tab._workers_var, "3"), (tab._names_var, "x.xml"),
             (tab._form.art, "empty"), (tab._form.missing, "title"), (tab._form.shadow, True),
             (tab._form.reflection, True), (tab._skip_var, True), (tab._dry_var, True),
             (tab._form.rgb[1], "0.50"),
@@ -745,7 +745,8 @@ class TestControl:
         for var, old in undo:
             var.set(old)
         assert (o.cover_fit, o.spine_source, o.darken_alpha, o.blur_radius) == ("crop", "right", 7, 3)
-        assert (o.template_opacity, o.warp_kernel, o.output_format, o.workers) == (.4, "catrom", "png", 3)
+        assert (o.template_opacity, o.warp_kernel, o.output_format, o.output_size, o.workers) == (
+            .4, "catrom", "png", 75, 3)
         assert o.title_names == Path("x.xml") and o.rgb_matrix.split()[4] == "0.5000"
         assert o.no_spine and o.missing_logo == "title" and o.shadow and o.reflection and o.skip_existing and o.dry_run
 
@@ -1385,6 +1386,10 @@ class TestMix:
         self.render(app, tab)
         assert Image.open(tmp_path / "out" / "a.png").tobytes() == first.tobytes()
         assert tab._bar.head.cget("text") == "2 ready"
+        tab._size_var.set("50 %")
+        self.settle(app, tab)
+        assert tab._preview.image.size == (720, 540) and tab._bar.note.cget("text") == "720 × 540 px"
+        tab._size_var.set("100 %")
         self.settle(app, tab)
         for var in (*tab._use.values(), tab._frame_var, tab._shadow_var):
             var.set(False)
