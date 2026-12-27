@@ -19,6 +19,8 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
   **Empty** or **Cover**. The options that your selection does not use are gray. On the command line, use `--art`.
 - **One selection for games without a marquee:** **Title**, **Fallback logo** or **Nothing**. On the command line, use
   `--missing-logo`.
+- **Two manuals with videos.** The [user manual](docs/user-guide.md) describes each button of the window. The new
+  [Designer manual](docs/designer-guide.md) tells you how to make your own box, cartridge or disc.
 - **Your own spines.** Put pictures of complete spines in the new folder `data/inputs/spines/`, with the file names of the
   covers. box3d uses them in place of the blurred cover and the logos. In the window, the folder is **Spines** below
   **Paths**. On the command line, it is `--spines-dir`. Games without a picture do not change.

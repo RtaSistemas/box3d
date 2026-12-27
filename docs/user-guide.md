@@ -1,6 +1,12 @@
-# User guide
+# User manual
 
-This guide tells you how to make 3D boxes with the window and with the command line.
+This manual tells you how to make 3D boxes, cartridges, discs and mixes with the window and with the command line.
+It describes each button and each option.
+
+[![Video: the complete guide to box3d](images/video-guide.webp)](videos/box3d-user-guide.mp4)
+
+**[Watch the video](videos/box3d-user-guide.mp4)** — it shows all the functions of this manual, with voice and
+[subtitles](videos/box3d-user-guide.srt). To make your own box, refer to the [Designer manual](designer-guide.md).
 
 **Contents**
 
@@ -78,7 +84,7 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 Start `box3d-gui`. The window has three tabs:
 
 - **Control** makes the boxes, the cartridges and the discs.
-- **Designer** changes and makes profiles. Refer to the [profile guide](profiles.md).
+- **Designer** changes and makes profiles. Refer to the [Designer manual](designer-guide.md).
 - **Mix** makes one picture with all the pieces of a game. Refer to [Make a mix](#make-a-mix).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
@@ -91,6 +97,10 @@ Start `box3d-gui`. The window has three tabs:
 | 4. Preview | The finished box, cartridge or disc of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
 | 6. Options | All options of the box, of the cartridge or of the disc |
+
+At the top of the window, **A-** and **A+** change the size of the text, from 80 % to 150 %. The text beside them
+shows the status, for example **READY** or **DONE (ERRORS)**.
+box3d keeps your folders and your options for the next start.
 
 ### Boxes, cartridges and discs
 
@@ -110,9 +120,6 @@ A disc has the options of its art and the color of its clear ring.
 ### Make the pictures
 
 1. In **Make**, turn on **3D box**, **Cartridge** or **Disc**. You can turn on more than one. Click **Change** to select a different profile.
-
-   ![The pictures of the boxes](images/gui-profiles.webp)
-
 2. In **Paths**, make sure that the folders are correct. To select a folder, click **…**.
    When you copy covers to the folder, go back to the window. The list then shows them.
 3. Click a cover in the list. The preview shows the finished picture.
@@ -126,6 +133,155 @@ Correct the file, then click **Retry failed**. box3d then renders only these cov
 ![One cover failed: the log shows the cause and the button Retry failed](images/gui-done.webp)
 
 To stop a render, click **Cancel**. The pictures that are complete stay in the output folder.
+
+### Paths
+
+Type a path, or click **…** to select it.
+
+| Path | Contents |
+|---|---|
+| **Covers** | Your flat covers |
+| **Output** | The finished pictures. Each type has its own folder. It must be outside the covers folder |
+| **Marquees** | The logos of the games |
+| **Spines**, **Labels** or **Disc art** | Your real pictures for this type. It is active only with **My picture** |
+| **Names list** | A `gamelist.xml` or MAME DAT file with the full names of the games, for the titles |
+
+### Covers
+
+The list shows all covers of the folder and its subfolders. A new cover appears when you go back to the window.
+
+| Item | Function |
+|---|---|
+| **Search…** | Shows only the covers with this text in the name |
+| **All** | Shows all covers |
+| **No marquee** | Shows the games without a logo |
+| **Small** | Shows the small covers, after a check |
+| **Failed** | Shows the covers that failed in the last render |
+| **Check covers** | Examines all covers. Refer to [Examine the covers](#6-examine-the-covers) |
+| **Copy small to…** | Examines the covers, and copies the small ones to a folder |
+
+A filter shows only when the list has such covers.
+The text on the right of each cover shows if it has a **marquee**, its problem, or its result.
+
+### Profiles
+
+Click **Change** to see the pictures of the profiles. The size below each picture is the size of the output.
+
+![The pictures of the boxes](images/gui-profiles.webp)
+
+| Button | Function |
+|---|---|
+| A picture | Selects this profile |
+| **↻ Reload** | Reads the profiles folder again, after you copied a profile to it |
+| **Edit in Designer** | Opens the current profile in the **Designer** tab |
+| **Close** | Goes back. The Escape key does the same |
+
+### Preview
+
+The preview is the real result for the selected cover. It changes immediately when you change an option.
+
+- **Background** has three colors: gray, white and black. It is only for the preview. The background of the output is
+  always transparent.
+- **Enlarge** shows the picture in a large window. A click on the preview does the same. To close it, click the picture
+  or press the Escape key.
+
+### Select what the spine, the label or the disc shows
+
+At the top of the options is one selection. It tells you exactly what the picture shows:
+
+| Selection | Spine of a box | Label or disc |
+|---|---|---|
+| **My picture** | Your picture from the folder **Spines** | Your picture from the folder **Labels** or **Disc art** |
+| **Cover + logo** | The blurred cover, with the logos or the title | The same |
+| **Empty** or **Cover** | Nothing: only the empty box | The cover, cut to the shape of the label or disc |
+
+![The options of a box: My picture, Cover + logo, and a profile with a plain spine. Then the options of a cartridge with Cover](images/gui-choices.webp)
+
+![A box with My picture: the spine is your picture, and the options below are gray](images/gui-spine-picture.webp)
+
+- Options that your selection does not use are gray, and the text beside the title tells you why.
+- With **My picture**, the window shows how many games have a picture. The other games get **Cover + logo**, with the
+  values that you set there.
+- Some profiles have a plain spine, for example `snes`. Such a spine does not use the options of the background.
+
+A cartridge with **Cover**, and a disc with **My picture**:
+
+![A Switch cartridge that shows the cover](images/gui-cartridge-cover.webp)
+
+![A disc with its real art](images/gui-disc-art.webp)
+
+### Set the background
+
+**Background** changes the blurred cover behind the logo.
+
+| Option | Function | Values |
+|---|---|---|
+| **Blur** | How much the cover is blurred | 0 (sharp) to 100. The initial value is 20 |
+| **Darken** | Dark layer on the cover, so that the logo is easy to see | 0 (none) to 255 (black). **auto**: the value of the profile |
+| **Source** | The part of the cover. Only for boxes | **left**, **right** or **center**. **auto**: the value of the profile |
+
+Drag a slider, or type a number in its field.
+The [pictures in section 5](#spine-background) show the effect of each value.
+
+### Set the logos
+
+A spine, a label and a disc have space for three logos. The **Logos** section has one line for each logo:
+
+| Line | Logo | Where box3d keeps it |
+|---|---|---|
+| Top | The same logo for all games | In the profile |
+| Game | The marquee of each game | In the marquees folder |
+| Bottom | The same logo for all games | In the profile |
+
+Click **Choose…** to put a logo in the profile. Click **Remove** to delete it. Use the switch to hide a logo
+without a deletion.
+
+**Games without a marquee show** has three selections: **Title**, **Fallback logo** and **Nothing**. The fallback logo
+is one logo for all these games, for example the logo of the console. box3d keeps it in the profile.
+
+![A game without a marquee: the spine shows its title](images/gui-title.webp)
+
+### Set the effects and the color
+
+| Option | Function |
+|---|---|
+| **Shadow** | A soft shadow under the box. The picture becomes larger |
+| **Reflection** | A reflection below the box. The picture becomes larger |
+| **Opacity %** | Strength of the template: its light, edges and shadows. 100 is usually the best |
+| **Color of the plastic** | Color of a plastic case or a cartridge. Click the color to select one, or type its number |
+| **Color of the ring** | Color of the clear ring of a disc |
+| **RGB tint** | For cardboard boxes. It makes the red, the green and the blue of the box stronger or weaker |
+
+- **auto** beside the color goes back to the color of the profile. **Reset** sets the RGB tint to 1.
+- A profile has the color of the plastic or the RGB tint, but not the two.
+- No color option changes the cover.
+
+![A DVD case with blue plastic](images/gui-plastic.webp)
+
+### Set the output
+
+| Option | Function |
+|---|---|
+| **Format** | **webp** makes small files. **png** makes large files, for programs that cannot read WebP |
+| **Workers** | Covers that box3d renders at the same time. **auto** uses all cores of the processor |
+| **Fit** | For covers with a different shape. **stretch** fills the front, **fit** shows the full cover with bars, **crop** cuts the edges. **auto**: the value of the profile |
+| **Filter** | Method for the perspective. **robidoux** is the most faithful, and **catrom** is the sharpest |
+| **Skip existing** | Keeps the finished pictures. If you replaced a cover, box3d makes its picture again |
+| **Dry run** | Shows the list of covers, but makes no pictures |
+
+After you change an option, a logo, a spine or a label, turn off **Skip existing**. If not, the old pictures stay.
+
+**Format**, **Workers**, **Filter**, **Skip existing** and **Dry run** are the same for the three types.
+
+### Progress and messages
+
+| Item | Function |
+|---|---|
+| Text | Before a render: what box3d will make. During it: the progress and the time that is left |
+| **Start render** | Starts the render. The button then changes to **Cancel** |
+| **Retry failed** | Renders only the covers that failed. It shows only after an error |
+| **Save log…** | Writes the messages to a text file. The next render removes them from the window |
+| **Open output** | Opens the folder with the finished pictures |
 
 ### Make a mix
 
@@ -145,47 +301,20 @@ and the logos. **Shadow** and **Reflection** of the Control tab do not apply: a 
 
 If a game has no screenshot, its pieces go to the center and become larger.
 
-### Select what the spine, the label or the disc shows
+| Item | Function |
+|---|---|
+| **Screenshots** | The folder with the screenshots |
+| **Output** | The folder for the mixes |
+| **All**, **No screenshot**, **No marquee**, **Failed** | Filters of the list |
+| **3D box** | The box of the mix |
+| **Cartridge** / **Disc** | The second piece. You can select one of the two |
+| **Marquee**, **Screenshot** | The logo of the game, and the picture behind the pieces |
+| **Change** | Selects a different profile |
+| **Shadow** | A soft shadow behind the pieces |
+| **Frame on screen** | A light frame around the screenshot. It is gray without a screenshot |
+| **Format**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for the mixes |
 
-At the top of the options is one selection. It tells you exactly what the picture shows:
-
-| Selection | Spine of a box | Label or disc |
-|---|---|---|
-| **My picture** | Your picture from the folder **Spines** | Your picture from the folder **Labels** or **Disc art** |
-| **Cover + logo** | The blurred cover, with the logos or the title | The same |
-| **Empty** or **Cover** | Nothing: only the empty box | The cover, cut to the shape of the label or disc |
-
-![The options of a box: My picture, Cover + logo, and a profile with a plain spine. Then the options of a cartridge with Cover](images/gui-choices.webp)
-
-- Options that your selection does not use are gray, and the text beside the title tells you why.
-- With **My picture**, the window shows how many games have a picture. The other games get **Cover + logo**, with the
-  values that you set there.
-- Some profiles have a plain spine, for example `snes`. Such a spine does not use the options of the background.
-
-### Set the logos
-
-A spine, a label and a disc have space for three logos. The **Logos** section has one line for each logo:
-
-| Line | Logo | Where box3d keeps it |
-|---|---|---|
-| Top | The same logo for all games | In the profile |
-| Game | The marquee of each game | In the marquees folder |
-| Bottom | The same logo for all games | In the profile |
-
-Click **Choose…** to put a logo in the profile. Click **Remove** to delete it. Use the switch to hide a logo
-without a deletion.
-
-**Games without a marquee show** has three selections: **Title**, **Fallback logo** and **Nothing**. The fallback logo
-is one logo for all these games, for example the logo of the console. box3d keeps it in the profile.
-
-### More functions
-
-- **Enlarge** shows the preview in the full window.
-- **Background** changes the color behind the preview. The output stays transparent.
-- **Save log…** writes the messages of the window to a text file. The next render removes them from the window.
-- **A-** and **A+** change the size of the text.
-- **auto** beside **Darken** uses the value from the profile.
-- box3d keeps your options for the next start.
+![A mix without a screenshot](images/gui-mix-pieces.webp)
 
 ---
 

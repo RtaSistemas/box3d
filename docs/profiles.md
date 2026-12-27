@@ -115,45 +115,8 @@ that you did not change.
 
 ## 3. Make a profile with the Designer
 
-You need a picture of an empty box:
-
-- PNG format, with a transparent background
-- not larger than 8192 × 8192 pixels
-- a view that shows the front and the left side of the box
-
-![The Designer tab with the cover selected](images/gui-designer.webp)
-
-1. Start `box3d-gui` and select the **Designer** tab.
-2. Click **New** and select **3D box**, **Cartridge** or **Disc**. You cannot change the type later.
-
-   <img src="images/gui-new.webp" alt="The question: What do you want to make?" width="480">
-
-3. Enter a name. Use only letters, numbers, `-` and `_`. Click **Load image…** and select the picture of the box.
-4. Click **+ Cover**. Drag its four corners to the four corners of the front.
-5. For a box, click **+ Spine**. Drag its four corners to the four corners of the side.
-   A cartridge and a disc have no spine.
-6. In **Cover aspect**, enter the width of the real cover divided by its height. For a DVD, this is 0.717.
-7. Put the three logo spaces in position. Refer to [Position of the logos](#4-position-of-the-logos).
-8. Look at the finished box on the right side. To use a different cover, click **Cover: box3d sample**.
-9. Click **Save**. box3d does not save a box without a spine.
-10. Click **Use in Control** to make boxes with the new profile.
-
-To move the corners in equal steps, turn on **Snap**. **Grid size** is the size of one step.
-
-| Action | Control |
-|---|---|
-| Move the selected piece 1 pixel | Arrow keys |
-| Move the selected piece 10 pixels | Shift + arrow keys |
-| Zoom | Mouse wheel, or **Fit**, **50%**, **100%**, **200%** |
-| Move the view | Space + drag |
-| Remove the selected cover or spine | Delete |
-| Undo, redo | Ctrl+Z, Ctrl+Y |
-
-If the template has rough edges, click **Fix alpha**. This function makes the edges smooth.
-
-box3d asks a question before you lose changes:
-
-<img src="images/gui-question.webp" alt="The question: Save the changes?" width="480">
+The [Designer manual](designer-guide.md) tells you how to make a profile in the window, with a video.
+It describes each step, each button and each field. The rest of this guide is about the files.
 
 ---
 
@@ -164,8 +127,6 @@ The spine has three spaces for logos: **top**, **game** and **bottom**.
 ![The three spaces on the flat spine and on the finished box](images/spine-parts.webp)
 
 box3d keeps the proportions of a logo. The logo becomes smaller or larger until it fits in its space.
-
-![The Designer tab with the game logo selected](images/gui-designer-logos.webp)
 
 The **game** space shows the marquee. For a game without a marquee, the user selects what it shows:
 
@@ -178,11 +139,7 @@ flowchart LR
     C -- nothing --> G[Empty space]
 ```
 
-### Logos on a cartridge or a disc
-
-Without a spine, the three spaces are on the label or on the disc. You can also move them to the left and to the right.
-
-![The Designer tab with the logo spaces of a disc](images/gui-designer-disc.webp)
+Without a spine, the three spaces are on the label or on the disc:
 
 - **game** is for the marquee. box3d uses it with **Cover + logo** (`--art logo`), and not with **Cover**.
 - **top** and **bottom** are for logos that are the same for all games, for example the logo of the console.
