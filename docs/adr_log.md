@@ -16,6 +16,12 @@ Each record tells you the problem, the decision and the result.
 | [009](#adr-009-blend-in-srgb) | Blend in sRGB | In use |
 | [010](#adr-010-imagemagick-is-the-only-image-engine) | ImageMagick is the only image engine | In use |
 | [011](#adr-011-one-graphical-interface) | One graphical interface | In use |
+| [012](#adr-012-cartridges-are-profiles-without-a-spine) | Cartridges are profiles without a spine | In use |
+| [013](#adr-013-each-profile-has-one-type) | Each profile has one type | In use |
+| [014](#adr-014-the-color-of-the-plastic-is-in-the-profile) | The color of the plastic is in the profile | In use |
+| [015](#adr-015-discs-are-the-third-type-of-profile) | Discs are the third type of profile | In use |
+| [016](#adr-016-cartridges-and-discs-have-the-three-logos-of-a-spine) | Cartridges and discs have the three logos of a spine | In use |
+| [017](#adr-017-a-mix-uses-the-finished-pieces) | A mix uses the finished pieces | In use |
 
 ---
 

@@ -199,7 +199,7 @@ EXAMPLES
   # Shadow, reflection and game title
   box3d render -p dvd --shadow --reflection --spine-title
 
-  # Warm color, PNG files, 8 covers at the same time
+  # Blue plastic, PNG files, 8 covers at the same time
   box3d render -p arcade --plastic-color 2f6fd0 -f png -w 8
 
 NEW PROFILES

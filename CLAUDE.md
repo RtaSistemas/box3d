@@ -36,7 +36,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` (uses one `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
-| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`) |
+| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |

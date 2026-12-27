@@ -22,6 +22,7 @@ Thank you for your help. This document tells you how to change box3d and how to 
 | `pytest tests/test_v2.py` | Engine, pipeline, command line. Always do these tests |
 | `pytest tests/visual` | Compares eight boxes with their reference pictures |
 | `pytest tests/test_mix.py` | The mixes: engine, pipeline and command line |
+| `pytest tests/test_docs.py` | The documents: options, links and pictures |
 | `xvfb-run -a pytest tests/test_gui.py` | The window. On a computer with a display, `xvfb-run` is not necessary |
 | `./test_cli_variations.sh` | Starts the command line as a user does |
 | `python tests/run_visual_tests.py --open` | Makes a page with all profiles and options. Examine the pictures yourself |

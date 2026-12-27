@@ -57,6 +57,7 @@ data/
 2. If you have game logos, put them in `data/inputs/marquees/`.
 3. Give each logo the file name of its cover. The extension can be different.
    For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
+4. Do the same with your labels, your disc art and your screenshots. Each one has its own folder.
 
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
@@ -167,7 +168,8 @@ without a deletion.
 ## 4. Use the command line
 
 ```bash
-box3d render --profile <name>    # make the boxes
+box3d render --profile <name>    # make the boxes, the cartridges or the discs
+box3d mix --box <name>           # make one picture with all the pieces of a game
 box3d check --profile <name>     # examine the covers
 box3d profiles list              # show the profiles
 box3d profiles validate          # find the profiles that have a problem
@@ -490,7 +492,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--copy-small <dir>` | Copy the small covers to this folder | Off |

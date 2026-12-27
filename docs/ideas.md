@@ -52,6 +52,7 @@ These functions do not exist. They are possible work for the future.
 
 | Idea | Advantage | Work |
 |---|---|---|
+| More layouts for a mix | A blurred cover behind the pieces, or a wide banner | Medium |
 | Remove borders (`--trim`) | Better result with scanned covers | Small |
 | Spine with the main color of the cover | A different background for the spine | Small |
 | More than one size in one render | A small and a large picture at the same time | Small |

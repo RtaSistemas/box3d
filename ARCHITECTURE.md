@@ -114,7 +114,7 @@ flowchart LR
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
 | `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge or the face of a disc |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
-| `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color |
+| `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color. `soft_blur()` is the blur of the spine, the label and the shadows |
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
 | `engine/mix.py` | `compose_mix()` puts the finished pieces of one game on one picture |
@@ -142,6 +142,9 @@ flowchart TD
     SCREEN --> GROUND["Shadow and reflection (optional)<br/>add_ground()"]
     GROUND --> BOX[/Finished box/]
 ```
+
+A cartridge and a disc have no spine. `build_label()` puts the marquee or the title on a blurred cover, and
+`cover_mask.png` cuts the result to its shape. A real label or real disc art replaces the cover.
 
 **Perspective.** ImageMagick reads the pixels of the initial cover one time only. box3d does not resize the
 cover first, because a second resize removes details.
@@ -311,6 +314,7 @@ classDiagram
         name
         root
         template_path
+        kind
     }
     class ProfileGeometry {
         template_w, template_h
@@ -320,6 +324,7 @@ classDiagram
         cover_fit
         spine_source, spine_source_frac
         spine_color, spine_darken
+        plastic_color
     }
     class Quad {
         tl, tr, br, bl
@@ -329,12 +334,13 @@ classDiagram
     }
     class LogoSlot {
         max_w, max_h
-        center_y
+        center_x, center_y
         rotate
     }
     Profile *-- ProfileGeometry
     Profile *-- SpineLayout
-    ProfileGeometry *-- "2" Quad : spine_quad, cover_quad
+    ProfileGeometry *-- "1..2" Quad : spine_quad, cover_quad
+    ProfileGeometry *-- "0..3" LogoSlot : cover_top, cover_logo, cover_bottom
     SpineLayout *-- "3" LogoSlot : top, game, bottom
 ```
 

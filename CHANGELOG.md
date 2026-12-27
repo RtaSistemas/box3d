@@ -7,6 +7,15 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster:** cartridges with a marquee (approximately 28 %), mixes (20 to 25 %) and boxes with shadow and reflection
+  (15 %). The pictures look the same.
+
+### Corrected
+
+- The guides show `box3d mix` in the list of commands. The list of the decisions is complete.
+
 ---
 
 ## [3.0.10RC] — 2026-12
