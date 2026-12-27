@@ -69,11 +69,11 @@ Each profile has one type (ADR-013), set by its folder: `profiles/boxes/<name>/`
 folder and its own `Form`. Profiles are self-contained directories:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
-- `cover_mask.png` — Optional: white where the cover shows (label shapes; ADR-012)
+- `cover_mask.png` — Optional: white where the cover and the spine show (label shapes, curves of a box; ADR-012)
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
+Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
 
 New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 

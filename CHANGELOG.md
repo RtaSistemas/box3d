@@ -11,6 +11,13 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 - **Size** in the section **Output**, in the **Control** and the **Mix** tab: 100, 75, 50 or 25 % of the width and the
   height. It makes smaller files, mostly for PNG. On the command line, use `--size`.
+- **A new box: `neogeo`**, for the games of the Neo Geo home console. It has a round spine.
+- `cover_mask.png` can also cut the spine of a box, not only the cover.
+
+### Changed
+
+- **The box `ds`:** the edge between the cover and the spine is now at the corner of the plastic. The spine was too narrow
+  and the cover went across the corner. If you changed this profile, box3d keeps your copy.
 
 ---
 

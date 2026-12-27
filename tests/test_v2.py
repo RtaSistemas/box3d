@@ -102,7 +102,7 @@ class TestModels:
 # ===========================================================================
 
 DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba",
-                  "cd", "saturn", "ds", "3ds"]
+                  "cd", "saturn", "ds", "3ds", "neogeo"]
 
 
 class TestRegistry:
@@ -110,6 +110,18 @@ class TestRegistry:
     def test_load_all_builtin_profiles(self):
         reg = ProfileRegistry(PROFILES).load()
         assert set(reg.names()) == {"mvs", "arcade", *DRAWN_PROFILES, *CARTRIDGES, *TestDiscs.NAMES}
+
+    def test_mask_of_a_box_cuts_the_cover_and_the_spine(self):
+        from core.pipeline import _load_mask, load_template
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get("neogeo")
+        base, mask = load_template(p), pixels(load(p.mask_path))[..., 0]
+        out = pixels(compose_cover(solid((300, 300), (255, 255, 255, 255)), p, RenderOptions(darken_alpha=0),
+                                   template_img=base, mask_img=_load_mask(p))).astype(int)
+        assert abs(out - pixels(base).astype(int))[mask == 0].max() <= 1   # no art on the plastic
+        inside = np.s_[:, 10:p.geometry.cover_quad.tr[0] - 2]
+        assert out[inside][mask[inside] == 255][:, 3].min() >= 250         # no hole at the curves or the corner
+        assert (out[1000, 40:140, 0] > 100).all()                          # the spine is there
 
     @pytest.mark.parametrize("name", DRAWN_PROFILES)
     def test_drawn_profile_shows_the_whole_cover(self, name):
@@ -3189,7 +3201,7 @@ class TestCartridges:
         assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
         assert (own[..., 3] == red[..., 3]).all()
 
-    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds"])
+    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo"])
     def test_a_case_has_the_color_that_was_asked_for(self, name):
         """The color is only on the frame: the reflections on the art stay white."""
         from core.pipeline import load_template

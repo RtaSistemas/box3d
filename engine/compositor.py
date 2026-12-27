@@ -42,7 +42,7 @@ def compose_cover(
     Compose a complete 3-D box, a cartridge or a disc, from pre-loaded images.
 
     *title* is written on the spine, or on the label, when there is no *game_logo*.
-    The alpha channel of *mask_img* tells where the cover shows (``None`` = everywhere).
+    The alpha channel of *mask_img* tells where the cover and the spine show (``None`` = everywhere).
     *spine_art* is a picture of the complete spine, which takes the place of the blurred cover.
 
     Pure function: no disk I/O, no side effects.
@@ -141,9 +141,9 @@ def _composite(
         if logos_img is not None:
             with warp(logos_img, tw, th, geom.cover_quad.as_list(), kernel=warp_kernel) as logos:
                 face.composite(logos, operator="over")
-        if mask_img is not None:
-            face.composite(mask_img, operator="dst_in")
         canvas.composite(face, operator="over")
+    if mask_img is not None:
+        canvas.composite(mask_img, operator="dst_in")
 
     template = template_img
     if rgb_matrix:

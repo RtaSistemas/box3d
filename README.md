@@ -12,7 +12,7 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **14 box types, 10 cartridges and 3 discs.** Each one is a profile. You can make your own profiles.
+- **15 box types, 10 cartridges and 3 discs.** Each one is a profile. You can make your own profiles.
 - **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
@@ -101,9 +101,9 @@ Make it in the **Mix** tab, or with `box3d mix`. The [user guide](docs/user-guid
 ## Profiles
 
 There are three types of profiles: boxes, cartridges and discs. Each type has its own folder and its own options.
-These 14 boxes are included:
+These 15 boxes are included:
 
-![The 14 boxes](docs/images/profiles.webp)
+![The 15 boxes](docs/images/profiles.webp)
 
 These 10 cartridges are also included. The label shows your picture, the game logo or the cover:
 

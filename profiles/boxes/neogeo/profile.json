@@ -1,0 +1,81 @@
+{
+  "name": "neogeo",
+  "description": "Neo Geo home cartridge box with a round spine (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1367,
+    "height": 2000
+  },
+  "spine": {
+    "width": 250,
+    "height": 1860
+  },
+  "cover": {
+    "width": 1311,
+    "height": 1860
+  },
+  "spine_quad": {
+    "tl": [
+      6,
+      84
+    ],
+    "tr": [
+      148,
+      28
+    ],
+    "br": [
+      148,
+      1973
+    ],
+    "bl": [
+      6,
+      1918
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      146,
+      35
+    ],
+    "tr": [
+      1223,
+      147
+    ],
+    "br": [
+      1223,
+      1854
+    ],
+    "bl": [
+      146,
+      1964
+    ]
+  },
+  "plastic_color": "#363844",
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_darken": 110,
+  "cover_aspect": 0.705,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 155,
+      "max_h": 242,
+      "center_y": 205,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 165,
+      "max_h": 930,
+      "center_y": 874,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 155,
+      "max_h": 242,
+      "center_y": 1637,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}
