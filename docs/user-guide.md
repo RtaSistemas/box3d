@@ -59,6 +59,10 @@ data/
    For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
 4. Do the same with your labels, your disc art and your screenshots. Each one has its own folder.
 
+If your covers are in subfolders, use the same subfolders for the logos and the other files.
+For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.png`.
+If box3d does not find it there, it uses `marquees/iron-lion.png`.
+
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
 box3d reads WebP, PNG, JPG, BMP and TIFF files. It examines the contents of a file, not only its name.
@@ -193,7 +197,8 @@ flowchart TD
 - `--test` renders one cover to `box3d-test.webp` in the output folder, then stops.
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
-- `--skip-existing` keeps each box that is in the output folder. If you change an option, do not use it.
+- `--skip-existing` keeps each box that is in the output folder. If you replace a cover, box3d makes its box again.
+  If you change an option or a logo, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -247,6 +252,7 @@ These three options do not change such a spine.
 
 The text comes from the file name. box3d removes the parts in brackets:
 `Iron Lion, The (USA) [!].webp` becomes "The Iron Lion".
+It also removes the number that LaunchBox adds: `Iron Lion-01.png` becomes "Iron Lion".
 
 If your files have short names, for example `ironlion.webp`, use a names list:
 
@@ -384,7 +390,7 @@ It is for the profiles without plastic: `snes`, `superfamicom`, `gba`, `cd` and 
 
 **`--warp-kernel`** selects the filter for the perspective. The default filter is the nearest to the initial artwork.
 
-![The four filters, enlarged](images/kernel.webp)
+![The two filters, enlarged](images/kernel.webp)
 
 ---
 
@@ -459,7 +465,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
 | `--plastic-color <RRGGBB>` | Color of the plastic, for cases, cartridges and the ring of a disc | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
-| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no boxes | Off |
@@ -503,7 +509,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
-| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `-s`, `--skip-existing` | Skip the covers that have a mix | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |

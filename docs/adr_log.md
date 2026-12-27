@@ -335,4 +335,5 @@ of profiles must stay separate (ADR-013), and two places with the same options c
 - A new profile operates in a mix without more work.
 - `RenderPipeline` and `MixPipeline` have the same base class. Thus the circuit breaker, **Skip existing** and
   **Cancel** operate the same way.
-- A different layout, for example with a background, is a new function in `engine/mix.py`.
+- There will be no more layouts. ES-DE makes such a picture itself, from the 3D box, the disc or the cartridge, the
+  marquee and the screenshot. The mix of box3d is for other programs, and for games without a screenshot.

@@ -91,7 +91,7 @@ New profiles require **zero code changes** — drop a directory in the folder of
 
 4. **Circuit breaker in pipeline:** Aborts the batch if consecutive errors exceed `_CB_MAX_CONSECUTIVE = 10` OR total errors exceed `max(3, 20% of all covers)` (`_CB_PCT_THRESHOLD`). A small batch therefore stops at the 4th error; single bad files do not abort the run.
 
-5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, robidoux-sharp, mitchell, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
+5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
 
 6. **Path-traversal protection in registry:** Profile names must match `^[a-zA-Z0-9_-]+$` before any filesystem access.
 
@@ -317,7 +317,7 @@ box3d render --profile <name>
   --plastic-color <RRGGBB> Color of the plastic (profile default: plastic_color)
   --cover-fit <mode>      stretch | fit | crop (profile default)
   --spine-source <mode>   left | right | center (profile default)
-  --warp-kernel <kernel>  robidoux | robidoux-sharp | mitchell | catrom (default: robidoux = most faithful; catrom = sharpest)
+  --warp-kernel <kernel>  robidoux | catrom (default: robidoux = most faithful; catrom = sharpest)
   --template-opacity <f>  Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)
   --top-logo <path>       Override path to top spine logo
   --bottom-logo <path>    Override path to bottom spine logo
@@ -325,7 +325,7 @@ box3d render --profile <name>
   --labels-dir <dir>      Real labels that replace the cover on cartridges (default: data/inputs/labels)
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
-  --skip-existing         Skip already-rendered files
+  --skip-existing         Skip already-rendered files, except when the cover is newer than its picture
   --dry-run               Validate inputs without rendering
   --test [GAME]           Render one cover to box3d-test.* in the output directory and stop
   --no-rotate             Disable logo rotation on spine

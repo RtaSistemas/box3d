@@ -99,7 +99,8 @@ OPTIONS OF "RENDER"
         --discs-dir <dir>      Folder with the real art, for discs only
                                (default: data/inputs/discs)
     -f, --output-format <fmt>  webp or png (default: webp)
-    -s, --skip-existing        Skip each cover that already has a box
+    -s, --skip-existing        Skip each cover that already has a box. A cover that
+                               is newer than its box is not skipped
 
   Cover and box
     -c, --cover-fit <mode>     stretch, fit or crop (default: set by the profile)
@@ -108,7 +109,7 @@ OPTIONS OF "RENDER"
         --plastic-color <RRGGBB>  Color of the plastic, for cases, cartridges
                                and the ring of a disc (default: set by the profile)
         --template-opacity <n> Strength of the box template, 0.0 to 1.0 (default: 1.0)
-        --warp-kernel <name>   robidoux, robidoux-sharp, mitchell or catrom
+        --warp-kernel <name>   robidoux or catrom
                                (default: robidoux; catrom is the sharpest)
         --shadow               Add a soft shadow on the ground
         --reflection           Add a reflection below the box

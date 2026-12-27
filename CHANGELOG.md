@@ -13,6 +13,11 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
 
+### Removed
+
+- **The filters `robidoux-sharp` and `mitchell`** of `--warp-kernel`. Their pictures were almost the same as those of
+  the default filter. If your script uses one of them, remove the option. The window changes to the default filter.
+
 ### Changed
 
 - **Faster:** cartridges with a marquee (approximately 28 %), mixes (20 to 25 %) and boxes with shadow and reflection
@@ -20,6 +25,10 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 
 ### Corrected
 
+- **Logos in subfolders.** box3d now finds a marquee, a label, disc art or a screenshot in the same subfolder as the cover.
+  ES-DE uses such folders. If there is no file in the subfolder, box3d uses the main folder, as before.
+- **Skip existing** makes a box again when you replaced its cover. Before, the old box stayed.
+- A title does not show the number that LaunchBox adds to its files: `Super Mario World-01` becomes "Super Mario World".
 - The guides show `box3d mix` in the list of commands. The list of the decisions is complete.
 - The user guide tells you when a cartridge or a disc shows the cover, and when it shows a blurred cover.
 
