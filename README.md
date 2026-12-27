@@ -22,6 +22,9 @@ You can use a desktop window or the command line.
 
 ![The Control tab of the desktop window](docs/images/gui-control.webp)
 
+**Videos:** [the complete guide](docs/videos/box3d-user-guide.mp4) and
+[make your own profile](docs/videos/box3d-designer.mp4). They have voice and subtitles in English.
+
 ---
 
 ## Download
@@ -82,7 +85,7 @@ box3d render -p dvd --skip-existing                        # make only the new b
 box3d mix --box snes --cartridge snes-cart                 # one picture with all the pieces of a game
 ```
 
-The [user guide](docs/user-guide.md) shows each option with a picture.
+The [user manual](docs/user-guide.md) shows each option with a picture.
 
 ---
 
@@ -111,7 +114,7 @@ These 3 discs are also included: CD, DVD or Blu-ray, and the disc of 80 mm:
 ![A CD, a DVD and a small disc](docs/images/discs.webp)
 
 You can make a profile in the **Designer** tab. No code is necessary.
-Refer to the [profile guide](docs/profiles.md).
+Refer to the [Designer manual](docs/designer-guide.md).
 
 ![The Designer tab, with the drawing and the finished box](docs/images/gui-designer.webp)
 
@@ -155,8 +158,9 @@ But it also needs the Wand package: `pip install Wand`.
 
 | Document | Contents |
 |---|---|
-| [User guide](docs/user-guide.md) | The window, the commands, all options, solutions to problems |
-| [Profile guide](docs/profiles.md) | How to make a box type, `profile.json` reference |
+| [User manual](docs/user-guide.md) | The window, the commands, all options, solutions to problems. With a [video](docs/videos/box3d-user-guide.mp4) |
+| [Designer manual](docs/designer-guide.md) | How to make your own box, cartridge or disc. With a [video](docs/videos/box3d-designer.mp4) |
+| [Profile guide](docs/profiles.md) | Included profiles, files of a profile, `profile.json` reference |
 | [Architecture](ARCHITECTURE.md) | How the code operates, with diagrams |
 | [Contributing](CONTRIBUTING.md) | Tests, rules for the code, how to make a release |
 | [Decisions](docs/adr_log.md) | Why the program is as it is |
