@@ -865,7 +865,7 @@ class TestControl:
         tab._forms["cartridge"].make.set(False)
         tab._forms["box"].make.set(True)
         tab._forms["cartridge"].blur.set("20")
-        tab._labels_var.set("")
+        tab._art_vars["cartridge"].set("")
         tab._show_kind("box")
 
     def test_each_type_has_its_profile_and_options(self, app, both):
@@ -873,12 +873,14 @@ class TestControl:
         assert (tab._kind, tab._profile.name) == ("cartridge", "nes-cart")
         assert tab._bar.head.cget("text") == "2 covers: 2 boxes, 2 cartridges"
         assert not tab._right["box"].winfo_ismapped() and tab._path_rows["Labels"].winfo_manager()
+        assert not tab._path_rows["Spines"].winfo_manager()
         assert set(tab._logo_rows["cartridge"]) == {"top", "game", "fallback", "bottom"}
         tab._form.blur.set("44")
         tab._show_kind("box")
         self.settle(app, tab)
         assert tab._profile.name == "mvs" and tab._form.blur.get() == "20"
         assert tab._right["box"].winfo_ismapped() and not tab._path_rows["Labels"].winfo_manager()
+        assert tab._path_rows["Spines"].winfo_manager() and tab._build_pipeline().art_dir.name == "spines"
         assert tab._path_rows["Outputbox"].winfo_manager() and not tab._path_rows["Outputcartridge"].winfo_manager()
         cart = tab._build_pipeline(tab._forms["cartridge"])
         assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
@@ -889,21 +891,21 @@ class TestControl:
         shutil.copytree(PROFILES / "discs" / "cd-disc", tmp_path / "profiles" / "discs" / "cd-disc")
         (tmp_path / "art").mkdir()
         tab.reload_profiles(select="cd-disc")
-        tab._discs_var.set(str(tmp_path / "art"))
+        tab._art_vars["disc"].set(str(tmp_path / "art"))
         tab._form.output.set(str(tmp_path / "discs"))
         try:
             self.settle(app, tab)
             assert tab._bar.head.cget("text") == "2 covers: 2 boxes, 2 cartridges, 2 discs"
             assert tab._path_rows["Disc art"].winfo_manager() and not tab._path_rows["Labels"].winfo_manager()
             disc, cart = tab._build_pipeline(), tab._build_pipeline(tab._forms["cartridge"])
-            assert disc.labels_dir == tmp_path / "art" and cart.labels_dir != disc.labels_dir
+            assert disc.art_dir == tmp_path / "art" and cart.art_dir != disc.art_dir
             assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"top", "game", "fallback", "bottom"}
             self.render(app, tab)
             assert (tmp_path / "discs" / "a.webp").is_file()
             assert tab._bar.head.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"
         finally:
             tab._forms["disc"].make.set(False)
-            tab._discs_var.set("")
+            tab._art_vars["disc"].set("")
             tab._show_kind("cartridge")
 
     def test_color_of_the_plastic(self, app, both, tmp_path, monkeypatch):
@@ -991,7 +993,7 @@ class TestControl:
         tab, labels = both, tmp_path / "labels"
         labels.mkdir()
         (labels / "a.webp").write_bytes(b"not an image")
-        tab._labels_var.set(str(labels))
+        tab._art_vars["cartridge"].set(str(labels))
         self.render(app, tab)
         assert list(tab._failed) == [("cartridge", "a")] and self.rows(tab)["a.webp"] == "failed"
         (labels / "a.webp").unlink()

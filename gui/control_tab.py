@@ -55,6 +55,7 @@ from .widgets import (                               # noqa: E402
 log = logging.getLogger(__name__)
 
 _SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
+_ART          = {"box": "Spines", "cartridge": "Labels", "disc": "Disc art"}   # the folder with the real art
 _SAMPLE_LOGO  = Path(__file__).with_name("sample_logo.webp")
 _IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
 
@@ -116,7 +117,7 @@ class ControlTab:
         # Covers copied to the folder while the window is open appear when the user comes back to it.
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and self._scan(), add="+")
-        for var in (self._marquees_var, self._labels_var, self._discs_var, self._names_var, self._warp_kernel_var,
+        for var in (self._marquees_var, *self._art_vars.values(), self._names_var, self._warp_kernel_var,
                     *(var for form in self._forms.values() for var in form.variables)):
             var.trace_add("write", self._request_preview)
         for form in self._forms.values():
@@ -139,8 +140,10 @@ class ControlTab:
         # For all types
         self._covers_var   = text(value=str(_DATA / "inputs" / "covers"))
         self._marquees_var = text(value=str(_DATA / "inputs" / "marquees"))
-        self._labels_var   = text(value=str(_DATA / "inputs" / "labels"))
-        self._discs_var    = text(value=str(_DATA / "inputs" / "discs"))
+        # The folder with the real art of each type
+        self._art_vars     = {"box":       text(value=str(_DATA / "inputs" / "spines")),
+                              "cartridge": text(value=str(_DATA / "inputs" / "labels")),
+                              "disc":      text(value=str(_DATA / "inputs" / "discs"))}
         self._names_var    = text()
 
         self._format_var      = text(value="webp")
@@ -153,8 +156,9 @@ class ControlTab:
         self._saved = {
             "covers_dir":    self._covers_var,
             "marquees_dir":  self._marquees_var,
-            "labels_dir":    self._labels_var,
-            "discs_dir":     self._discs_var,
+            "spines_dir":    self._art_vars["box"],
+            "labels_dir":    self._art_vars["cartridge"],
+            "discs_dir":     self._art_vars["disc"],
             "title_names":   self._names_var,
             "workers":       self._workers_var,
             "output_format": self._format_var,
@@ -189,8 +193,7 @@ class ControlTab:
             ("Covers",     self._covers_var,   browse_folder),
             *(("Output",   form.output,        browse_folder) for form in self._forms.values()),
             ("Marquees",   self._marquees_var, browse_folder),
-            ("Labels",     self._labels_var,   browse_folder),
-            ("Disc art",   self._discs_var,    browse_folder),
+            *((label,      self._art_vars[kind], browse_folder) for kind, label in _ART.items()),
             ("Names list", self._names_var,    self._browse_names),
         ]:
             kind = next((f.kind for f in self._forms.values() if f.output is var), "")
@@ -470,8 +473,7 @@ class ControlTab:
             self._right[other].grid() if other == kind else self._right[other].grid_remove()
         for line in self._path_rows.values():
             line.pack_forget()
-        art = {"cartridge": ["Labels"], "disc": ["Disc art"]}.get(kind, [])
-        for label in ("Covers", f"Output{kind}", "Marquees", *art, "Names list"):
+        for label in ("Covers", f"Output{kind}", "Marquees", _ART[kind], "Names list"):
             self._path_rows[label].pack(fill="x", padx=10, pady=4)
         self._darken[kind].refresh()    # "auto" has another value now
         self._show_color(self._forms[kind])
@@ -763,7 +765,7 @@ class ControlTab:
 
         names    = self._names_var.get().strip()
         marquees = self._marquees_var.get().strip()
-        labels   = (self._discs_var if form.kind == "disc" else self._labels_var).get().strip()
+        art      = self._art_vars[form.kind].get().strip()
         options  = RenderOptions(
             blur_radius      = number(form.blur, 0, 100, "Blur must be a number from 0 to 100."),
             darken_alpha     = None if or_profile(form.darken) is None else number(
@@ -794,7 +796,7 @@ class ControlTab:
             logo_paths   = {slot: _auto_logo(assets, f"logo_{slot}")
                             for slot in ("top", "bottom") if form.logos[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
-            labels_dir   = Path(labels) if labels and profile.uses_labels else None,
+            art_dir      = Path(art) if art else None,
             no_game_logo = not form.logos["game"].get(),
             only         = only,
         )

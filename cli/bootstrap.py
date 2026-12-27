@@ -74,6 +74,7 @@ def _bootstrap_data_dir() -> None:
           inputs/
             covers/      <- drop cover images here
             marquees/    <- optional per-cover game marquees
+            spines/      <- optional per-cover spines, for boxes
             labels/      <- optional per-cover labels, for cartridges
             discs/       <- optional per-cover art, for discs
             screenshots/ <- optional per-cover screenshots, for mixes
@@ -87,6 +88,7 @@ def _bootstrap_data_dir() -> None:
     for sub in (
         "inputs/covers",
         "inputs/marquees",
+        "inputs/spines",
         "inputs/labels",
         "inputs/discs",
         "inputs/screenshots",

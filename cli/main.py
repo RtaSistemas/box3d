@@ -87,6 +87,9 @@ The program with windows is box3d-gui. It also has the profile editor.
                         help="Folder with the covers (default: data/inputs/covers)")
     shared.add_argument("--marquees-dir", type=str,
                         help="Folder with the game logos (default: data/inputs/marquees)")
+    shared.add_argument("--spines-dir", type=str,
+                        help="Folder with pictures of complete spines, for boxes. A spine is used for the cover with "
+                             "the same file name (default: data/inputs/spines)")
     shared.add_argument("--labels-dir", type=str,
                         help="Folder with real labels for cartridges. A label replaces the cover with the "
                              "same file name (default: data/inputs/labels)")
@@ -268,7 +271,8 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
 
 # Options for only one type of profile: attribute of the arguments → option
 _ONLY_FOR = {
-    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate"},
+    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
+                  "spines_dir": "--spines-dir"},
     "cartridge": {"labels_dir": "--labels-dir"},
     "disc":      {"discs_dir": "--discs-dir"},
 }
@@ -326,8 +330,9 @@ def _pipeline(
     """The work for one profile.  *logos*: files that replace the top and the bottom logo."""
     from core.pipeline import RenderPipeline
 
-    # Real art of a disc or real labels; a box uses neither.
-    art = (args.discs_dir, "discs") if profile.kind == "disc" else (args.labels_dir, "labels")
+    own_art, folder = {"box":       (args.spines_dir, "spines"),
+                       "cartridge": (args.labels_dir, "labels"),
+                       "disc":      (args.discs_dir,  "discs")}[profile.kind]
     fixed = not (args.no_logos or args.no_fixed_logos)
     return RenderPipeline(
         profile        = profile,
@@ -337,7 +342,7 @@ def _pipeline(
         logo_paths     = {slot: (Path(own) if own else _auto_logo(profile.root / "assets", f"logo_{slot}"))
                           if fixed else None for slot, own in logos.items()},
         marquees_dir   = _marquees_dir(args),
-        labels_dir     = Path(art[0]) if art[0] else _DATA / "inputs" / art[1],
+        art_dir        = Path(own_art) if own_art else _DATA / "inputs" / folder,
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,

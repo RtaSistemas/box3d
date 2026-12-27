@@ -2696,7 +2696,7 @@ class TestFilesInSubfolders:
 
         def render(labels):
             return RenderPipeline(profile, folders / "covers", folders / "out", RenderOptions(),
-                                  marquees_dir=folders / "none", labels_dir=labels).render_preview(str(Path("USA") / "Game"))
+                                  marquees_dir=folders / "none", art_dir=labels).render_preview(str(Path("USA") / "Game"))
         assert render(folders / "marquees") != render(None)
 
     def test_skip_existing_makes_a_replaced_cover_again(self, folders):
@@ -2713,6 +2713,74 @@ class TestFilesInSubfolders:
         os.utime(folders / "covers" / "USA" / "Game.webp", (box.stat().st_mtime + 5,) * 2)
         again = run()
         assert (again.succeeded, again.skipped) == (1, 3)
+
+
+class TestRealSpines:
+    """A picture of the complete spine takes the place of the blurred cover and of the logos."""
+
+    RED, GREEN, BLUE, WHITE = (200, 0, 0, 255), (0, 200, 0, 255), (0, 0, 200, 255), (255, 255, 255, 255)
+
+    def spine(self, tmp_path, monkeypatch, art, name="dvd", options=None, **kwargs):
+        """The flat spine of one box.  *art*: the upper part is green, the lower part is blue."""
+        from core.pipeline import RenderPipeline
+        from engine import compositor
+        for folder in ("covers", "spines", "marquees"):
+            (tmp_path / folder).mkdir(exist_ok=True)
+        solid((700, 1000), self.RED).save(filename=str(tmp_path / "covers" / "Game.png"))
+        solid((300, 100), self.WHITE).save(filename=str(tmp_path / "marquees" / "Game.png"))
+        if art is not None:
+            art.save(filename=str(tmp_path / "spines" / "game.png"))
+        strips, build = [], compositor.build_spine
+        monkeypatch.setattr(compositor, "build_spine", lambda **k: strips.append(build(**k)) or strips[-1])
+        logos = {slot: tmp_path / "marquees" / "Game.png" for slot in ("top", "bottom")}
+        RenderPipeline(ProfileRegistry(PROFILES).load().get(name), tmp_path / "covers", tmp_path / "out",
+                       options or RenderOptions(spine_title=True), logo_paths=logos,
+                       marquees_dir=tmp_path / "marquees", art_dir=tmp_path / "spines", **kwargs).render_test()
+        return pixels(strips[0]).astype(int) if strips else None
+
+    def two_colors(self, w, h, on_its_side=False):
+        img = solid((w, h), self.GREEN)
+        if on_its_side:   # the top of a spine is at the left when the text reads from left to right
+            img.composite(solid((w - w // 2, h), self.BLUE), left=w // 2, top=0)
+        else:
+            img.composite(solid((w, h - h // 2), self.BLUE), left=0, top=h // 2)
+        return img
+
+    @pytest.mark.parametrize("name", ["dvd", "snes", "mvs"])
+    @pytest.mark.parametrize("size, side", [((60, 800), False), ((140, 700), False), ((800, 60), True)])
+    def test_it_fills_the_spine_without_logos(self, tmp_path, monkeypatch, name, size, side):
+        out = self.spine(tmp_path, monkeypatch, self.two_colors(*size, on_its_side=side), name)
+        half = out.shape[0] // 2
+        assert (abs(out[:half - 40] - self.GREEN) <= 3).all() and (abs(out[half + 40:] - self.BLUE) <= 3).all()
+
+    def test_without_a_picture_the_spine_is_as_before(self, tmp_path, monkeypatch):
+        out = self.spine(tmp_path, monkeypatch, None)
+        assert (out[..., :3] > 250).all(axis=2).any() and out[10, 10, 0] < 150   # the marquee, on the dark cover
+
+    def test_the_cover_shows_behind_a_transparent_part(self, tmp_path, monkeypatch):
+        out = self.spine(tmp_path, monkeypatch, solid((60, 800), (0, 0, 0, 0)))
+        assert (out[..., 3] == 255).all() and out[..., 0].max() > 20
+
+    def test_no_spine_does_not_read_it(self, tmp_path, monkeypatch):
+        (tmp_path / "spines").mkdir()
+        (tmp_path / "spines" / "game.webp").write_bytes(b"not an image")
+        assert self.spine(tmp_path, monkeypatch, None, options=RenderOptions(no_spine=True)) is None
+        with pytest.raises(ValueError, match="game.webp"):
+            self.spine(tmp_path, monkeypatch, None)
+
+    def test_the_command_line_uses_the_folder(self, tmp_path, monkeypatch):
+        from cli import main as cli
+        monkeypatch.setattr(cli, "_DATA", tmp_path)
+        seen = []
+        monkeypatch.setattr(cli, "_run", lambda args, pipeline: seen.append(pipeline) or 0)
+        (tmp_path / "inputs" / "covers").mkdir(parents=True)
+        registry = ProfileRegistry(PROFILES).load()
+        cli.cmd_render(cli.build_parser().parse_args(["render", "-p", "dvd"]), registry)
+        cli.cmd_render(cli.build_parser().parse_args(["render", "-p", "dvd", "--spines-dir", "x"]), registry)
+        cli.cmd_mix(cli.build_parser().parse_args(["mix", "--box", "dvd", "--cartridge", "snes-cart"]), registry)
+        inputs = tmp_path / "inputs"
+        assert [p.art_dir for p in seen[:2]] == [inputs / "spines", Path("x")]
+        assert [p.art_dir for p in seen[2].pieces] == [inputs / "spines", inputs / "labels"]
 
 
 class TestCoreForTheGui:
@@ -2947,6 +3015,8 @@ class TestProfileTypes:
         ("cd-disc", ["--top-logo", str(ASSETS / "logo_top.png")], False),
         ("mvs", ["--labels-dir", "x"], True), ("mvs", ["--no-spine"], False),
         ("cd-disc", ["--discs-dir", "x"], False), ("cd-disc", ["--labels-dir", "x"], True), ("cd-disc", ["--no-spine"], True),
+        ("mvs", ["--spines-dir", "x"], False), ("snes-cart", ["--spines-dir", "x"], True),
+        ("cd-disc", ["--spines-dir", "x"], True),
         ("mvs", ["--discs-dir", "x"], True), ("snes-cart", ["--discs-dir", "x"], True)])
     def test_options_of_the_other_type_are_refused(self, tmp_path, caplog, profile, option, refused):
         from cli.main import build_parser, cmd_render
@@ -3033,7 +3103,7 @@ class TestDiscs:
             (tmp_path / folder).mkdir()
         solid((900, 900), self.BLUE).save(filename=str(tmp_path / "art" / "GAME.png"))
         solid((400, 100), (255, 255, 255, 255)).save(filename=str(tmp_path / "marquees" / "game.png"))
-        out = self.render(tmp_path, labels_dir=tmp_path / "art")
+        out = self.render(tmp_path, art_dir=tmp_path / "art")
         assert out[1200, 820, 2] > 180 and out[1200, 820, 0] < 90
         assert not (out[100:560, 500:1100, :3].min(axis=2) > 240).any()   # no marquee on it
 
@@ -3081,7 +3151,7 @@ class TestCartridges:
         from core.pipeline import _load_mask, load_template, template_problem
         from engine.compositor import compose_cover
         p = self.profile(name)
-        assert p.geometry.spine_quad is None and p.uses_labels and template_problem(p) is None
+        assert p.geometry.spine_quad is None and template_problem(p) is None
         template = load_template(p)
         out  = pixels(compose_cover(solid((400, 400), self.RED), p, RenderOptions(),
                                     template_img=template, mask_img=_load_mask(p))).astype(int)
@@ -3244,7 +3314,7 @@ class TestCartridges:
         (tmp_path / "labels").mkdir()
         solid((1000, 450), self.RED).save(filename=str(tmp_path / "labels" / "iron lion (usa).png"))
         for name in ("snes-cart", "cd-disc"):
-            pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=logos, labels_dir=tmp_path / "labels")
+            pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=logos, art_dir=tmp_path / "labels")
             assert self.spot(pipe, 1) is None and self.spot(pipe, 2) is None
 
     def test_a_profile_without_the_spaces_gets_the_default_ones(self):
@@ -3279,10 +3349,8 @@ class TestCartridges:
         labels = tmp_path / "labels"
         labels.mkdir()
         solid((1000, 450), self.BLUE).save(filename=str(labels / "iron lion (usa).png"))
-        out = self.label(self.pipeline(tmp_path, "snes-cart", (700, 1000), labels_dir=labels))
+        out = self.label(self.pipeline(tmp_path, "snes-cart", (700, 1000), art_dir=labels))
         assert (out[..., 2] > 180).all() and (out[..., 0] < 60).all()               # no title on it
-        # A box has a spine: it always shows the cover.
-        assert self.pipeline(tmp_path, "dvd", (700, 1000), labels_dir=labels)._labels == {}
 
     def test_batch_and_spine_options(self, tmp_path):
         options = RenderOptions(workers=2, no_spine=True, no_rotate=True, shadow=True, reflection=True)

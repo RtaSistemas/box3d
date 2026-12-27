@@ -248,11 +248,6 @@ class Profile:
         """Optional: the reflections on the plastic.  They keep their color when the plastic changes."""
         return self.root / "light.png"
 
-    @property
-    def uses_labels(self) -> bool:
-        """True when a real label, or the real art of a disc, can replace the cover."""
-        return self.kind != "box"
-
     def needs_logo(self, width: int, height: int) -> bool:
         """True when the game logo goes over the blurred cover.  On a disc, the hole would cut the title."""
         geom = self.geometry

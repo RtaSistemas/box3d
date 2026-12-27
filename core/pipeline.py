@@ -695,7 +695,7 @@ class RenderPipeline(_Batch):
         options:      RenderOptions,
         logo_paths:     dict[str, Path | None] | None = None,
         marquees_dir:   Path | None = None,
-        labels_dir:     Path | None = None,       # real labels, or the real art of discs
+        art_dir:        Path | None = None,       # the real art: spines of boxes, labels of cartridges, discs
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
@@ -705,7 +705,7 @@ class RenderPipeline(_Batch):
         self.profile      = profile
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
-        self.labels_dir   = labels_dir
+        self.art_dir      = art_dir
         self._marquees_explicit  = marquees_dir is not None
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
         self._skip_game_logo   = no_logos or no_game_logo
@@ -760,9 +760,9 @@ class RenderPipeline(_Batch):
         return _index_assets(self.marquees_dir)
 
     @cached_property
-    def _labels(self) -> dict[str, Path]:
-        used = self.labels_dir is not None and self.profile.uses_labels
-        return _index_assets(self.labels_dir) if used else {}
+    def _art(self) -> dict[str, Path]:
+        used = self.art_dir is not None and not (self.profile.kind == "box" and self.options.no_spine)
+        return _index_assets(self.art_dir) if used else {}
 
     @cached_property
     def _mask(self) -> Image | None:
@@ -813,11 +813,17 @@ class RenderPipeline(_Batch):
         """Read one cover with its game logo or title and build the box."""
         from engine.compositor import compose_cover
 
-        # --- Disk read: cover + game logo (OOM Hardened) ---
+        # --- Disk read: cover + real art + game logo (OOM Hardened) ---
         rel           = cover_path.relative_to(self.covers_dir)
-        label         = _asset_of(self._labels, rel)
-        with_logo     = label is None and not self._skip_game_logo   # a real label has it already
-        cover_img     = _safe_open(label or cover_path)
+        art           = _asset_of(self._art, rel)
+        with_logo     = art is None and not self._skip_game_logo   # the real art has it already
+        try:
+            art_img   = _safe_open(art) if art else None
+        except Exception as exc:
+            raise ValueError(f"{art}: {str(exc).strip()}") from exc
+        # The art of a box is its spine; a label or a disc takes the place of the cover.
+        is_spine      = self.profile.kind == "box"
+        cover_img     = _safe_open(cover_path) if art_img is None or is_spine else art_img
         game_logo_img = self._load_game_logo(rel) if with_logo else None
 
         title = None
@@ -830,11 +836,12 @@ class RenderPipeline(_Batch):
             profile      = self.profile,
             options      = self.options,
             game_logo    = game_logo_img,
-            top_logo     = None if label else self._top_logo,
-            bottom_logo  = None if label else self._bottom_logo,
+            top_logo     = None if art else self._top_logo,
+            bottom_logo  = None if art else self._bottom_logo,
             template_img = self._template,
             title        = title,
             mask_img     = self._mask,
+            spine_art    = art_img if is_spine else None,
         )
 
     def _validate(self) -> list[str]:

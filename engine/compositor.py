@@ -36,12 +36,14 @@ def compose_cover(
     template_img: Image | None = None,
     title:        str | None = None,
     mask_img:     Image | None = None,
+    spine_art:    Image | None = None,
 ) -> Image:
     """
     Compose a complete 3-D box, a cartridge or a disc, from pre-loaded images.
 
     *title* is written on the spine, or on the label, when there is no *game_logo*.
     The alpha channel of *mask_img* tells where the cover shows (``None`` = everywhere).
+    *spine_art* is a picture of the complete spine, which takes the place of the blurred cover.
 
     Pure function: no disk I/O, no side effects.
     Returns the final composited RGBA image.
@@ -61,7 +63,7 @@ def compose_cover(
 
     spine_strip: Image | None = None
     if geom.spine_quad is not None and not options.no_spine:
-        if game_logo is None and title:
+        if game_logo is None and title and spine_art is None:
             game_logo = _title_for(
                 layout.game, title, options,
                 # On a plain spine, dark or white letters stand out without an outline.
@@ -77,6 +79,7 @@ def compose_cover(
             game_logo    = game_logo,
             top_logo     = top_logo,
             bottom_logo  = bottom_logo,
+            art          = spine_art,
         )
 
     if profile.needs_logo(*cover_img.size):
