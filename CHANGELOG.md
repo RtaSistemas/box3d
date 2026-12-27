@@ -7,6 +7,12 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.0.10] — 2026-12
+
+This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
+
 ### Changed
 
 - **Faster:** cartridges with a marquee (approximately 28 %), mixes (20 to 25 %) and boxes with shadow and reflection
@@ -15,6 +21,7 @@ The entries for version 3.0.7RC and older keep their initial text.
 ### Corrected
 
 - The guides show `box3d mix` in the list of commands. The list of the decisions is complete.
+- The user guide tells you when a cartridge or a disc shows the cover, and when it shows a blurred cover.
 
 ---
 
@@ -651,7 +658,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...HEAD
+[3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.0.10_box3d
 [3.0.10RC]:   https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...v3.0.10RC_box3d
 [3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d
 [3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
