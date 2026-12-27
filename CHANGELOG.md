@@ -13,6 +13,12 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
 
+### Added
+
+- **Your own spines.** Put pictures of complete spines in the new folder `data/inputs/spines/`, with the file names of the
+  covers. box3d uses them in place of the blurred cover and the logos. In the window, the folder is **Spines** below
+  **Paths**. On the command line, it is `--spines-dir`. Games without a picture do not change.
+
 ### Removed
 
 - **The filters `robidoux-sharp` and `mitchell`** of `--warp-kernel`. Their pictures were almost the same as those of

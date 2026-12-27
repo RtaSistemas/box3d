@@ -194,6 +194,7 @@ data/
 ├── inputs/
 │   ├── covers/     ← Input .webp/.png/.jpg cover images
 │   ├── marquees/   ← Optional per-game spine logos
+│   ├── spines/     ← Optional pictures of complete spines, for boxes
 │   ├── labels/     ← Optional real labels, for cartridges
 │   ├── discs/      ← Optional real art, for discs
 │   └── screenshots/ ← Optional screenshots, for mixes
@@ -322,6 +323,7 @@ box3d render --profile <name>
   --top-logo <path>       Override path to top spine logo
   --bottom-logo <path>    Override path to bottom spine logo
   --marquees-dir <dir>    Per-game marquee directory (default: data/inputs/marquees)
+  --spines-dir <dir>      Real spines that replace the blurred cover and the logos on boxes (default: data/inputs/spines)
   --labels-dir <dir>      Real labels that replace the cover on cartridges (default: data/inputs/labels)
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
@@ -339,7 +341,8 @@ box3d render --profile <name>
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)
 
-The options of the spine are refused for cartridges and discs. --labels-dir is only for cartridges, --discs-dir only for discs.
+The options of the spine are refused for cartridges and discs. --spines-dir is only for boxes, --labels-dir only for
+cartridges, --discs-dir only for discs: the three are `art_dir` of `RenderPipeline` (ADR-018).
 A profile has one color option: --plastic-color when it has a plastic_color, --rgb when it does not (ADR-014).
 Load templates with `load_template()` (`core/pipeline.py`): it paints the plastic.
 

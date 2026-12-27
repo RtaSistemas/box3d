@@ -22,6 +22,7 @@ Each record tells you the problem, the decision and the result.
 | [015](#adr-015-discs-are-the-third-type-of-profile) | Discs are the third type of profile | In use |
 | [016](#adr-016-cartridges-and-discs-have-the-three-logos-of-a-spine) | Cartridges and discs have the three logos of a spine | In use |
 | [017](#adr-017-a-mix-uses-the-finished-pieces) | A mix uses the finished pieces | In use |
+| [018](#adr-018-a-box-can-have-a-real-spine) | A box can have a real spine | In use |
 
 ---
 
@@ -337,3 +338,24 @@ of profiles must stay separate (ADR-013), and two places with the same options c
   **Cancel** operate the same way.
 - There will be no more layouts. ES-DE makes such a picture itself, from the 3D box, the disc or the cartridge, the
   marquee and the screenshot. The mix of box3d is for other programs, and for games without a screenshot.
+
+---
+
+## ADR-018: A box can have a real spine
+
+**Date:** 2026-12
+
+**Problem.** Some users have pictures of complete spines for many games. box3d could only build a spine from the cover
+and the logos. A profile with a very large logo space gave the same result, but it used the folder of the marquees.
+
+**Decision.**
+
+- Each type has one folder for its real art: spines for boxes, labels for cartridges, and disc art for discs.
+  In the code, this is one value, `art_dir`, because a profile has only one type (ADR-013).
+- Real art has priority for each game. box3d does not draw logos or a title on it.
+- The picture fills the spine without a cut. A picture that lies on its side is turned clockwise.
+
+**Result.**
+
+- The profiles do not change, and there is no option for the proportions or for the direction.
+- A mix uses the real spines without more work, because it uses the finished pieces (ADR-017).

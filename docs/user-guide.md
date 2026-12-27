@@ -42,6 +42,7 @@ data/
 ├── inputs/
 │   ├── covers/       your covers
 │   ├── marquees/     your game logos (optional)
+│   ├── spines/       your pictures of complete spines (optional)
 │   ├── labels/       your cartridge labels (optional)
 │   ├── discs/        your disc art (optional)
 │   └── screenshots/  your screenshots, for mixes (optional)
@@ -57,7 +58,7 @@ data/
 2. If you have game logos, put them in `data/inputs/marquees/`.
 3. Give each logo the file name of its cover. The extension can be different.
    For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
-4. Do the same with your labels, your disc art and your screenshots. Each one has its own folder.
+4. Do the same with your spines, your labels, your disc art and your screenshots. Each one has its own folder.
 
 If your covers are in subfolders, use the same subfolders for the logos and the other files.
 For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.png`.
@@ -85,7 +86,7 @@ Start `box3d-gui`. The window has three tabs:
 | Area | Function |
 |---|---|
 | 1. Make | The profile of the box, of the cartridge and of the disc. The switches select what to make |
-| 2. Paths | The folders for covers, output, marquees, labels and disc art, and the optional names list |
+| 2. Paths | The folders for covers, output, marquees, spines, labels and disc art, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
 | 4. Preview | The finished box, cartridge or disc of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
@@ -198,7 +199,7 @@ flowchart TD
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
 - `--skip-existing` keeps each box that is in the output folder. If you replace a cover, box3d makes its box again.
-  If you change an option or a logo, do not use it.
+  If you change an option, a logo, a spine or a label, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -243,6 +244,20 @@ These three options do not change such a spine.
 - `--top-logo` and `--bottom-logo` use a different file for this render. The profile does not change.
 - `--no-rotate` keeps the logos upright.
 - `--no-spine` shows the box without the spine artwork. The template keeps its own edges and colors.
+
+### Your own spines
+
+If you have pictures of complete spines, put them in `data/inputs/spines/`, with the file names of the covers.
+box3d then uses your picture in place of the blurred cover, the logos and the title.
+
+![A picture of a spine, and the box without it and with it](images/spines.webp)
+
+- A game without a picture gets the usual spine, with its marquee or its title.
+- The picture fills the full spine. A small difference in the proportions is not visible.
+- The picture can be upright or on its side. box3d turns a picture on its side: the left end goes to the top.
+- `--no-spine` does not show your picture. `--blur-radius` and `--darken` do not change it.
+- `--spines-dir` uses a different folder for the spines.
+- If you add spines to finished boxes, do not use `--skip-existing`: it looks only for new covers.
 
 ### Game title
 
@@ -443,6 +458,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--spines-dir <dir>` | Folder with pictures of complete spines, for boxes only | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `--discs-dir <dir>` | Folder with the real art, for discs only | `data/inputs/discs` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
@@ -484,6 +500,7 @@ Give one or more of the first three options. You cannot use `--cartridge` and `-
 | `-o`, `--output <dir>` | Folder for the mixes | `data/output/mixes` |
 | `--screenshots-dir <dir>` | Folder with the screenshots | `data/inputs/screenshots` |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--spines-dir <dir>` | Folder with pictures of complete spines, for the box | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for the cartridge | `data/inputs/labels` |
 | `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
 | `--box-color <RRGGBB>` | Color of the plastic of the box | Set by the profile |

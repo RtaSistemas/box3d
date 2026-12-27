@@ -50,6 +50,7 @@ FOLDERS
       ├── inputs/
       │   ├── covers/       your covers (WebP, PNG, JPG, BMP or TIFF)
       │   ├── marquees/     your game logos
+      │   ├── spines/       your pictures of complete spines
       │   ├── labels/       your cartridge labels
       │   ├── discs/        your disc art
       │   └── screenshots/  your screenshots, for mixes
@@ -94,6 +95,9 @@ OPTIONS OF "RENDER"
                                data/output/cartridges for a cartridge,
                                or data/output/discs for a disc)
         --marquees-dir <dir>   Folder with the game logos (default: data/inputs/marquees)
+        --spines-dir <dir>     Folder with pictures of complete spines, for boxes only.
+                               A spine has the file name of its cover
+                               (default: data/inputs/spines)
         --labels-dir <dir>     Folder with real labels, for cartridges only
                                (default: data/inputs/labels)
         --discs-dir <dir>      Folder with the real art, for discs only
@@ -163,7 +167,7 @@ OPTIONS OF "MIX"
         --no-frame             No frame around the screenshot
 
   These options of "render" are also for "mix":
-    --marquees-dir, --labels-dir, --discs-dir, --output-format,
+    --marquees-dir, --spines-dir, --labels-dir, --discs-dir, --output-format,
     --skip-existing, --cover-fit, --template-opacity, --warp-kernel,
     --blur-radius, --darken, --no-logos, --no-game-logo, --no-fixed-logos,
     --spine-title, --title-names, --title-font, --test, --dry-run, --workers
