@@ -23,6 +23,7 @@ Each record tells you the problem, the decision and the result.
 | [016](#adr-016-cartridges-and-discs-have-the-three-logos-of-a-spine) | Cartridges and discs have the three logos of a spine | In use |
 | [017](#adr-017-a-mix-uses-the-finished-pieces) | A mix uses the finished pieces | In use |
 | [018](#adr-018-a-box-can-have-a-real-spine) | A box can have a real spine | In use |
+| [019](#adr-019-one-selection-for-each-part-of-the-picture) | One selection for each part of the picture | In use |
 
 ---
 
@@ -359,3 +360,27 @@ and the logos. A profile with a very large logo space gave the same result, but 
 
 - The profiles do not change, and there is no option for the proportions or for the direction.
 - A mix uses the real spines without more work, because it uses the finished pieces (ADR-017).
+
+---
+
+## ADR-019: One selection for each part of the picture
+
+**Date:** 2026-12
+
+**Problem.** Your picture, the blurred cover and the switch **Spine art** changed the same spine. The title and the
+fallback logo used the same space. For a cartridge, box3d compared shapes and selected the cover or the blurred cover
+itself. Users could not see which option had priority.
+
+**Decision.**
+
+- The user selects what a part shows. The selections exclude each other, and all of them are visible.
+- The options that a selection does not use stay visible, but they are gray. The window tells why.
+- box3d does not select for the user. The rule of the 23 % cut is gone.
+- There is one exception: a game without a picture or without a logo must also get a good result. The window tells how
+  many games this applies to.
+
+**Result.**
+
+- Cartridges with a high label, for example `switch-cart`, show the cover only after the selection of **Cover**.
+- The old options of the command line continue to operate. `--art` and `--missing-logo` are the same selections.
+- The window reads the switches of older configuration files and changes them to the new selections.

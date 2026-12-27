@@ -102,7 +102,7 @@ These 14 boxes are included:
 
 ![The 14 boxes](docs/images/profiles.webp)
 
-These 10 cartridges are also included. The cover or the game logo makes the label:
+These 10 cartridges are also included. The label shows your picture, the game logo or the cover:
 
 ![Cartridges for SNES, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch and Neo Geo](docs/images/cartridges.webp)
 

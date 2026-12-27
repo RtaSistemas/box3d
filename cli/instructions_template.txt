@@ -133,7 +133,14 @@ OPTIONS OF "RENDER"
     -l, --no-logos             Do not draw logos
         --no-game-logo         Do not draw the game logo
         --no-fixed-logos       Do not draw the top and bottom logos
-        --spine-title          Write the game title when there is no game logo
+        --art <mode>           What the spine, the label or the disc shows:
+                               picture  your picture (spines, labels or discs);
+                                        games without one get "logo" (default)
+                               logo     the blurred cover with the logo
+                               cover    the cover, for cartridges and discs only
+        --missing-logo <mode>  What a game without a marquee shows:
+                               title, fallback or nothing
+        --spine-title          The same as --missing-logo title
         --title-names <file>   gamelist.xml or MAME DAT file with the full names
         --title-font <file>    TTF or OTF font for the title
 
@@ -170,7 +177,7 @@ OPTIONS OF "MIX"
     --marquees-dir, --spines-dir, --labels-dir, --discs-dir, --output-format,
     --skip-existing, --cover-fit, --template-opacity, --warp-kernel,
     --blur-radius, --darken, --no-logos, --no-game-logo, --no-fixed-logos,
-    --spine-title, --title-names, --title-font, --test, --dry-run, --workers
+    --art, --missing-logo, --spine-title, --title-names, --title-font, --test, --dry-run, --workers
 
 OPTIONS OF "CHECK"
 ------------------

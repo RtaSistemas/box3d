@@ -167,16 +167,15 @@ box3d keeps the proportions of a logo. The logo becomes smaller or larger until 
 
 ![The Designer tab with the game logo selected](images/gui-designer-logos.webp)
 
-box3d uses the first item that it finds for the **game** space:
+The **game** space shows the marquee. For a game without a marquee, the user selects what it shows:
 
 ```mermaid
 flowchart LR
     A{"Marquee with the<br/>name of the cover?"} -- Yes --> B[Use the marquee]
-    A -- No --> C{"logo_game<br/>in the profile?"}
-    C -- Yes --> D[Use this logo]
-    C -- No --> E{"--spine-title?"}
-    E -- Yes --> F[Write the title]
-    E -- No --> G[Empty space]
+    A -- No --> C{"--missing-logo"}
+    C -- fallback --> D[Use logo_game<br/>of the profile]
+    C -- title --> F[Write the title]
+    C -- nothing --> G[Empty space]
 ```
 
 ### Logos on a cartridge or a disc
@@ -185,7 +184,7 @@ Without a spine, the three spaces are on the label or on the disc. You can also 
 
 ![The Designer tab with the logo spaces of a disc](images/gui-designer-disc.webp)
 
-- **game** is for the marquee. box3d uses it only when it puts the marquee or the title on a blurred cover.
+- **game** is for the marquee. box3d uses it with **Cover + logo** (`--art logo`), and not with **Cover**.
 - **top** and **bottom** are for logos that are the same for all games, for example the logo of the console.
   box3d draws them on the blurred cover and on the cover itself.
 - box3d draws no logos on a real label or on real disc art.
@@ -267,8 +266,7 @@ A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a sp
 - **`cover_mask.png`** gives the label its shape. It has the size of the template.
   The cover is visible where the mask is white. It is not visible where the mask is black.
 - In `template.png`, make the area of the label black and opaque.
-- **`cover_logo`** is for covers that do not have the shape of the label. box3d then puts the marquee on a blurred
-  cover.
+- **`cover_logo`** is the space for the marquee or the title on the blurred cover.
 - You can change the mask only outside the Designer. The Designer keeps it.
 
 ### Discs
@@ -277,7 +275,7 @@ A disc has the same files as a cartridge, but its folder is in `profiles/discs/`
 
 - **`cover_mask.png`** is white where the picture is printed. The ring in the center and the edge are black.
 - In `template.png`, the hole is transparent. The clear ring is partly transparent.
-- **`cover_logo`** is the space for the marquee, above the ring. A disc always uses it when a game has a marquee.
+- **`cover_logo`** is the space for the marquee, above the ring.
 - `spine_darken` is the dark layer on the blurred cover. `plastic_color` is the color of the ring.
 
 ### Color of the plastic

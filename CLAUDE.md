@@ -58,7 +58,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control and the Mix tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `SaveQuestion`, `TypeQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 
@@ -97,11 +97,13 @@ New profiles require **zero code changes** — drop a directory in the folder of
 
 7. **One image engine: ImageMagick.** Every image operation goes through Wand. Do not add a second library, an optional backend or a fallback (ADR-010). ImageMagick 6 and 7 differ in places (`screen` over transparency, filter names in distort, `copy_opacity`), so use only operations that behave the same in both, and test on both.
 
-8. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()` and `screen_over()` validate RGBA mode, dimension bounds and parameter ranges at call sites; fail fast on invalid state.
+8. **One choice, and what it does not use is off (ADR-019):** in the window, two options never compete for the same part of the picture. `Choice` (`gui/widgets.py`) shows the alternatives, `set_active()` fades what the chosen one does not use, and the card tells why.
 
-9. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py` and `gui/control_tab.py` (`auto_logo` in `cli/utils.py`) resolves logo files by checking every input format, `.png` and `.webp` first. The GUI must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
+9. **Contract assertions at engine boundaries:** `compose_cover()`, `build_spine()` and `screen_over()` validate RGBA mode, dimension bounds and parameter ranges at call sites; fail fast on invalid state.
 
-10. **Simplicity is the preferred path.** Before implementing a solution, ask: does the platform, framework, or language already provide a canonical mechanism for this problem? If yes, use it. Custom workarounds layered on top of other workarounds are a signal that the wrong direction was chosen — stop, step back, and find the direct route. Complexity is permitted when simplicity genuinely cannot meet the requirement, not as a default.
+10. **Logo auto-discovery:** `_auto_logo(assets_dir, stem)` in `cli/main.py` and `gui/control_tab.py` (`auto_logo` in `cli/utils.py`) resolves logo files by checking every input format, `.png` and `.webp` first. The GUI must use this — never hardcode `logo_paths = {"top": None, "bottom": None}`.
+
+11. **Simplicity is the preferred path.** Before implementing a solution, ask: does the platform, framework, or language already provide a canonical mechanism for this problem? If yes, use it. Custom workarounds layered on top of other workarounds are a signal that the wrong direction was chosen — stop, step back, and find the direct route. Complexity is permitted when simplicity genuinely cannot meet the requirement, not as a default.
 
 ---
 
@@ -288,7 +290,7 @@ No code changes required.
   "plastic_color": <"#rrggbb": color of the plastic; the template is then neutral gray (160), optional>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
-  "cover_logo": <logo slot on the label, used when the cover does not have its shape, optional>,
+  "cover_logo": <slot of the marquee or the title on the blurred cover; without it the label always shows the cover, optional>,
   "cover_top", "cover_bottom": <logo slots on a label or a disc, optional; these three can have "center_x">,
   "spine_layout": {
     "game":   { "max_w": <int>, "max_h": <int>, "center_y": <int>, "rotate": <deg> },
@@ -334,9 +336,11 @@ box3d render --profile <name>
   --no-spine              Skip spine strip entirely — render cover face only
   --shadow                Soft shadow under the box (enlarges the canvas)
   --reflection            Fading reflection below the box (enlarges the canvas)
-  --spine-title           Write the title (from the file name) on spines without a game logo
-  --title-names <file>    gamelist.xml or MAME DAT (XML) with full names (implies --spine-title)
-  --title-font <file>     TTF/OTF font for the title (implies --spine-title; default: Barlow Condensed Bold)
+  --art <mode>            picture | logo | cover (default: picture = real art, else logo; cover = the cover itself, not for boxes)
+  --missing-logo <mode>   title | fallback | nothing: for a game without a marquee (default: fallback logo, else title on cartridges)
+  --spine-title           Same as --missing-logo title
+  --title-names <file>    gamelist.xml or MAME DAT (XML) with full names (implies --missing-logo title)
+  --title-font <file>     TTF/OTF font for the title (implies --missing-logo title; default: Barlow Condensed Bold)
   --no-logos              Skip all spine logo overlays (game marquee + fixed top/bottom)
   --no-game-logo          Skip per-game marquee logo only (fixed top/bottom logos kept)
   --no-fixed-logos        Skip fixed top/bottom system logos only (game marquee kept)
