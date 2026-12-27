@@ -34,14 +34,16 @@ def button(parent: tk.Misc, text: str, command: Callable[[], object], **options)
 
 
 def section(parent: tk.Misc, title: str) -> ctk.CTkFrame:
-    """A title with a card below it.  Returns the card; its ``header`` takes extra buttons."""
+    """A title with a card below it.  Returns the card; its ``reason`` tells why it is off."""
     header = ctk.CTkFrame(parent, fg_color="transparent")
     header.pack(fill="x", padx=12, pady=(8, 3))
     label = ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_DIM, height=20)
     label.pack(side="left")
+    reason = ctk.CTkLabel(header, text="", font=F(11), text_color=_WARN, height=20)
+    reason.pack(side="right")
     card = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=8)
     card.pack(fill="x", padx=12)
-    card.header, card.title = header, label
+    card.header, card.title, card.reason = header, label, reason
     return card
 
 
@@ -69,6 +71,65 @@ def switch(parent: tk.Misc, text: str, var: ctk.BooleanVar) -> ctk.CTkSwitch:
         fg_color=_BORDER, progress_color="#00a9b9", button_color=_TEXT, button_hover_color="#ffffff",
         text_color=_TEXT, font=F(12),
     )
+
+
+class Choice(ctk.CTkSegmentedButton):
+    """One of a few values, all visible.  *choices* maps each value of *var* to its name in the window."""
+
+    def __init__(self, parent: tk.Misc, var: ctk.StringVar, choices: dict[str, str]) -> None:
+        names = {name: value for value, name in choices.items()}
+        super().__init__(
+            parent, values=list(names), height=28, font=F(12), fg_color=_BG, unselected_color=_BG,
+            unselected_hover_color=_BORDER, selected_color="#0d5563", selected_hover_color="#0d5563",
+            text_color=_TEXT, dynamic_resizing=False, command=lambda name: var.set(names[name]))
+        self._chosen, self._choices = var, choices
+        var.trace_add("write", self.refresh)
+        self.refresh()
+
+    def refresh(self, *_) -> None:
+        self.set(self._choices.get(self._chosen.get(), ""))
+
+
+# What fades when a widget is off
+_COLORS: dict[type, tuple[str, ...]] = {
+    ctk.CTkLabel:           ("text_color",),
+    ctk.CTkEntry:           ("text_color",),
+    ctk.CTkButton:          ("text_color", "border_color"),
+    ctk.CTkSwitch:          ("text_color", "progress_color", "button_color"),
+    ctk.CTkSlider:          ("progress_color", "button_color"),
+    ctk.CTkComboBox:        ("text_color", "button_color"),
+    ctk.CTkSegmentedButton: ("text_color", "selected_color"),
+}
+
+
+def _faded(color: str) -> str:
+    """*color*, almost as dark as a card."""
+    return "#" + "".join(f"{round(int(color[i:i + 2], 16) * .35 + int(_PANEL2[i:i + 2], 16) * .65):02x}" for i in (1, 3, 5))
+
+
+def set_active(widget: tk.Misc, active: bool) -> None:
+    """
+    Switch *widget* and all that is in it on or off.  What is off is faded and does not react.
+
+    Change the colors of a widget only while it is on: the ones of that moment come back.
+    """
+    colors = _COLORS.get(type(widget)) or _COLORS.get(type(widget).__base__)
+    before = getattr(widget, "_before_off", None)
+    if colors and active and before:
+        widget.configure(**before)
+        widget._before_off = None
+    elif colors and not active and not before:
+        look = {name: widget.cget(name) for name in colors}
+        off  = {name: _faded(color) for name, color in look.items()}
+        if not isinstance(widget, ctk.CTkLabel):
+            look["state"], off["state"] = widget.cget("state"), "disabled"
+            if type(widget) not in (ctk.CTkEntry, ctk.CTkSlider):
+                look["text_color_disabled"], off["text_color_disabled"] = widget.cget("text_color_disabled"), off["text_color"]
+        widget.configure(**off)
+        widget._before_off = look
+    if not isinstance(widget, ctk.CTkSegmentedButton):   # it takes care of its own buttons
+        for child in widget.winfo_children():
+            set_active(child, active)
 
 
 def dropdown(parent: tk.Misc, label: str, var: ctk.StringVar, values: list[str],
@@ -236,13 +297,16 @@ def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
     return line
 
 
-def show_file(label: ctk.CTkLabel, path: Path | None, width: int, height: int) -> None:
+def show_file(label: ctk.CTkLabel, path: Path | None, width: int, height: int, faded: bool = False) -> None:
     """Show an image file on *label*; "none" without a file, "?" when it cannot be read."""
     picture = None
     if path is not None:
         try:
             with Image.open(path, formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
-                picture = fitted(img.convert("RGBA"), width, height)
+                img = img.convert("RGBA")
+                if faded:
+                    img.putalpha(img.getchannel("A").point(lambda a: a // 3))
+                picture = fitted(img, width, height)
         except Exception as exc:
             log.warning("Cannot show %s: %s", path, exc)
     label.configure(image=picture or "", text="" if picture else "?" if path else "none")

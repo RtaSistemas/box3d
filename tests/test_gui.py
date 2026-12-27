@@ -615,7 +615,8 @@ class TestControl:
         wait(app, lambda: not tab._rendering)
         self.settle(app, tab)
         for key, value in [("blur", "20"), ("spine_darken", "auto"), ("fit", "auto"), ("workers", "4"),
-                           ("dry_run", False), ("skip_existing", False), ("spine_art", True)]:
+                           ("dry_run", False), ("skip_existing", False), ("art", "logo"),
+                           ("missing_logo", "fallback")]:
             tab._saved[key].set(value)
         for var in tab._form.logos.values():
             var.set(True)
@@ -647,7 +648,7 @@ class TestControl:
         self.render(app, tab)
         tab._format_var.set("webp")
         assert Image.open(tmp_path / "out" / "a.png").tobytes() == before.tobytes()
-        tab._form.spine_art.set(False)
+        tab._form.art.set("empty")
         self.settle(app, tab)
         assert tab._preview.image.tobytes() != before.tobytes()
 
@@ -734,7 +735,7 @@ class TestControl:
             (tab._form.fit, "crop"), (tab._form.spine_source, "right"), (tab._form.darken, "7"),
             (tab._form.blur, "3"), (tab._form.opacity, "40"), (tab._warp_kernel_var, "catrom"),
             (tab._format_var, "png"), (tab._workers_var, "3"), (tab._names_var, "x.xml"),
-            (tab._form.spine_art, False), (tab._form.title_text, True), (tab._form.shadow, True),
+            (tab._form.art, "empty"), (tab._form.missing, "title"), (tab._form.shadow, True),
             (tab._form.reflection, True), (tab._skip_var, True), (tab._dry_var, True),
             (tab._form.rgb[1], "0.50"),
         ]:
@@ -746,10 +747,77 @@ class TestControl:
         assert (o.cover_fit, o.spine_source, o.darken_alpha, o.blur_radius) == ("crop", "right", 7, 3)
         assert (o.template_opacity, o.warp_kernel, o.output_format, o.workers) == (.4, "catrom", "png", 3)
         assert o.title_names == Path("x.xml") and o.rgb_matrix.split()[4] == "0.5000"
-        assert o.no_spine and o.spine_title and o.shadow and o.reflection and o.skip_existing and o.dry_run
+        assert o.no_spine and o.missing_logo == "title" and o.shadow and o.reflection and o.skip_existing and o.dry_run
+
+    # ── The choices ──────────────────────────────────────────────────────────
+
+    @staticmethod
+    def active(tab, kind):
+        """What reacts in the options of one type."""
+        parts, rows = tab._art[kind], tab._logo_rows[kind]
+        on = lambda part: any(w.cget("state") != "disabled" for w in part.winfo_children() if hasattr(w, "cget")
+                              and type(w).__name__ in ("CTkButton", "CTkSwitch", "CTkSegmentedButton", "CTkSlider", "CTkEntry"))
+        found = {name for name in ("top", "bottom") if on(rows[name]["line"])}
+        found |= {"background"} if on(parts["sliders"][0]) else set()
+        found |= {"missing"} if any(on(line) for line in parts["missing"].winfo_children()) else set()
+        return found | ({"folder"} if on(tab._path_rows[{"box": "Spines", "cartridge": "Labels"}[kind]]) else set())
+
+    def test_only_what_the_choice_uses_reacts(self, app, tab):
+        form, reasons = tab._form, lambda: [tab._art["box"][part].reason.cget("text") for part in ("background", "logos")]
+        assert self.active(tab, "box") == {"background", "top", "missing", "bottom"} and reasons() == ["", ""]
+        form.art.set("picture")
+        assert self.active(tab, "box") == {"folder"} and reasons() == ["only for Cover + logo"] * 2
+        form.art.set("empty")
+        assert self.active(tab, "box") == set()
+        form.art.set("logo")
+        form.logos["game"].set(False)
+        assert self.active(tab, "box") == {"background", "top", "bottom"}
+        form.logos["game"].set(True)
+        assert self.active(tab, "box") == {"background", "top", "missing", "bottom"}
+
+    def test_what_was_off_looks_as_before(self, app, tab):
+        slider, entry = tab._art["box"]["sliders"][0].slider, tab._art["box"]["sliders"][0].entry
+        look = lambda: (slider.cget("progress_color"), entry.cget("text_color"), entry.cget("state"))
+        before = look()
+        tab._form.art.set("empty")
+        faded = look()
+        tab._form.art.set("picture")   # off already
+        tab._form.blur.set("35")
+        assert look() == faded and not set(faded) & set(before)
+        tab._form.art.set("logo")
+        assert look() == before and entry.get() == "35"
+
+    def test_a_plain_spine_has_no_background_options(self, app, tab):
+        tab._select_profile("cd")
+        assert self.active(tab, "box") == {"top", "missing", "bottom"}
+        assert tab._art["box"]["background"].reason.cget("text") == "plain color in this profile"
+
+    def test_the_fallback_logo_is_there_only_when_it_is_used(self, tab):
+        line = tab._logo_rows["box"]["fallback"]["line"]
+        assert line.winfo_manager()
+        tab._form.missing.set("title")
+        assert not line.winfo_manager()
+
+    def test_my_spines(self, app, tab, tmp_path):
+        """The window counts the pictures, points to them, and uses them only when they are chosen."""
+        notes = lambda: [tab._art["box"][name].cget("text") for name in ("note", "warning")]
+        (tmp_path / "spines").mkdir()
+        shutil.copy(ASSETS / "marquee.webp", tmp_path / "spines" / "A.webp")
+        before = tab._preview.image.tobytes()
+        tab._art_vars["box"].set(str(tmp_path / "spines"))
+        try:
+            self.settle(app, tab)
+            wait(app, lambda: "1 of your pictures" in notes()[1])
+            assert tab._preview.image.tobytes() == before
+            tab._form.art.set("picture")
+            assert notes() == ["Your pictures in the folder Spines: 1 of 2", "The other 1 get “Cover + logo”."]
+            self.settle(app, tab)
+            assert tab._preview.image.tobytes() != before
+        finally:
+            tab._art_vars["box"].set("")
 
     def test_slider_and_field_agree(self, app, tab):
-        darken, var = tab._darken["box"], tab._form.darken
+        darken, var = tab._art["box"]["sliders"][1], tab._form.darken
         assert (var.get(), darken.entry.get()) == ("auto", "180")   # the default of the profile
 
         def write(text):
@@ -771,23 +839,29 @@ class TestControl:
     def test_settings_are_kept(self, app, tab):
         import gui.config as config
         for key, var in tab._saved.items():
-            if key.startswith("use_logo") or key == "spine_art":
+            if key.startswith("use_logo"):
                 var.set(False)
+        tab._form.art.set("picture")
+        tab._form.missing.set("nothing")
         tab._form.rgb[0].set("1.25")
         tab._form.blur.set("33")
         tab.save_config()
         saved = config.load_config()
         tab._form.reset_rgb()
-        for var in (tab._form.spine_art, *tab._form.logos.values()):
+        for var in tab._form.logos.values():
             var.set(True)
+        tab._form.art.set("logo")
         tab._form.blur.set("20")
         tab._restore_config()
         assert tab._form.rgb[0].get() == "1.25" and tab._form.blur.get() == "33"
-        assert not any(v.get() for v in (tab._form.spine_art, *tab._form.logos.values()))
+        assert not any(v.get() for v in tab._form.logos.values())
+        assert (tab._form.art.get(), tab._form.missing.get()) == ("picture", "nothing")
         assert saved["last_profile"] == "mvs"
 
     @pytest.mark.parametrize("old, off", [
-        ({"no_spine": True},       {"spine_art"}),
+        ({"no_spine": True},       {"art"}),
+        ({"spine_art": False, "spine_title": True}, {"art", "missing_logo"}),
+        ({"art": "?", "missing_logo": 5}, set()),
         ({"no_game_logo": True},   {"use_logo_game"}),
         ({"no_fixed_logos": True}, {"use_logo_top", "use_logo_bottom"}),
         ({"no_logos": True},       {"use_logo_top", "use_logo_game", "use_logo_bottom"}),
@@ -797,8 +871,8 @@ class TestControl:
         import gui.config as config
         config.save_config(old | {"last_profile": "mvs"})
         tab._restore_config()
-        keys = ("spine_art", "use_logo_top", "use_logo_game", "use_logo_bottom")
-        assert {k for k in keys if not tab._saved[k].get()} == off
+        new = {"art": "logo", "missing_logo": "fallback", "use_logo_top": True, "use_logo_game": True, "use_logo_bottom": True}
+        assert {k for k, usual in new.items() if tab._saved[k].get() != usual} == off
         assert tab._form.fit.get() == tab._form.darken.get() == "auto"
 
     # ── Logos and profiles ───────────────────────────────────────────────────
@@ -819,10 +893,12 @@ class TestControl:
         tab._form.logos["top"].set(False)   # off is not removed
         assert list(tab._build_pipeline().logo_paths) == ["bottom"]
         tab._form.logos["top"].set(True)
-        tab._toggle_logos()
+        for var in tab._form.logos.values():
+            var.set(False)
         self.settle(app, tab)
         assert tab._preview.image.tobytes() == before
-        tab._toggle_logos()
+        for var in tab._form.logos.values():
+            var.set(True)
         for slot in ("top", "fallback", "bottom"):
             tab._change_logo(slot)
         assert not list(assets.glob("*.png")) and len(dialogs) == 3   # each removal asks
@@ -865,6 +941,7 @@ class TestControl:
         tab._forms["cartridge"].make.set(False)
         tab._forms["box"].make.set(True)
         tab._forms["cartridge"].blur.set("20")
+        tab._forms["cartridge"].art.set("logo")
         tab._art_vars["cartridge"].set("")
         tab._show_kind("box")
 
@@ -884,7 +961,17 @@ class TestControl:
         assert tab._path_rows["Outputbox"].winfo_manager() and not tab._path_rows["Outputcartridge"].winfo_manager()
         cart = tab._build_pipeline(tab._forms["cartridge"])
         assert (cart.options.blur_radius, tab._build_pipeline().options.blur_radius) == (44, 20)
-        assert set(cart.logo_paths) == {"top", "bottom"} and cart.options.spine_title and not tab._build_pipeline().options.spine_title
+        assert set(cart.logo_paths) == {"top", "bottom"} and cart.options.missing_logo == "title"
+        assert tab._build_pipeline().options.missing_logo == "fallback"
+
+    def test_the_cover_on_the_label(self, app, both):
+        """The top and bottom logos stay; the marquee and the title do not."""
+        tab = both
+        tab._form.art.set("cover")
+        assert self.active(tab, "cartridge") == {"top", "bottom"}
+        assert tab._logo_rows["cartridge"]["game"]["note"].cget("text") == "only for Cover + logo"
+        options = tab._build_pipeline().options
+        assert options.art == "cover" and not options.no_spine
 
     def test_the_disc_has_its_own_options(self, app, both, tmp_path):
         tab = both
@@ -899,7 +986,7 @@ class TestControl:
             assert tab._path_rows["Disc art"].winfo_manager() and not tab._path_rows["Labels"].winfo_manager()
             disc, cart = tab._build_pipeline(), tab._build_pipeline(tab._forms["cartridge"])
             assert disc.art_dir == tmp_path / "art" and cart.art_dir != disc.art_dir
-            assert not disc.options.spine_title and set(tab._logo_rows["disc"]) == {"top", "game", "fallback", "bottom"}
+            assert disc.options.missing_logo == "fallback" and set(tab._logo_rows["disc"]) == {"top", "game", "fallback", "bottom"}
             self.render(app, tab)
             assert (tmp_path / "discs" / "a.webp").is_file()
             assert tab._bar.head.cget("text") == "2 boxes, 2 cartridges, 2 discs ready"
@@ -994,6 +1081,7 @@ class TestControl:
         labels.mkdir()
         (labels / "a.webp").write_bytes(b"not an image")
         tab._art_vars["cartridge"].set(str(labels))
+        tab._forms["cartridge"].art.set("picture")
         self.render(app, tab)
         assert list(tab._failed) == [("cartridge", "a")] and self.rows(tab)["a.webp"] == "failed"
         (labels / "a.webp").unlink()
@@ -1269,6 +1357,14 @@ class TestMix:
 
     def log(self, tab):
         return tab._bar.log_box.get("1.0", "end")
+
+    def test_no_frame_without_a_screenshot(self, tab):
+        shadow, frame = tab._effects
+        assert frame.cget("state") == "normal"
+        tab._use["screenshot"].set(False)
+        assert (shadow.cget("state"), frame.cget("state")) == ("normal", "disabled")
+        tab._use["screenshot"].set(True)
+        assert frame.cget("state") == "normal"
 
     def test_list_and_counts(self, app, tab):
         tree = tab._covers.tree

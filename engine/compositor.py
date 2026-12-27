@@ -82,8 +82,7 @@ def compose_cover(
             art          = spine_art,
         )
 
-    if profile.needs_logo(*cover_img.size):
-        slot = geom.cover_logo
+    if (slot := geom.cover_logo) is not None and options.art != "cover":
         logo = game_logo or (_title_for(slot, title, options) if title else None)
         if logo is not None:   # otherwise the label shows the cover itself
             cover_img = build_label(cover_img, geom, options.blur_radius, geom.spine_darken, logo)

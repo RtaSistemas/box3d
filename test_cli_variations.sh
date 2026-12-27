@@ -27,6 +27,8 @@ refuse render --profile mvs --template-opacity 2
 refuse render --profile snes --rgb 1.0,AB
 refuse render --profile mvs --rgb 1,1,1.2
 refuse render --profile mvs --workers 0
+refuse render --profile mvs --art cover
+refuse render --profile snes-cart --missing-logo empty
 refuse render --profile mvs --top-logo missing.png
 refuse render --profile no-such-profile
 refuse box3d render --profile mvs --input missing-folder
@@ -49,7 +51,8 @@ accept render --profile arcade --workers auto --skip-existing --dry-run
 accept render --profile mvs --shadow --reflection --warp-kernel catrom --dry-run
 accept render --profile gba --spine-title --no-game-logo --no-fixed-logos --dry-run
 accept render --profile snes --no-spine --template-opacity 0.5 --dry-run
-accept render --profile dvd --test game
+accept render --profile snes-cart --art cover --missing-logo fallback --dry-run
+accept render --profile dvd --art logo --missing-logo title --test game
 accept mix --box snes --cartridge snes-cart --cartridge-color c02020
 accept mix --disc cd-disc --no-screenshot --no-marquee --dry-run
 

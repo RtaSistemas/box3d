@@ -92,7 +92,7 @@ def build_report(
 
 def _enlargement(s: CoverStats, geom: ProfileGeometry) -> float:
     """How many times the cover must grow to fill the box face."""
-    if geom.needs_logo(s.width, s.height):
+    if geom.cover_logo is not None:
         return 0   # the cover is only a blurred background
     q = geom.cover_quad
     return max(
@@ -115,7 +115,7 @@ def _problems(s: CoverStats, geom: ProfileGeometry) -> list[str]:
         if max(ratio, 1 / ratio) > _MAX_DISTORTION:
             found.append(f"wrong shape for this box ({s.width}x{s.height}, "
                          f"{'too wide' if ratio > 1 else 'too tall'})")
-    if s.sharpness < _MIN_SHARPNESS and not geom.needs_logo(s.width, s.height):
+    if s.sharpness < _MIN_SHARPNESS and geom.cover_logo is None:
         found.append("blurry")
     return found
 

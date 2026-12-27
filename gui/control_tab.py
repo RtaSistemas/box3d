@@ -43,19 +43,20 @@ from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
     _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
-from .forms import Form                          # noqa: E402
+from .forms import MISSING_CHOICES, Form                          # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
-    ColorField, CoverList, PreviewPane, ValueSlider, browse_folder, button, count_covers, dropdown, fitted,
-    path_row, row, section, show_file, switch, switches,
+    Choice, ColorField, CoverList, PreviewPane, ValueSlider, browse_folder, button, count_covers, dropdown, fitted,
+    path_row, row, section, set_active, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
 
 _SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
 _ART          = {"box": "Spines", "cartridge": "Labels", "disc": "Disc art"}   # the folder with the real art
+_FACE         = {"box": "spine", "cartridge": "label", "disc": "disc"}
 _SAMPLE_LOGO  = Path(__file__).with_name("sample_logo.webp")
 _IMAGE_TYPES  = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tiff"), ("All files", "*")]
 
@@ -94,6 +95,7 @@ class ControlTab:
         self._stems: dict[str, list[Path]] = {}   # CoverResult.stem → covers in the list
         self._scan_number     = 0           # an older scan of the folders is ignored
         self._last_scan: tuple | None = None
+        self._art_files: dict[str, dict[Path, Path | None]] = {}   # type → its covers and their real art
         self._preview_running = False
         self._preview_stale   = False       # something changed while it could not be drawn
 
@@ -112,7 +114,7 @@ class ControlTab:
         self._load_profiles()
         self._run_startup_diagnostic()
 
-        for var in (self._covers_var, self._marquees_var):
+        for var in (self._covers_var, self._marquees_var, *self._art_vars.values()):
             var.trace_add("write", self._scan)
         # Covers copied to the folder while the window is open appear when the user comes back to it.
         window = parent.winfo_toplevel()
@@ -260,7 +262,7 @@ class ControlTab:
 
     def _build_right(self, parent: ctk.CTkFrame) -> None:
         self._right:     dict[str, ctk.CTkScrollableFrame] = {}
-        self._darken:    dict[str, ValueSlider]            = {}
+        self._art:       dict[str, dict]                   = {}   # the parts that a choice switches on and off
         self._logo_rows: dict[str, dict[str, dict]]        = {}
         self._colors:    dict[str, dict]                   = {}
         for form in self._forms.values():
@@ -276,24 +278,33 @@ class ControlTab:
         ctk.CTkLabel(right, text=f"Options of the {form.title if box else form.title.lower()}", font=F(14, "bold"),
                      text_color=_ACCENT, anchor="w", height=24).pack(fill="x", padx=12, pady=(6, 0))
 
-        card = section(right, {"box": "Spine", "cartridge": "Label", "disc": "Disc art"}[form.kind])
-        if box:
-            switches(card, ("Spine art", form.spine_art), ("Title if no logo", form.title_text))
-        else:
-            switches(card, ("Title if no marquee", form.title_text))
-        ValueSlider(card, "Blur", form.blur, 100)
-        self._darken[form.kind] = ValueSlider(
-            card, "Darken", form.darken, 255, default=lambda: self._profile_darken(form))
+        parts = self._art[form.kind] = {}
+        card  = section(right, f"The {_FACE[form.kind]} shows")
+        Choice(row(card), form.art, form.art_choices).pack(fill="x")
+        for name, color in (("note", _DIM), ("warning", _WARN)):
+            parts[name] = ctk.CTkLabel(card, text="", font=F(11), text_color=color, height=16, anchor="w", justify="left")
+        parts["note"].pack(fill="x", padx=10, pady=(0, 6))
+
+        card = parts["background"] = section(right, "Background")
+        parts["sliders"] = [
+            ValueSlider(card, "Blur", form.blur, 100),
+            ValueSlider(card, "Darken", form.darken, 255, default=lambda: self._profile_darken(form))]
         if box:
             dropdown(row(card), "Source", form.spine_source, ["auto", "left", "right", "center"]).pack(fill="x")
 
-        card = section(right, {"box": "Spine logos", "cartridge": "Logos on the label",
-                               "disc": "Logos on the disc"}[form.kind])
-        button(card.header, "All on / off", self._toggle_logos, height=20, border_width=0,
-               fg_color="transparent", text_color=_ACCENT).pack(side="right")
-        self._logo_rows[form.kind] = {
-            slot: self._logo_row(card, form, slot, slot.capitalize())
-            for slot in ("top", "game", "fallback", "bottom")}
+        card = parts["logos"] = section(right, "Logos")
+        rows = self._logo_rows[form.kind] = {}
+        for slot in ("top", "game"):
+            rows[slot] = self._logo_row(card, form, slot, slot.capitalize())
+        missing = parts["missing"] = ctk.CTkFrame(card, fg_color="transparent")
+        missing.pack(fill="x", padx=(28, 0))
+        ctk.CTkLabel(missing, text="Games without a marquee show", font=F(11), text_color=_DIM, height=16,
+                     anchor="w").pack(fill="x", padx=10)
+        Choice(row(missing), form.missing, MISSING_CHOICES).pack(fill="x")
+        rows["fallback"] = self._logo_row(missing, form, "fallback", "Fallback logo")
+        rows["bottom"]   = self._logo_row(card, form, "bottom", "Bottom")
+        for var in (form.art, form.missing, *form.logos.values()):
+            var.trace_add("write", lambda *_: self._show_choices(form.kind))
 
         card = section(right, "Effects")
         switches(card, ("Shadow", form.shadow), ("Reflection", form.reflection))
@@ -355,19 +366,21 @@ class ControlTab:
         line = row(card)
         if slot in form.logos:
             switch(line, "", form.logos[slot]).pack(side="left")
-        else:   # used only when "Game" is on
+        elif slot == "game":   # a label without it is the choice "Cover"
             ctk.CTkFrame(line, width=38, height=1, fg_color="transparent").pack(side="left")
         picture = ctk.CTkLabel(line, text="none", width=56, height=30, fg_color=_BG, corner_radius=4,
                                font=F(11), text_color=_DIM)
         picture.pack(side="left", padx=(0, 8))
-        change = button(line, "Choose…", lambda: self._change_logo(slot), height=26)
-        change.pack(side="right")
+        change = None
+        if slot != "game":   # the folder of the marquees is in "Paths"
+            change = button(line, "Choose…", lambda: self._change_logo(slot), height=26)
+            change.pack(side="right")
         names = ctk.CTkFrame(line, fg_color="transparent")
         names.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(names, text=title, font=F(12), text_color=_TEXT, height=17, anchor="w").pack(fill="x")
         note = ctk.CTkLabel(names, text="", font=F(11), text_color=_DIM, height=15, anchor="w")
         note.pack(fill="x")
-        return {"picture": picture, "note": note, "button": change}
+        return {"line": line, "picture": picture, "note": note, "button": change}
 
     # =========================================================================
     # Delayed and background work
@@ -475,10 +488,10 @@ class ControlTab:
             line.pack_forget()
         for label in ("Covers", f"Output{kind}", "Marquees", _ART[kind], "Names list"):
             self._path_rows[label].pack(fill="x", padx=10, pady=4)
-        self._darken[kind].refresh()    # "auto" has another value now
         self._show_color(self._forms[kind])
         self._covers.set_problems({})   # "small" depends on the profile
-        self._refresh_logos()
+        self._show_choices(kind)
+        self._scan()   # the folder with the real art is another one
         self._request_preview()
 
     def _profile_darken(self, form: Form) -> float:
@@ -553,33 +566,78 @@ class ControlTab:
     # Logos of the spine and of the label
     # =========================================================================
 
-    def _toggle_logos(self) -> None:
-        turn_on = not any(var.get() for var in self._form.logos.values())
-        for var in self._form.logos.values():
-            var.set(turn_on)
+    def _show_choices(self, kind: str) -> None:
+        """Switch off what the choice for the spine, the label or the disc does not use, and tell why."""
+        if kind != self._kind:
+            return   # done when the window shows it
+        form, profile, parts, rows = self._forms[kind], self._profile, self._art[kind], self._logo_rows[kind]
+        art, folder = form.art.get(), _ART[kind]
+        made    = art == "logo"
+        plain   = made and profile is not None and profile.geometry.spine_color
+        warning = ""
+        files   = self._art_files.get(kind, {})
+        found, total = sum(path is not None for path in files.values()), len(files)
+        if art == "picture":
+            note = f"Your pictures in the folder {folder}: {found} of {total}" if total else f"Your pictures in the folder {folder}"
+            if found < total:
+                warning = f"The other {total - found} get “Cover + logo”."
+        elif made:
+            note = "The plain color of this profile, with the logos." if plain else "The blurred cover, with the logo or the title."
+            if found:
+                warning = f"The folder {folder} has {found} of your pictures:\nto use them, choose “My picture”."
+            elif kind != "box":
+                note += "\nWithout a logo and a title: the cover."
+        else:
+            note = "Nothing: only the empty box of the profile." if art == "empty" else f"The cover, cut to the shape of the {_FACE[kind]}."
+        parts["note"].configure(text=note)
+        parts["warning"].configure(text=warning)
+        parts["warning"].pack(fill="x", padx=10, pady=(0, 6)) if warning else parts["warning"].pack_forget()
+
+        for part in (parts["background"], parts["logos"], self._path_rows[folder]):
+            set_active(part, True)
+        for slider in parts["sliders"]:
+            slider.refresh()   # "auto" can have another value now
+        rows["fallback"]["line"].pack(fill="x", padx=10, pady=4)
+        if form.missing.get() != "fallback":
+            rows["fallback"]["line"].pack_forget()
+        self._refresh_logos()
+
+        only = "" if made else "only for Cover + logo"
+        parts["background"].reason.configure(text=only or ("plain color in this profile" if plain else ""))
+        set_active(parts["background"], made and not plain)
+        # The top and bottom logos are also on the cover itself, but not on a real picture.
+        some = art == "cover"
+        parts["logos"].reason.configure(text="" if some else only)
+        set_active(parts["logos"], made or some)
+        if some:
+            set_active(rows["game"]["line"], False)
+        if some or not (kind != "box" or form.logos["game"].get()):
+            set_active(parts["missing"], False)
+        set_active(self._path_rows[folder], art == "picture")
 
     def _refresh_logos(self) -> None:
         """Show which logos the profile has and the marquee of the chosen cover."""
         if self._profile is None:
             return
+        form     = self._form
+        off      = form.art.get() in ("picture", "empty")
         marquees = self._covers.marquees
         with_one = sum(m is not None for m in marquees.values())
         for slot, parts in self._logo_rows[self._kind].items():
             if slot == "game":
                 path = marquees.get(self._covers.selected)
-                note, action = f"marquee: {with_one} of {len(marquees)}", "Folder…"
+                note, action = f"marquee: {with_one} of {len(marquees)}", ""
+                if form.art.get() == "cover":
+                    note = "only for Cover + logo"
             else:
                 path = profile_logo(self._profile, "game" if slot == "fallback" else slot)
-                empty = "if no marquee" if slot == "fallback" else "no logo yet"
-                note, action = ("saved in the profile", "Remove") if path else (empty, "Choose…")
+                note, action = ("saved in the profile", "Remove") if path else ("no logo yet", "Choose…")
             parts["note"].configure(text=note)
-            parts["button"].configure(text=action)
-            show_file(parts["picture"], path, 50, 26)
+            if parts["button"]:
+                parts["button"].configure(text=action)
+            show_file(parts["picture"], path, 50, 26, faded=off or (slot == "game" and form.art.get() == "cover"))
 
     def _change_logo(self, slot: str) -> None:
-        if slot == "game":
-            browse_folder(self._marquees_var)
-            return
         profile = self._profile
         if profile is None:
             return
@@ -651,27 +709,35 @@ class ControlTab:
         number   = self._scan_number
         covers   = self._covers_var.get().strip()
         marquees = self._marquees_var.get().strip()
+        kind     = self._kind
+        art      = self._art_vars[kind].get().strip()
 
-        def work() -> dict[Path, Path | None]:
+        def work() -> tuple[dict[Path, Path | None], ...]:
             if not covers or not Path(covers).is_dir():
                 raise ValueError("Choose the folder with the covers")
-            return scan_covers(Path(covers), Path(marquees) if marquees else None)
+            return scan_covers(Path(covers), *(Path(folder) if folder else None for folder in (marquees, art)))
 
         def done(answer: object) -> None:
             if number != self._scan_number:
                 return
             failed = isinstance(answer, Exception)
-            found  = covers, marquees, str(answer) if failed else answer
+            found  = covers, marquees, kind, art, str(answer) if failed else answer
             if found == self._last_scan:
                 return
+            with_marquee, self._art_files[kind] = ({}, {}) if failed else answer
+            same = not failed and self._last_scan and self._last_scan[0] == covers and with_marquee == self._covers.marquees
             self._last_scan = found
-            self._covers.set_covers({} if failed else answer)
+            if same:   # only the real art is new
+                self._show_choices(self._kind)
+                self._request_preview()
+                return
+            self._covers.set_covers(with_marquee)
             self._stems = {}   # two covers can differ only in the extension
             for cover in self._covers.marquees:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
             if not self._rendering:
                 self._bar.head.configure(text=str(answer)) if failed else self._show_plan()
-            self._refresh_logos()
+            self._show_choices(self._kind)
             self._request_preview()
 
         in_background(self._parent, work, done, daemon=True)   # a network folder may not answer
@@ -776,10 +842,11 @@ class ControlTab:
             cover_fit        = or_profile(form.fit),      # type: ignore[arg-type]
             spine_source     = or_profile(form.spine_source),   # type: ignore[arg-type]
             warp_kernel      = self._warp_kernel_var.get(),          # type: ignore[arg-type]
-            no_spine         = not form.spine_art.get(),
+            art              = "logo" if form.art.get() == "empty" else form.art.get(),   # type: ignore[arg-type]
+            no_spine         = form.art.get() == "empty",
             shadow           = form.shadow.get(),
             reflection       = form.reflection.get(),
-            spine_title      = form.title_text.get(),
+            missing_logo     = form.missing.get(),                   # type: ignore[arg-type]
             title_names      = Path(names) if names else None,
             output_format    = self._format_var.get(),               # type: ignore[arg-type]
             skip_existing    = self._skip_var.get(),
@@ -797,7 +864,7 @@ class ControlTab:
                             for slot in ("top", "bottom") if form.logos[slot].get()},
             marquees_dir = Path(marquees) if marquees else assets,
             art_dir      = Path(art) if art else None,
-            no_game_logo = not form.logos["game"].get(),
+            no_game_logo = "game" in form.logos and not form.logos["game"].get(),
             only         = only,
         )
 
@@ -896,14 +963,14 @@ class ControlTab:
         self._set_busy("● CHECKING")
         self._log(f"▶  Checking covers for {self._profile.name}: {covers}")
         threading.Thread(
-            target=self._run_check, args=(self._profile, Path(covers), copy_small),
+            target=self._run_check, args=(self._profile, Path(covers), copy_small, self._form.art.get() == "cover"),
         ).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_check(self, profile: Profile, covers_dir: Path, copy_small: Path | None) -> None:
+    def _run_check(self, profile: Profile, covers_dir: Path, copy_small: Path | None, only_cover: bool) -> None:
         try:
             report = check_covers(
-                covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small,
+                covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small, art="cover" if only_cover else "logo",
                 on_progress=lambda done, total: self._queue.put(
                     {"type": "check_progress", "done": done, "total": total}),
             )
@@ -1048,7 +1115,6 @@ class ControlTab:
 
         # Files up to v3.0.8RC keep what is off, not what is on.
         old_off = {
-            "spine_art":       cfg.get("no_spine"),
             "use_logo_game":   cfg.get("no_logos") or cfg.get("no_game_logo"),
             "use_logo_top":    cfg.get("no_logos") or cfg.get("no_fixed_logos"),
             "use_logo_bottom": cfg.get("no_logos") or cfg.get("no_fixed_logos"),

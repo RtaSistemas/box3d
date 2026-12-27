@@ -2449,7 +2449,7 @@ class TestTestCover:
 
     def test_same_image_as_the_batch_and_nothing_written(self, covers, tmp_path):
         out  = tmp_path / "out"
-        pipe = self._pipeline(covers, out, output_format="png", spine_title=True, shadow=True)
+        pipe = self._pipeline(covers, out, output_format="png", missing_logo="title", shadow=True)
         name, data = pipe.render_test()
         assert name == "Alpha.webp" and not out.exists()
         pipe.run()
@@ -2475,7 +2475,7 @@ class TestTestCover:
 
     def test_bad_assets_raise(self, covers, tmp_path):
         with pytest.raises(ValueError, match="Names list .*none.xml"):
-            self._pipeline(covers, tmp_path, spine_title=True,
+            self._pipeline(covers, tmp_path, missing_logo="title",
                            title_names=tmp_path / "none.xml").render_test()
 
     def test_cli_writes_only_the_test_file(self, covers, tmp_path):
@@ -2645,9 +2645,8 @@ class TestReviewFixes:
             shutil.copy(covers / "game.webp", covers / f"{name}.webp")
         profile = ProfileRegistry(PROFILES).load().get("mvs")
         names = [Path(f"{n}.webp") for n in ("a", "b", "game")]
-        assert cp.scan_covers(covers, marquees) == {
-            names[0]: None, names[1]: None, names[2]: marquees / "GAME.webp"}
-        assert cp.scan_covers(covers, None) == dict.fromkeys(names)
+        assert cp.scan_covers(covers, marquees, None) == (
+            {names[0]: None, names[1]: None, names[2]: marquees / "GAME.webp"}, dict.fromkeys(names))
 
         listed, index = [], cp._index_assets
         monkeypatch.setattr(cp, "_index_assets", lambda d: listed.append(d) or index(d))
@@ -2672,7 +2671,7 @@ class TestFilesInSubfolders:
     def test_the_same_subfolder_comes_first_then_the_main_folder(self, folders):
         from core.pipeline import scan_covers
         marquees = folders / "marquees"
-        assert scan_covers(folders / "covers", marquees) == {
+        assert scan_covers(folders / "covers", marquees)[0] == {
             Path("USA/Game.webp"):   marquees / "usa" / "game.webp",
             Path("Japan/Game.webp"): marquees / "Game.webp",
             Path("Game.webp"):       marquees / "Game.webp",
@@ -2734,7 +2733,7 @@ class TestRealSpines:
         monkeypatch.setattr(compositor, "build_spine", lambda **k: strips.append(build(**k)) or strips[-1])
         logos = {slot: tmp_path / "marquees" / "Game.png" for slot in ("top", "bottom")}
         RenderPipeline(ProfileRegistry(PROFILES).load().get(name), tmp_path / "covers", tmp_path / "out",
-                       options or RenderOptions(spine_title=True), logo_paths=logos,
+                       options or RenderOptions(missing_logo="title"), logo_paths=logos,
                        marquees_dir=tmp_path / "marquees", art_dir=tmp_path / "spines", **kwargs).render_test()
         return pixels(strips[0]).astype(int) if strips else None
 
@@ -2912,7 +2911,7 @@ profile = ProfileRegistry({str(PROFILES)!r}).load().get("mvs")
 render_thumbnail(profile, covers / "a.webp", 100)
 for fmt in ("png", "webp"):
     pipe = RenderPipeline(profile, covers, covers.parent / "out", RenderOptions(
-        output_format=fmt, spine_title=True, shadow=True, reflection=True))
+        output_format=fmt, missing_logo="title", shadow=True, reflection=True))
     pipe.render_preview("a.webp")
     pipe.render_test("a.webp")
 print("done")
@@ -3094,7 +3093,7 @@ class TestDiscs:
 
     def test_the_title_only_when_it_is_asked_for(self, tmp_path):
         plain  = self.render(tmp_path)
-        titled = self.render(tmp_path, options=RenderOptions(output_format="png", spine_title=True))
+        titled = self.render(tmp_path, options=RenderOptions(output_format="png", missing_logo="title"))
         assert (titled[100:560, 500:1100, :3].min(axis=2) > 240).any()
         assert not (plain[100:560, 500:1100, :3].min(axis=2) > 240).any()
 
@@ -3245,27 +3244,80 @@ class TestCartridges:
                                              "-o", str(tmp_path / "out")])
         assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == code
 
-    @pytest.mark.parametrize("name,size,needs", [
-        ("snes-cart", (700, 1000), True), ("snes-cart", (1000, 700), True), ("snes-cart", (1000, 460), False),
-        ("n64-cart", (700, 1000), False), ("n64-cart", (1000, 700), True),
-        ("nes-cart", (700, 1000), False), ("mega-cart", (700, 1000), True),
-        ("gb-cart", (1000, 1000), False), ("gba-cart", (1000, 1000), True), ("ds-cart", (1000, 900), False),
-        ("3ds-cart", (1000, 900), False), ("switch-cart", (620, 1000), False), ("neogeo-cart", (700, 1000), True),
-        ("dvd", (1000, 100), False)])
-    def test_the_logo_is_for_covers_of_another_shape(self, name, size, needs):
-        assert self.profile(name).geometry.needs_logo(*size) is needs
+    @pytest.mark.parametrize("name", ["switch-cart", "gb-cart", "snes-cart", "cd-disc"])
+    def test_the_choice_does_not_depend_on_the_cover(self, tmp_path, name):
+        """What is chosen is what every game gets: a cover with the shape of the label is no exception."""
+        from core.pipeline import _decode
+        (tmp_path / "marquees").mkdir()
+        (tmp_path / "labels").mkdir()
+        solid((400, 100), self.BLUE).save(filename=str(tmp_path / "marquees" / "Iron Lion (USA).png"))
+        solid((500, 500), (20, 200, 40, 255)).save(filename=str(tmp_path / "labels" / "Iron Lion (USA).png"))
+        geom = self.profile(name).geometry
+
+        def colors(size, **options):
+            """Whether the red of the cover, the blue marquee and the green picture are there."""
+            pipe = self.pipeline(tmp_path, name, size, art_dir=tmp_path / "labels",
+                                 options=RenderOptions(output_format="png", darken_alpha=180, **options))
+            out  = pixels(_decode(pipe.render_test()[1], "test")).astype(int)
+            q    = geom.cover_quad
+            out  = out[q.tl[1]:q.br[1], q.tl[0]:q.br[0]]
+            return [bool(((out[..., c] > 150) & (out[..., :3].sum(axis=2) - out[..., c] < 150)).sum() > 5000) for c in (0, 2, 1)]
+
+        same_shape = round(1000 * (geom.cover_aspect or geom.cover_w / geom.cover_h)), 1000
+        assert colors(same_shape, art="logo") == [False, True, False]
+        assert colors((1500, 300), art="cover") == [True, False, False]
+        assert colors(same_shape) == [False, False, True]
+
+    @pytest.mark.parametrize("missing, fallback, title", [
+        (None, True, False), ("title", False, True), ("fallback", True, False), ("nothing", False, False)])
+    @pytest.mark.parametrize("name", ["dvd", "snes-cart"])
+    def test_a_game_without_a_marquee(self, tmp_path, monkeypatch, name, missing, fallback, title):
+        import shutil
+        from core import registry
+        from engine import compositor
+        kind = self.profile(name).root.parent.name
+        shutil.copytree(self.profile(name).root, tmp_path / "profiles" / kind / name)
+        assets = tmp_path / "profiles" / kind / name / "assets"
+        assets.mkdir(exist_ok=True)
+        solid((50, 20), self.BLUE).save(filename=str(assets / "logo_game.png"))
+        monkeypatch.setattr(self.__class__, "profile", lambda _s, n: registry.ProfileRegistry(tmp_path / "profiles").load().get(n))
+        seen, compose = [], compositor.compose_cover
+        monkeypatch.setattr(compositor, "compose_cover", lambda **k: seen.append(k) or compose(**k))
+        self.pipeline(tmp_path, name, (700, 1000), options=RenderOptions(missing_logo=missing)).render_test()
+        assert (seen[0]["game_logo"] is not None, seen[0]["title"] is not None) == (fallback, title)
+
+    @pytest.mark.parametrize("options, art, missing", [
+        ([], "picture", None), (["--art", "logo"], "logo", None), (["--spine-title"], "picture", "title"),
+        (["--title-names", "x"], "picture", "title"), (["--spine-title", "--missing-logo", "nothing"], "picture", "nothing")])
+    def test_the_choices_on_the_command_line(self, options, art, missing):
+        from cli.main import _shared_options, build_parser
+        found = _shared_options(build_parser().parse_args(["render", "-p", "dvd", *options]))
+        assert (found["art"], found["missing_logo"]) == (art, missing)
+
+    def test_the_cover_is_no_choice_for_a_spine(self, tmp_path, caplog):
+        from cli.main import build_parser, cmd_render
+        self.pipeline(tmp_path, "dvd", (70, 100))
+        args = ["render", "--art", "cover", "--dry-run", "-i", str(tmp_path / "covers"), "-o", str(tmp_path / "out"), "-p"]
+        registry = ProfileRegistry(PROFILES).load()
+        assert cmd_render(build_parser().parse_args([*args, "dvd"]), registry) == 1 and "--no-spine" in caplog.text
+        assert cmd_render(build_parser().parse_args([*args, "snes-cart"]), registry) == 0
+
+    @pytest.mark.parametrize("bad", [{"art": "empty"}, {"missing_logo": "logo"}])
+    def test_a_wrong_choice_is_refused(self, bad):
+        with pytest.raises(ValueError, match=next(iter(bad))):
+            RenderOptions(**bad)
 
     def test_marquee_then_title_then_cover(self, tmp_path):
         (tmp_path / "marquees").mkdir()
         size = (700, 1000)
         title = self.label(self.pipeline(tmp_path, "snes-cart", size))
-        assert (title.min(axis=2) > 240).any()                    # white letters, without --spine-title
+        assert (title.min(axis=2) > 240).any()                    # white letters, without an option
         solid((40, 10), self.BLUE).save(filename=str(tmp_path / "marquees" / "iron lion (usa).png"))
         logo = self.label(self.pipeline(tmp_path, "snes-cart", size))
         blue = logo[..., 2] > 150
         assert blue[:, blue.shape[1] // 2].any() and blue.any(axis=0).sum() > 800   # a small logo grows
         plain = self.label(self.pipeline(tmp_path, "snes-cart", size, no_logos=True))
-        empty = self.label(self.pipeline(tmp_path, "snes-cart", size, options=RenderOptions(spine_title=False)))
+        empty = self.label(self.pipeline(tmp_path, "snes-cart", size, options=RenderOptions(missing_logo="nothing")))
         assert abs(empty - title).max() > 100   # the title can be turned off
         assert np.ptp(plain[..., 0]) < 16 and plain[..., 0].min() > 180             # sharp cover, not darkened
 
@@ -3360,9 +3412,20 @@ class TestCartridges:
         from core.triage import CoverStats, build_report
         cover  = {Path("a.png"): CoverStats(700, 500, .2, .05, 1)}   # small, blurry, wide
         assert build_report(cover, {}, self.profile("snes-cart").geometry).clean
-        tall   = {Path("a.png"): CoverStats(300, 340, .2, .3, 1)}
-        report = build_report(tall, {}, self.profile("n64-cart").geometry)
+        # A label that shows the cover itself needs a good one, but its shape does not matter.
+        shown  = dataclasses.replace(self.profile("n64-cart").geometry, cover_logo=None)
+        report = build_report({Path("a.png"): CoverStats(300, 340, .2, .3, 1)}, {}, shown)
         assert "small" in report.problems["a.png"][0] and len(report.problems["a.png"]) == 1
+
+
+    def test_the_check_of_a_label_that_shows_the_cover(self, tmp_path):
+        from core.pipeline import check_covers
+        (tmp_path / "covers").mkdir()
+        with load(ASSETS / "cover.webp") as small:
+            small.resize(200, 320)
+            small.save(filename=str(tmp_path / "covers" / "a.png"))
+        found = [check_covers(tmp_path / "covers", self.profile("switch-cart"), art=art).small for art in ("logo", "cover")]
+        assert [len(files) for files in found] == [0, 1]
 
     @pytest.mark.parametrize("change,message", [
         ({"cover_logo": {"max_w": 0, "max_h": 5, "center_y": 5}},    "cover_logo"),

@@ -31,7 +31,7 @@ from .fonts import F, get_scale, on_scale
 from .jobs import in_background
 from .widgets import (
     CoverList, PreviewPane, browse_folder, button, count_covers, dropdown, fitted, path_row, row,
-    section, show_file, switch, switches,
+    section, set_active, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
@@ -178,7 +178,9 @@ class MixTab:
         ctk.CTkLabel(card, text="The box, the cartridge and the disc use\ntheir options of the Control tab.",
                      justify="left", font=F(11), text_color=_DIM).pack(anchor="w", padx=12, pady=8)
 
-        switches(section(right, "Effects"), ("Shadow", self._shadow_var), ("Frame on screen", self._frame_var))
+        _, frame = self._effects = switches(section(right, "Effects"), ("Shadow", self._shadow_var), ("Frame on screen", self._frame_var))
+        screen   = self._use["screenshot"]   # without a screenshot there is no frame
+        screen.trace_add("write", lambda *_: set_active(frame, screen.get()))
 
         card = section(right, "Output")
         line = row(card)
@@ -285,8 +287,7 @@ class MixTab:
         def work() -> tuple[dict, dict]:
             if not covers or not Path(covers).is_dir():
                 raise ValueError("Choose the folder with the covers in the Control tab")
-            return tuple(scan_covers(Path(covers), Path(folder) if folder else None)
-                         for folder in (marquees, screens))
+            return scan_covers(Path(covers), *(Path(folder) if folder else None for folder in (marquees, screens)))
 
         def done(answer: object) -> None:
             if number != self._scan_number:

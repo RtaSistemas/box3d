@@ -24,7 +24,9 @@ from cli.bootstrap import (
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
-from core.models   import CoverResult, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS
+from core.models   import (
+    ART_MODES, CoverResult, MISSING_LOGO, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS,
+)
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
 
@@ -114,13 +116,20 @@ The program with windows is box3d-gui. It also has the profile editor.
                         help="Do not draw the game logo; keep the top and bottom logos")
     shared.add_argument("--no-fixed-logos", action="store_true",
                         help="Do not draw the top and bottom logos; keep the game logo")
+    shared.add_argument("--art", choices=ART_MODES, default="picture",
+                        help="What the spine, the label or the disc shows. picture: your picture from --spines-dir, "
+                             "--labels-dir or --discs-dir, and \"logo\" for games without one. logo: the blurred cover "
+                             "with the logo. cover: the cover itself, for cartridges and discs (default: picture)")
+    shared.add_argument("--missing-logo", choices=MISSING_LOGO,
+                        help="What a game without a marquee shows (default: the fallback logo of the profile; "
+                             "a cartridge without one shows the title)")
     shared.add_argument("--spine-title", action="store_true",
-                        help="Write the game title on a spine or a disc that has no game logo (cartridges always do)")
+                        help="Same as --missing-logo title")
     shared.add_argument("--title-names", type=str,
                         help="gamelist.xml or MAME DAT (XML) file with the full game names "
-                             "(also sets --spine-title)")
+                             "(also sets --missing-logo title)")
     shared.add_argument("--title-font", type=str,
-                        help="TTF or OTF font file for the title (also sets --spine-title)")
+                        help="TTF or OTF font file for the title (also sets --missing-logo title)")
     shared.add_argument("--output-format", "-f", choices=["webp", "png"],
                         default="webp", help="File format of the pictures (default: webp)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
@@ -313,7 +322,9 @@ def _shared_options(args: argparse.Namespace) -> dict:
         template_opacity = args.template_opacity,
         cover_fit        = args.cover_fit,
         warp_kernel      = args.warp_kernel,
-        spine_title      = args.spine_title or bool(args.title_font or args.title_names) or None,
+        art              = args.art,
+        missing_logo     = args.missing_logo or (
+            "title" if args.spine_title or args.title_font or args.title_names else None),
         title_font       = Path(args.title_font) if args.title_font else None,
         title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
@@ -370,6 +381,9 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
             log.error("The profile %s is a %s. These options are only for a %s: %s",
                       profile.name, profile.kind, kind, ", ".join(wrong))
             return 1
+    if args.art == "cover" and profile.kind == "box":
+        log.error("--art cover is only for a cartridge or a disc. For a box without a picture on the spine, use --no-spine.")
+        return 1
 
     if problem := _bad_option(args, covers_dir):
         log.error("%s", problem)
