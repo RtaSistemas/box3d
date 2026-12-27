@@ -95,9 +95,6 @@ def default_cover_slot(name: str, w: int, h: int) -> LogoSlot:
     return LogoSlot(max(1, round(w * width)), max(1, round(h * height)), round(h * y))
 
 
-# A label shows the cover itself when at most this part is cut away: 1.3 = 23 %.
-_MAX_LABEL_CUT = 1.3
-
 SpineSource = Literal["left", "right", "center"]
 CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
@@ -197,13 +194,6 @@ class ProfileGeometry:
                 if value is not None and not 0 <= value <= size:
                     raise ValueError(f"{key}: {axis}={value} is outside the cover (0 to {size})")
 
-    def needs_logo(self, width: int, height: int) -> bool:
-        """True when a label cut from a *width* × *height* cover would lose too much of it."""
-        if self.cover_logo is None:
-            return False
-        ratio = width / height / (self.cover_aspect or self.cover_w / self.cover_h)
-        return max(ratio, 1 / ratio) > _MAX_LABEL_CUT
-
 
 @dataclass(frozen=True)
 class SpineLayout:
@@ -248,16 +238,6 @@ class Profile:
         """Optional: the reflections on the plastic.  They keep their color when the plastic changes."""
         return self.root / "light.png"
 
-    @property
-    def uses_labels(self) -> bool:
-        """True when a real label, or the real art of a disc, can replace the cover."""
-        return self.kind != "box"
-
-    def needs_logo(self, width: int, height: int) -> bool:
-        """True when the game logo goes over the blurred cover.  On a disc, the hole would cut the title."""
-        geom = self.geometry
-        return geom.cover_logo is not None and (self.kind == "disc" or geom.needs_logo(width, height))
-
 
 # ---------------------------------------------------------------------------
 # Runtime options
@@ -266,6 +246,14 @@ class Profile:
 # ImageMagick EWA filters for the perspective warp; the first is the default.
 WarpKernel = Literal["robidoux", "catrom"]
 WARP_KERNELS: tuple[str, ...] = get_args(WarpKernel)
+
+# picture: the real art of the game, or "logo" when there is none.  logo: the blurred cover with the logo or the title.
+# cover: the cover itself; a box has it on its front already, so its spine is as with "logo".
+ArtMode = Literal["picture", "logo", "cover"]
+ART_MODES: tuple[str, ...] = get_args(ArtMode)
+
+MissingLogo = Literal["title", "fallback", "nothing"]
+MISSING_LOGO: tuple[str, ...] = get_args(MissingLogo)
 
 
 @dataclass
@@ -286,7 +274,8 @@ class RenderOptions:
     no_spine:         bool = False               # skip spine strip entirely
     shadow:           bool = False               # soft shadow under the box
     reflection:       bool = False               # mirrored, fading reflection on the ground
-    spine_title:      bool | None = None         # write the game title when it has no logo; None = only on labels
+    art:              ArtMode = "picture"        # what is on the spine, on the label or on the disc
+    missing_logo:     MissingLogo | None = None  # for a game without a marquee; None = the fallback logo, or a title on labels
     title_font:       Path | None = None         # None = the bundled font
     title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 
@@ -306,6 +295,10 @@ class RenderOptions:
                 f"warp_kernel={self.warp_kernel!r} is not valid. "
                 f"Valid values: {list(WARP_KERNELS)}"
             )
+        if self.art not in ART_MODES:
+            raise ValueError(f"art={self.art!r} is not valid. Valid values: {list(ART_MODES)}")
+        if self.missing_logo not in (None, *MISSING_LOGO):
+            raise ValueError(f"missing_logo={self.missing_logo!r} is not valid. Valid values: {list(MISSING_LOGO)}")
 
 
 @dataclass

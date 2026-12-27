@@ -13,13 +13,31 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
 
+### Added
+
+- **One selection for the spine, the label and the disc.** In the window, you select **My picture**, **Cover + logo**, and
+  **Empty** or **Cover**. The options that your selection does not use are gray. On the command line, use `--art`.
+- **One selection for games without a marquee:** **Title**, **Fallback logo** or **Nothing**. On the command line, use
+  `--missing-logo`.
+- **Your own spines.** Put pictures of complete spines in the new folder `data/inputs/spines/`, with the file names of the
+  covers. box3d uses them in place of the blurred cover and the logos. In the window, the folder is **Spines** below
+  **Paths**. On the command line, it is `--spines-dir`. Games without a picture do not change.
+
 ### Removed
 
+- **The automatic selection of the cover** on cartridges. A cover with almost the shape of the label was visible, and all
+  others were blurred. Now all games look the same: the marquee or the title on the blurred cover. For the cover, select
+  **Cover**, or use `--art cover`.
+- In the window: the switches **Spine art** and **Title if no logo** (now selections), **All on / off**, and the button
+  **Folder…** of the game logo. The folder is below **Paths**.
 - **The filters `robidoux-sharp` and `mitchell`** of `--warp-kernel`. Their pictures were almost the same as those of
   the default filter. If your script uses one of them, remove the option. The window changes to the default filter.
 
 ### Changed
 
+- The title has priority over the fallback logo when you select it (`--spine-title`, `--title-names`, `--title-font`).
+  Before, the fallback logo hid it.
+- If you have labels or disc art, select **My picture** in the window one time.
 - **Faster:** cartridges with a marquee (approximately 28 %), mixes (20 to 25 %) and boxes with shadow and reflection
   (15 %). The pictures look the same.
 
@@ -30,7 +48,7 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 - **Skip existing** makes a box again when you replaced its cover. Before, the old box stayed.
 - A title does not show the number that LaunchBox adds to its files: `Super Mario World-01` becomes "Super Mario World".
 - The guides show `box3d mix` in the list of commands. The list of the decisions is complete.
-- The user guide tells you when a cartridge or a disc shows the cover, and when it shows a blurred cover.
+- **Frame on screen** in the **Mix** tab is gray when the screenshot is off.
 
 ---
 

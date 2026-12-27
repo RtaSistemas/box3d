@@ -31,7 +31,7 @@ from threading import Event, Lock
 from wand.image import Image
 from wand.resource import limits
 
-from core.models import CoverResult, MixOptions, Profile, RenderOptions, RenderSummary
+from core.models import ArtMode, CoverResult, MixOptions, Profile, RenderOptions, RenderSummary
 from core.registry import parse_profile
 from core.titles import read_names, title_from_stem
 from core.triage import CoverStats, TriageReport, build_report
@@ -192,11 +192,14 @@ def _asset_of(index: dict[str, Path], cover: Path) -> Path | None:
     return index.get(_asset_key(cover)) or index.get(cover.stem.lower())
 
 
-def scan_covers(covers_dir: Path, marquees_dir: Path | None) -> dict[Path, Path | None]:
-    """Every cover, relative to *covers_dir*, with its marquee or ``None``."""
-    marquees = _index_assets(marquees_dir) if marquees_dir else {}
-    return {rel: _asset_of(marquees, rel)
-            for rel in (cover.relative_to(covers_dir) for cover in _find_covers(covers_dir))}
+def scan_covers(covers_dir: Path, *folders: Path | None) -> tuple[dict[Path, Path | None], ...]:
+    """For each of *folders*: every cover, relative to *covers_dir*, with its file there or ``None``."""
+    covers = [cover.relative_to(covers_dir) for cover in _find_covers(covers_dir)]
+    found  = []
+    for folder in folders:
+        index = _index_assets(folder) if folder else {}
+        found.append({cover: _asset_of(index, cover) for cover in covers})
+    return tuple(found)
 
 
 def profile_logo(profile: Profile, slot: str) -> Path | None:
@@ -368,13 +371,15 @@ def check_covers(
     on_progress: Callable[[int, int], None] | None = None,
     stop_event:  Event | None = None,
     copy_small:  Path | None = None,
+    art:         ArtMode = "picture",
 ) -> TriageReport:
     """
     Read every cover and report the ones that would render badly (see ``core.triage``).
 
     When *stop_event* is set, the report covers only what was read so far.
     *copy_small* is a directory that receives a copy of the small covers, to be
-    enlarged with another program.  Raises ``ValueError`` when it is inside *covers_dir*.
+    enlarged with another program.  With *art* ``"cover"``, a label shows the cover
+    itself: it must be good.  Raises ``ValueError`` when it is inside *covers_dir*.
     """
     from engine.measure import measure
 
@@ -405,7 +410,7 @@ def check_covers(
                 break
 
     geom = profile.geometry
-    if profile.kind == "disc":   # without a marquee, the disc shows the cover itself: it must be good
+    if profile.kind == "disc" or art == "cover":   # without a marquee, the disc shows the cover itself: it must be good
         geom = replace(geom, cover_logo=None)
     report = build_report(stats, unreadable, geom)
     if copy_small is not None and not (stop_event is not None and stop_event.is_set()):
@@ -695,7 +700,7 @@ class RenderPipeline(_Batch):
         options:      RenderOptions,
         logo_paths:     dict[str, Path | None] | None = None,
         marquees_dir:   Path | None = None,
-        labels_dir:     Path | None = None,       # real labels, or the real art of discs
+        art_dir:        Path | None = None,       # the real art: spines of boxes, labels of cartridges, discs
         no_logos:       bool = False,
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
@@ -705,14 +710,15 @@ class RenderPipeline(_Batch):
         self.profile      = profile
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
-        self.labels_dir   = labels_dir
+        self.art_dir      = art_dir
         self._marquees_explicit  = marquees_dir is not None
         # no_logos is the coarse "disable all" shorthand; granular flags overlay it.
         self._skip_game_logo   = no_logos or no_game_logo
         self._skip_fixed_logos = no_logos or no_fixed_logos
         # Without the name of the game, a label with a blurred cover says nothing.  A disc shows the cover.
-        self._titles = (profile.kind != "disc" and profile.geometry.cover_logo is not None if options.spine_title is None
-                        else options.spine_title)
+        missing = options.missing_logo
+        self._use_fallback = missing in (None, "fallback")
+        self._titles = missing == "title" or (missing is None and profile.kind == "cartridge")
         self._names: dict[str, str] = {}   # filled by _prepare() from options.title_names
 
     # ------------------------------------------------------------------
@@ -738,7 +744,7 @@ class RenderPipeline(_Batch):
         1. <marquees_dir>/<path of the cover>.*, or <marquees_dir>/<stem>.*  — dynamic per-game marquee.
         2. <profile>/assets/logo_game.*  — profile-level fallback logo
            (e.g. the system manufacturer logo used when no specific marquee
-           exists for the current cover).
+           exists for the current cover), unless ``missing_logo`` asks for something else.
         3. None  — spine rendered without a game logo.
         """
         # Stage 1: dynamic marquee matched by cover filename stem
@@ -746,7 +752,7 @@ class RenderPipeline(_Batch):
 
         # Stage 2: profile-level fallback — logo_game.* inside assets/
         if path is None:
-            return self._fallback_logo
+            return self._fallback_logo if self._use_fallback else None
 
         try:
             return _safe_open(path)
@@ -760,9 +766,10 @@ class RenderPipeline(_Batch):
         return _index_assets(self.marquees_dir)
 
     @cached_property
-    def _labels(self) -> dict[str, Path]:
-        used = self.labels_dir is not None and self.profile.uses_labels
-        return _index_assets(self.labels_dir) if used else {}
+    def _art(self) -> dict[str, Path]:
+        used = (self.art_dir is not None and self.options.art == "picture"
+                and not (self.profile.kind == "box" and self.options.no_spine))
+        return _index_assets(self.art_dir) if used else {}
 
     @cached_property
     def _mask(self) -> Image | None:
@@ -813,11 +820,17 @@ class RenderPipeline(_Batch):
         """Read one cover with its game logo or title and build the box."""
         from engine.compositor import compose_cover
 
-        # --- Disk read: cover + game logo (OOM Hardened) ---
+        # --- Disk read: cover + real art + game logo (OOM Hardened) ---
         rel           = cover_path.relative_to(self.covers_dir)
-        label         = _asset_of(self._labels, rel)
-        with_logo     = label is None and not self._skip_game_logo   # a real label has it already
-        cover_img     = _safe_open(label or cover_path)
+        art           = _asset_of(self._art, rel)
+        is_spine      = self.profile.kind == "box"   # the art of a box is its spine; other art is in place of the cover
+        with_logo     = (art is None and not self._skip_game_logo   # the real art has it already
+                         and (is_spine or self.options.art != "cover"))
+        try:
+            art_img   = _safe_open(art) if art else None
+        except Exception as exc:
+            raise ValueError(f"{art}: {str(exc).strip()}") from exc
+        cover_img     = _safe_open(cover_path) if art_img is None or is_spine else art_img
         game_logo_img = self._load_game_logo(rel) if with_logo else None
 
         title = None
@@ -830,11 +843,12 @@ class RenderPipeline(_Batch):
             profile      = self.profile,
             options      = self.options,
             game_logo    = game_logo_img,
-            top_logo     = None if label else self._top_logo,
-            bottom_logo  = None if label else self._bottom_logo,
+            top_logo     = None if art else self._top_logo,
+            bottom_logo  = None if art else self._bottom_logo,
             template_img = self._template,
             title        = title,
             mask_img     = self._mask,
+            spine_art    = art_img if is_spine else None,
         )
 
     def _validate(self) -> list[str]:

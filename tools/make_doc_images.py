@@ -51,7 +51,7 @@ def art() -> Image:
 
 
 def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
-        title: str | None = None, plastic: str | None = None, **options) -> Image:
+        title: str | None = None, plastic: str | None = None, spine: Image | None = None, **options) -> Image:
     """One finished box.  *logos* names the logos to draw: top, game, bottom."""
     prof  = REGISTRY.get(profile)
     names = ("top", "game", "bottom") if logos is True else logos or ()
@@ -61,7 +61,7 @@ def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[st
     return compose_cover(
         cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
         top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load_template(prof, plastic), title=title,
-        mask_img=_load_mask(prof))
+        mask_img=_load_mask(prof), spine_art=spine)
 
 
 def write(img: Image, x: float, y: float, text: str, size: int, color: str = _INK,
@@ -147,15 +147,15 @@ def cartridges() -> Image:
         ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
         ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
-        ("n64-cart", "High cover", dict(profile="n64-cart", logos=("game",))),
-        ("n64-cart", "Wide cover, marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
-        ("nes-cart", "High cover", dict(profile="nes-cart", logos=(), cover_fit=None)),
+        ("n64-cart", "--art cover", dict(profile="n64-cart", art="cover", logos=())),
+        ("n64-cart", "Cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
+        ("nes-cart", "--art cover", dict(profile="nes-cart", art="cover", logos=(), cover_fit=None)),
         ("mega-cart", "Cover and marquee", dict(profile="mega-cart", logos=("game",))),
-        ("gb-cart", "Square cover", dict(profile="gb-cart", logos=(), cover=square)),
+        ("gb-cart", "--art cover", dict(profile="gb-cart", art="cover", logos=(), cover=square)),
         ("gba-cart", "Cover and marquee", dict(profile="gba-cart", logos=("game",), cover=square)),
-        ("ds-cart", "Square cover", dict(profile="ds-cart", logos=(), cover=square)),
-        ("3ds-cart", "Square cover", dict(profile="3ds-cart", logos=(), cover=square)),
-        ("switch-cart", "High cover", dict(profile="switch-cart", logos=(), cover_fit=None)),
+        ("ds-cart", "--art cover", dict(profile="ds-cart", art="cover", logos=(), cover=square)),
+        ("3ds-cart", "--art cover", dict(profile="3ds-cart", art="cover", logos=(), cover=square)),
+        ("switch-cart", "--art cover", dict(profile="switch-cart", art="cover", logos=(), cover_fit=None)),
         ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
         ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
     ], width=330, height=300, columns=4)
@@ -230,6 +230,27 @@ def options_logos() -> Image:
         ("--no-rotate", "Logos stay upright", spine | dict(no_rotate=True)),
         ("--no-spine", "No spine artwork", spine | dict(no_spine=True)),
     ], columns=6, width=215, height=300)
+
+
+def real_spine() -> Image:
+    """A made-up picture of a complete spine."""
+    spine = Image(width=1836, height=136, background=Color("#5b1230"))
+    with Image(width=170, height=136, background=Color("#f2c230")) as band:
+        spine.composite(band, left=0, top=0)
+    for text, left, width, color in (("DVD", 20, 130, "#1a1440"), ("Iron Lion", 500, 836, "white"), ("BX-001", 1600, 200, "#f2c230")):
+        with render_title(text, width=width, height=110, color=color, outline=False) as line:
+            line.transform(resize=f"{width}x84")
+            spine.composite(line, left=left + (width - line.width) // 2, top=(136 - line.height) // 2)
+    spine.rotate(90)
+    spine.reset_coords()
+    return spine
+
+
+def options_spines() -> Image:
+    spine = real_spine()
+    return sheet([
+        ("iron-lion.png", "spines/", spine), ("Without the spine", "The marquee on the blurred cover", box("dvd", logos=("game",))),
+        ("With the spine", "Your picture", box("dvd", logos=False, spine=spine))], columns=3)
 
 
 def options_title() -> Image:
@@ -383,7 +404,7 @@ def steps() -> Image:
 PICTURES = {
     "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix,
     "blur": options_blur, "darken": options_darken, "source": options_source,
-    "fit": options_fit, "logos": options_logos, "title": options_title, "ground": options_ground,
+    "fit": options_fit, "logos": options_logos, "spines": options_spines, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,
     "spine-parts": spine_parts, "profile-points": profile_points, "steps": steps,
 }

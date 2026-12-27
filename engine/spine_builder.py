@@ -6,7 +6,8 @@ compositor.  Uses ImageMagick through Wand — in memory, no disk I/O.
 
 Pipeline:
     1. Sample a colour band from the cover (left / right / center), or fill the
-       strip with the profile's ``spine_color`` and skip steps 2 and 3.
+       strip with the profile's ``spine_color`` and skip steps 2 and 3.  The picture
+       of a real spine covers this background.
     2. Scale to spine dimensions and apply Gaussian blur.
     3. Optional dark overlay.
     4. Composite logos (top → game → bottom) with per-slot rotation.
@@ -39,6 +40,7 @@ def build_spine(
     game_logo:    Image | None,
     top_logo:     Image | None,
     bottom_logo:  Image | None,
+    art:          Image | None = None,
 ) -> Image:
     """
     Build and return the flat 2-D spine strip as an RGBA image of size
@@ -56,6 +58,7 @@ def build_spine(
         game_logo:    Pre-loaded game marquee image, or None.
         top_logo:     Pre-loaded top spine logo image, or None.
         bottom_logo:  Pre-loaded bottom spine logo image, or None.
+        art:          Picture of the complete spine, which hides the background, or None.
     """
     sw, sh = geom.spine_w, geom.spine_h
     cw, ch = cover.size
@@ -93,6 +96,8 @@ def build_spine(
         canvas.alpha_channel = "set"
     else:
         canvas = _cover_strip(cover, geom, blur_radius, darken_alpha)
+    if art is not None:
+        _paste_art(canvas, art)
 
     # ------------------------------------------------------------------
     # 3. Logos: top → game → bottom (per-slot rotation angle)
@@ -187,6 +192,16 @@ def _soften(canvas: Image, sw: int, sh: int, blur_radius: int, darken_alpha: int
         with Image(width=sw, height=sh,
                    background=Color(f"rgba(0,0,0,{darken_alpha / 255:.6f})")) as overlay:
             canvas.composite(overlay, operator="over")
+
+
+def _paste_art(canvas: Image, art: Image) -> None:
+    """Fill *canvas* (in place) with the picture of a real spine.  A picture that lies on its side is turned upright."""
+    with art.clone() as spine:
+        if spine.width > spine.height:
+            spine.rotate(90)   # clockwise: the text runs from the top to the bottom
+            spine.reset_coords()
+        spine.resize(canvas.width, canvas.height, filter="lanczos")
+        canvas.composite(spine, operator="over")
 
 
 def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) -> None:

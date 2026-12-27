@@ -145,6 +145,7 @@ flowchart TD
 
 A cartridge and a disc have no spine. `build_label()` puts the marquee or the title on a blurred cover, and
 `cover_mask.png` cuts the result to its shape. A real label or real disc art replaces the cover.
+The picture of a real spine replaces the background and the logos of the spine (`spine_art`).
 
 **Perspective.** ImageMagick reads the pixels of the initial cover one time only. box3d does not resize the
 cover first, because a second resize removes details.

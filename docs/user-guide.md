@@ -42,6 +42,7 @@ data/
 ├── inputs/
 │   ├── covers/       your covers
 │   ├── marquees/     your game logos (optional)
+│   ├── spines/       your pictures of complete spines (optional)
 │   ├── labels/       your cartridge labels (optional)
 │   ├── discs/        your disc art (optional)
 │   └── screenshots/  your screenshots, for mixes (optional)
@@ -57,7 +58,7 @@ data/
 2. If you have game logos, put them in `data/inputs/marquees/`.
 3. Give each logo the file name of its cover. The extension can be different.
    For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
-4. Do the same with your labels, your disc art and your screenshots. Each one has its own folder.
+4. Do the same with your spines, your labels, your disc art and your screenshots. Each one has its own folder.
 
 If your covers are in subfolders, use the same subfolders for the logos and the other files.
 For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.png`.
@@ -85,7 +86,7 @@ Start `box3d-gui`. The window has three tabs:
 | Area | Function |
 |---|---|
 | 1. Make | The profile of the box, of the cartridge and of the disc. The switches select what to make |
-| 2. Paths | The folders for covers, output, marquees, labels and disc art, and the optional names list |
+| 2. Paths | The folders for covers, output, marquees, spines, labels and disc art, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
 | 4. Preview | The finished box, cartridge or disc of the selected cover |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
@@ -144,6 +145,23 @@ and the logos. **Shadow** and **Reflection** of the Control tab do not apply: a 
 
 If a game has no screenshot, its pieces go to the center and become larger.
 
+### Select what the spine, the label or the disc shows
+
+At the top of the options is one selection. It tells you exactly what the picture shows:
+
+| Selection | Spine of a box | Label or disc |
+|---|---|---|
+| **My picture** | Your picture from the folder **Spines** | Your picture from the folder **Labels** or **Disc art** |
+| **Cover + logo** | The blurred cover, with the logos or the title | The same |
+| **Empty** or **Cover** | Nothing: only the empty box | The cover, cut to the shape of the label or disc |
+
+![The options of a box: My picture, Cover + logo, and a profile with a plain spine. Then the options of a cartridge with Cover](images/gui-choices.webp)
+
+- Options that your selection does not use are gray, and the text beside the title tells you why.
+- With **My picture**, the window shows how many games have a picture. The other games get **Cover + logo**, with the
+  values that you set there.
+- Some profiles have a plain spine, for example `snes`. Such a spine does not use the options of the background.
+
 ### Set the logos
 
 A spine, a label and a disc have space for three logos. The **Logos** section has one line for each logo:
@@ -152,11 +170,13 @@ A spine, a label and a disc have space for three logos. The **Logos** section ha
 |---|---|---|
 | Top | The same logo for all games | In the profile |
 | Game | The marquee of each game | In the marquees folder |
-| Fallback | Used when a game has no marquee | In the profile |
 | Bottom | The same logo for all games | In the profile |
 
 Click **Choose…** to put a logo in the profile. Click **Remove** to delete it. Use the switch to hide a logo
 without a deletion.
+
+**Games without a marquee show** has three selections: **Title**, **Fallback logo** and **Nothing**. The fallback logo
+is one logo for all these games, for example the logo of the console. box3d keeps it in the profile.
 
 ### More functions
 
@@ -198,7 +218,7 @@ flowchart TD
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
 - `--skip-existing` keeps each box that is in the output folder. If you replace a cover, box3d makes its box again.
-  If you change an option or a logo, do not use it.
+  If you change an option, a logo, a spine or a label, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -242,11 +262,28 @@ These three options do not change such a spine.
 
 - `--top-logo` and `--bottom-logo` use a different file for this render. The profile does not change.
 - `--no-rotate` keeps the logos upright.
+- `--missing-logo` selects what a game without a marquee shows: `title`, `fallback` or `nothing`.
+  Without this option, box3d uses the fallback logo of the profile. A cartridge without a fallback logo gets the title.
 - `--no-spine` shows the box without the spine artwork. The template keeps its own edges and colors.
+
+### Your own spines
+
+If you have pictures of complete spines, put them in `data/inputs/spines/`, with the file names of the covers.
+box3d then uses your picture in place of the blurred cover, the logos and the title.
+In the window, select **My picture**.
+
+![A picture of a spine, and the box without it and with it](images/spines.webp)
+
+- A game without a picture gets the usual spine, with its marquee or its title.
+- The picture fills the full spine. A small difference in the proportions is not visible.
+- The picture can be upright or on its side. box3d turns a picture on its side: the left end goes to the top.
+- `--art logo` does not use your pictures. `--no-spine` shows no artwork. `--blur-radius` and `--darken` do not change it.
+- `--spines-dir` uses a different folder for the spines.
+- If you add spines to finished boxes, do not use `--skip-existing`: it looks only for new covers.
 
 ### Game title
 
-**`--spine-title`** writes the title on a spine that has no marquee and no fallback logo.
+**`--spine-title`** writes the title for each game that has no marquee. It is the same as `--missing-logo title`.
 
 ![A short title, a long title, a dark spine and a light spine](images/title.webp)
 
@@ -279,15 +316,14 @@ The two pictures of a game have the same file name. Thus, if you use `--output`,
 
 ![Cartridges with different labels](images/cartridges.webp)
 
-box3d makes the label from the first item that it finds:
+**`--art`** selects what the label shows:
 
-1. **Your label.** Put it in `data/inputs/labels/`, with the file name of the cover. The cover is also necessary.
-2. **The cover,** when its shape is almost the shape of the label.
-3. **The marquee,** on a blurred cover. If there is no marquee, box3d writes the title.
+| Value | Label |
+|---|---|
+| `picture` (default) | Your label from `data/inputs/labels/`, with the file name of the cover. A game without a label gets `logo` |
+| `logo` | The marquee on the blurred cover. A game without a marquee gets its title |
+| `cover` | The cover, cut to the shape of the label. This is good for `switch-cart`, `n64-cart` and `gb-cart` |
 
-[Cover or blurred cover](#cover-or-blurred-cover) gives the exact rules.
-
-- To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--plastic-color c02020` changes the color of the plastic. Refer to [Color of the plastic](#color-of-the-plastic).
 - `--labels-dir` uses a different folder for the labels.
@@ -305,40 +341,22 @@ box3d render -p cd-disc      # discs, in data/output/discs
 
 ![Discs with different art](images/discs.webp)
 
-box3d makes the disc from the first item that it finds:
+**`--art`** selects what the disc shows:
 
-1. **The real art.** Put it in `data/inputs/discs/`, with the file name of the cover. The cover is also necessary.
-   A square picture is the best. box3d cuts the hole.
-2. **The marquee,** on a blurred cover.
-3. **The cover.** Its center is not visible, because the hole is there.
+| Value | Disc |
+|---|---|
+| `picture` (default) | The real art from `data/inputs/discs/`, with the file name of the cover. A game without art gets `logo` |
+| `logo` | The marquee on the blurred cover. A game without a marquee shows the cover |
+| `cover` | The cover. Its center is not visible, because the hole is there |
 
-- To write the title when there is no marquee, add `--spine-title`. In the window, this is **Title if no marquee**.
-- To always see the cover, add `--no-game-logo`.
+A square picture is the best for the real art. box3d cuts the hole.
+
+- To write the title when there is no marquee, add `--spine-title`.
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--plastic-color 2a2f8f` changes the color of the clear ring.
 - `--discs-dir` uses a different folder for the art.
 - `--top-logo` and `--bottom-logo` put a logo on the disc. box3d does not draw it on the real art.
 - box3d refuses the options of the spine, and `--labels-dir`.
-
-### Cover or blurred cover
-
-box3d makes this selection for each game. It uses the first line that is correct:
-
-| Condition | Cartridge | Disc |
-|---|---|---|
-| The game has a real label or real disc art | Your picture | Your picture |
-| **Game** is off in the window, or you use `--no-game-logo` | Cover | Cover |
-| The cover has almost the shape of the label | Cover | This rule does not apply |
-| The game has a marquee, or the profile has a fallback logo | Marquee on the blurred cover | Marquee on the blurred cover |
-| The title is on | Title on the blurred cover | Title on the blurred cover |
-| All other games | Cover | Cover |
-
-- **Almost the shape** means that a cut to the shape of the label removes a maximum of 23 % of the cover.
-  If the cut removes more, the title or the characters can go out of the picture.
-  For example, the label of `snes-cart` is very wide. Thus usual covers are always blurred there.
-  The label of `switch-cart` is high, thus a high cover is visible.
-- The title is on by default for a cartridge, and off by default for a disc.
-- Two games with the same cartridge can thus look different, because their covers have different shapes.
 
 ### Mix
 
@@ -411,6 +429,8 @@ It is for the profiles without plastic: `snes`, `superfamicom`, `gba`, `cd` and 
 | same output file | Two covers differ only in the extension | Remove one of them |
 
 In the window, click **Check covers**. The list then shows the problem of each cover.
+The label of a cartridge usually shows the cover only as a blurred background. Thus the messages *small*, *wrong shape*
+and *blurry* are not for a cartridge. If you select **Cover** in the window, *small* and *blurry* are important again.
 
 <img src="images/gui-check.webp" alt="The list of covers after a check" width="316">
 
@@ -443,6 +463,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--spines-dir <dir>` | Folder with pictures of complete spines, for boxes only | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |
 | `--discs-dir <dir>` | Folder with the real art, for discs only | `data/inputs/discs` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
@@ -457,9 +478,11 @@ Example: `box3d --verbose render -p mvs`.
 | `-l`, `--no-logos` | No logos | Off |
 | `--no-game-logo` | No game logo and no title | Off |
 | `--no-fixed-logos` | No top and bottom logos | Off |
-| `--spine-title` | Write the game title when there is no game logo | Off. Always on for a cartridge |
-| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
-| `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
+| `--art <mode>` | `picture`: your picture, or `logo` for a game without one. `logo`: the blurred cover with the logo. `cover`: the cover, for cartridges and discs only | `picture` |
+| `--missing-logo <mode>` | What a game without a marquee shows: `title`, `fallback` or `nothing` | The fallback logo of the profile. The title on a cartridge without one |
+| `--spine-title` | The same as `--missing-logo title` | Off |
+| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--missing-logo title` | File names |
+| `--title-font <file>` | TTF or OTF font. Also sets `--missing-logo title` | Barlow Condensed Bold |
 | `--shadow` | Soft shadow on the ground | Off |
 | `--reflection` | Reflection below the box | Off |
 | `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
@@ -484,6 +507,7 @@ Give one or more of the first three options. You cannot use `--cartridge` and `-
 | `-o`, `--output <dir>` | Folder for the mixes | `data/output/mixes` |
 | `--screenshots-dir <dir>` | Folder with the screenshots | `data/inputs/screenshots` |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--spines-dir <dir>` | Folder with pictures of complete spines, for the box | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for the cartridge | `data/inputs/labels` |
 | `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
 | `--box-color <RRGGBB>` | Color of the plastic of the box | Set by the profile |
@@ -505,9 +529,11 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `-l`, `--no-logos` | No logos on the pieces | Off |
 | `--no-game-logo` | No game logo and no title on the pieces | Off |
 | `--no-fixed-logos` | No top and bottom logos on the pieces | Off |
-| `--spine-title` | Write the game title when there is no game logo | Off. Always on for a cartridge |
-| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
-| `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
+| `--art <mode>` | `picture`: your picture, or `logo` for a game without one. `logo`: the blurred cover with the logo. `cover`: the cover, for cartridges and discs only | `picture` |
+| `--missing-logo <mode>` | What a game without a marquee shows: `title`, `fallback` or `nothing` | The fallback logo of the profile. The title on a cartridge without one |
+| `--spine-title` | The same as `--missing-logo title` | Off |
+| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--missing-logo title` | File names |
+| `--title-font <file>` | TTF or OTF font. Also sets `--missing-logo title` | Barlow Condensed Bold |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |

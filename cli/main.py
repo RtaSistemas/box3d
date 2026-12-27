@@ -24,7 +24,9 @@ from cli.bootstrap import (
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
-from core.models   import CoverResult, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS
+from core.models   import (
+    ART_MODES, CoverResult, MISSING_LOGO, MixOptions, Profile, RenderOptions, RenderSummary, WARP_KERNELS,
+)
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
 
@@ -87,6 +89,9 @@ The program with windows is box3d-gui. It also has the profile editor.
                         help="Folder with the covers (default: data/inputs/covers)")
     shared.add_argument("--marquees-dir", type=str,
                         help="Folder with the game logos (default: data/inputs/marquees)")
+    shared.add_argument("--spines-dir", type=str,
+                        help="Folder with pictures of complete spines, for boxes. A spine is used for the cover with "
+                             "the same file name (default: data/inputs/spines)")
     shared.add_argument("--labels-dir", type=str,
                         help="Folder with real labels for cartridges. A label replaces the cover with the "
                              "same file name (default: data/inputs/labels)")
@@ -111,13 +116,20 @@ The program with windows is box3d-gui. It also has the profile editor.
                         help="Do not draw the game logo; keep the top and bottom logos")
     shared.add_argument("--no-fixed-logos", action="store_true",
                         help="Do not draw the top and bottom logos; keep the game logo")
+    shared.add_argument("--art", choices=ART_MODES, default="picture",
+                        help="What the spine, the label or the disc shows. picture: your picture from --spines-dir, "
+                             "--labels-dir or --discs-dir, and \"logo\" for games without one. logo: the blurred cover "
+                             "with the logo. cover: the cover itself, for cartridges and discs (default: picture)")
+    shared.add_argument("--missing-logo", choices=MISSING_LOGO,
+                        help="What a game without a marquee shows (default: the fallback logo of the profile; "
+                             "a cartridge without one shows the title)")
     shared.add_argument("--spine-title", action="store_true",
-                        help="Write the game title on a spine or a disc that has no game logo (cartridges always do)")
+                        help="Same as --missing-logo title")
     shared.add_argument("--title-names", type=str,
                         help="gamelist.xml or MAME DAT (XML) file with the full game names "
-                             "(also sets --spine-title)")
+                             "(also sets --missing-logo title)")
     shared.add_argument("--title-font", type=str,
-                        help="TTF or OTF font file for the title (also sets --spine-title)")
+                        help="TTF or OTF font file for the title (also sets --missing-logo title)")
     shared.add_argument("--output-format", "-f", choices=["webp", "png"],
                         default="webp", help="File format of the pictures (default: webp)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
@@ -268,7 +280,8 @@ def print_summary(report: RenderSummary, output_dir: Path) -> None:
 
 # Options for only one type of profile: attribute of the arguments → option
 _ONLY_FOR = {
-    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate"},
+    "box":       {"spine_source": "--spine-source", "no_spine": "--no-spine", "no_rotate": "--no-rotate",
+                  "spines_dir": "--spines-dir"},
     "cartridge": {"labels_dir": "--labels-dir"},
     "disc":      {"discs_dir": "--discs-dir"},
 }
@@ -309,7 +322,9 @@ def _shared_options(args: argparse.Namespace) -> dict:
         template_opacity = args.template_opacity,
         cover_fit        = args.cover_fit,
         warp_kernel      = args.warp_kernel,
-        spine_title      = args.spine_title or bool(args.title_font or args.title_names) or None,
+        art              = args.art,
+        missing_logo     = args.missing_logo or (
+            "title" if args.spine_title or args.title_font or args.title_names else None),
         title_font       = Path(args.title_font) if args.title_font else None,
         title_names      = Path(args.title_names) if args.title_names else None,
         output_format    = args.output_format,
@@ -326,8 +341,9 @@ def _pipeline(
     """The work for one profile.  *logos*: files that replace the top and the bottom logo."""
     from core.pipeline import RenderPipeline
 
-    # Real art of a disc or real labels; a box uses neither.
-    art = (args.discs_dir, "discs") if profile.kind == "disc" else (args.labels_dir, "labels")
+    own_art, folder = {"box":       (args.spines_dir, "spines"),
+                       "cartridge": (args.labels_dir, "labels"),
+                       "disc":      (args.discs_dir,  "discs")}[profile.kind]
     fixed = not (args.no_logos or args.no_fixed_logos)
     return RenderPipeline(
         profile        = profile,
@@ -337,7 +353,7 @@ def _pipeline(
         logo_paths     = {slot: (Path(own) if own else _auto_logo(profile.root / "assets", f"logo_{slot}"))
                           if fixed else None for slot, own in logos.items()},
         marquees_dir   = _marquees_dir(args),
-        labels_dir     = Path(art[0]) if art[0] else _DATA / "inputs" / art[1],
+        art_dir        = Path(own_art) if own_art else _DATA / "inputs" / folder,
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
@@ -365,6 +381,9 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
             log.error("The profile %s is a %s. These options are only for a %s: %s",
                       profile.name, profile.kind, kind, ", ".join(wrong))
             return 1
+    if args.art == "cover" and profile.kind == "box":
+        log.error("--art cover is only for a cartridge or a disc. For a box without a picture on the spine, use --no-spine.")
+        return 1
 
     if problem := _bad_option(args, covers_dir):
         log.error("%s", problem)
