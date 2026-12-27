@@ -264,7 +264,7 @@ class Profile:
 # ---------------------------------------------------------------------------
 
 # ImageMagick EWA filters for the perspective warp; the first is the default.
-WarpKernel = Literal["robidoux", "robidoux-sharp", "mitchell", "catrom"]
+WarpKernel = Literal["robidoux", "catrom"]
 WARP_KERNELS: tuple[str, ...] = get_args(WarpKernel)
 
 

@@ -20,10 +20,8 @@ from wand.version import MAGICK_VERSION
 # Set as coefficients, not by filter name: ImageMagick 7 silently ignores a
 # name set through the "filter:filter" artifact when distorting.
 _FILTERS: dict[str, tuple[str, str]] = {
-    "robidoux":       ("0.37821575509399867", "0.31089212245300067"),
-    "robidoux-sharp": ("0.2620145123990142",  "0.3689927438004929"),
-    "mitchell":       ("0.3333333333333333",  "0.3333333333333333"),
-    "catrom":         ("0", "0.5"),
+    "robidoux": ("0.37821575509399867", "0.31089212245300067"),
+    "catrom":   ("0", "0.5"),
 }
 
 Point = tuple[float, float]
