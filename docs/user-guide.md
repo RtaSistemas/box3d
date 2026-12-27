@@ -279,6 +279,8 @@ box3d makes the label from the first item that it finds:
 2. **The cover,** when its shape is almost the shape of the label.
 3. **The marquee,** on a blurred cover. If there is no marquee, box3d writes the title.
 
+[Cover or blurred cover](#cover-or-blurred-cover) gives the exact rules.
+
 - To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
 - `--blur-radius` and `--darken` change the blurred cover.
 - `--plastic-color c02020` changes the color of the plastic. Refer to [Color of the plastic](#color-of-the-plastic).
@@ -311,6 +313,26 @@ box3d makes the disc from the first item that it finds:
 - `--discs-dir` uses a different folder for the art.
 - `--top-logo` and `--bottom-logo` put a logo on the disc. box3d does not draw it on the real art.
 - box3d refuses the options of the spine, and `--labels-dir`.
+
+### Cover or blurred cover
+
+box3d makes this selection for each game. It uses the first line that is correct:
+
+| Condition | Cartridge | Disc |
+|---|---|---|
+| The game has a real label or real disc art | Your picture | Your picture |
+| **Game** is off in the window, or you use `--no-game-logo` | Cover | Cover |
+| The cover has almost the shape of the label | Cover | This rule does not apply |
+| The game has a marquee, or the profile has a fallback logo | Marquee on the blurred cover | Marquee on the blurred cover |
+| The title is on | Title on the blurred cover | Title on the blurred cover |
+| All other games | Cover | Cover |
+
+- **Almost the shape** means that a cut to the shape of the label removes a maximum of 23 % of the cover.
+  If the cut removes more, the title or the characters can go out of the picture.
+  For example, the label of `snes-cart` is very wide. Thus usual covers are always blurred there.
+  The label of `switch-cart` is high, thus a high cover is visible.
+- The title is on by default for a cartridge, and off by default for a disc.
+- Two games with the same cartridge can thus look different, because their covers have different shapes.
 
 ### Mix
 
