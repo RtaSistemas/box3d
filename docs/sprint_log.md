@@ -25,6 +25,7 @@ timeline
             : Color of the plastic
             : Discs
             : New drawings of mvs and arcade
+            : Mixes
 ```
 
 | Step | Result |

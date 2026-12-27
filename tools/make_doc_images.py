@@ -272,8 +272,7 @@ def options_kernel() -> Image:
         img.sample(260, 260)
         return img
     return sheet([(k, note, zoom(k)) for k, note in (
-        ("mitchell", "Softest"), ("robidoux", "Default, most accurate"), ("robidoux-sharp", "Sharper"),
-        ("catrom", "Sharpest"))], height=260)
+        ("robidoux", "Default, most accurate"), ("catrom", "Sharpest"))], height=260)
 
 
 def cover_check() -> Image:

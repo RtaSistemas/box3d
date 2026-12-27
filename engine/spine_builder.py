@@ -24,7 +24,7 @@ from wand.color import Color
 from wand.image import Image
 
 from core.models import LogoSlot, ProfileGeometry, SpineLayout
-from engine.blending import scale_alpha
+from engine.blending import scale_alpha, soft_blur
 from engine.perspective import fit_box
 
 log = logging.getLogger("box3d.spine")
@@ -181,7 +181,7 @@ def _soften(canvas: Image, sw: int, sh: int, blur_radius: int, darken_alpha: int
     canvas.resize(sw, sh, filter="lanczos")
     if blur_radius > 0:
         canvas.virtual_pixel = "edge"
-        canvas.blur(radius=0, sigma=blur_radius)
+        soft_blur(canvas, blur_radius)
 
     if darken_alpha > 0:
         with Image(width=sw, height=sh,

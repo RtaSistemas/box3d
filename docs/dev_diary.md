@@ -11,6 +11,10 @@ The first idea was that the perspective was slow. The measurements showed differ
 memory, and a temporary file for each spine. Later, the shadow was slow because the blur used the full image.
 Now the blur uses only the part near the ground, at a smaller size.
 
+The same method made the labels of cartridges and discs faster: `soft_blur()` blurs a small copy, and the difference is not visible.
+The reflection moves only the rows near the ground. To read the alpha channel, use `alpha_bytes()`: `export_pixels()`
+of Wand makes a Python list with millions of numbers, and the other threads wait for it.
+
 ---
 
 ## Resize an image one time only

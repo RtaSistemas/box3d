@@ -57,6 +57,11 @@ data/
 2. If you have game logos, put them in `data/inputs/marquees/`.
 3. Give each logo the file name of its cover. The extension can be different.
    For example, the logo of `iron-lion.webp` can be `iron-lion.png`.
+4. Do the same with your labels, your disc art and your screenshots. Each one has its own folder.
+
+If your covers are in subfolders, use the same subfolders for the logos and the other files.
+For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.png`.
+If box3d does not find it there, it uses `marquees/iron-lion.png`.
 
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
@@ -167,7 +172,8 @@ without a deletion.
 ## 4. Use the command line
 
 ```bash
-box3d render --profile <name>    # make the boxes
+box3d render --profile <name>    # make the boxes, the cartridges or the discs
+box3d mix --box <name>           # make one picture with all the pieces of a game
 box3d check --profile <name>     # examine the covers
 box3d profiles list              # show the profiles
 box3d profiles validate          # find the profiles that have a problem
@@ -191,7 +197,8 @@ flowchart TD
 - `--test` renders one cover to `box3d-test.webp` in the output folder, then stops.
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
-- `--skip-existing` keeps each box that is in the output folder. If you change an option, do not use it.
+- `--skip-existing` keeps each box that is in the output folder. If you replace a cover, box3d makes its box again.
+  If you change an option or a logo, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -245,6 +252,7 @@ These three options do not change such a spine.
 
 The text comes from the file name. box3d removes the parts in brackets:
 `Iron Lion, The (USA) [!].webp` becomes "The Iron Lion".
+It also removes the number that LaunchBox adds: `Iron Lion-01.png` becomes "Iron Lion".
 
 If your files have short names, for example `ironlion.webp`, use a names list:
 
@@ -276,6 +284,8 @@ box3d makes the label from the first item that it finds:
 1. **Your label.** Put it in `data/inputs/labels/`, with the file name of the cover. The cover is also necessary.
 2. **The cover,** when its shape is almost the shape of the label.
 3. **The marquee,** on a blurred cover. If there is no marquee, box3d writes the title.
+
+[Cover or blurred cover](#cover-or-blurred-cover) gives the exact rules.
 
 - To always see the cover, add `--no-game-logo`. box3d then cuts the cover to the shape of the label.
 - `--blur-radius` and `--darken` change the blurred cover.
@@ -309,6 +319,26 @@ box3d makes the disc from the first item that it finds:
 - `--discs-dir` uses a different folder for the art.
 - `--top-logo` and `--bottom-logo` put a logo on the disc. box3d does not draw it on the real art.
 - box3d refuses the options of the spine, and `--labels-dir`.
+
+### Cover or blurred cover
+
+box3d makes this selection for each game. It uses the first line that is correct:
+
+| Condition | Cartridge | Disc |
+|---|---|---|
+| The game has a real label or real disc art | Your picture | Your picture |
+| **Game** is off in the window, or you use `--no-game-logo` | Cover | Cover |
+| The cover has almost the shape of the label | Cover | This rule does not apply |
+| The game has a marquee, or the profile has a fallback logo | Marquee on the blurred cover | Marquee on the blurred cover |
+| The title is on | Title on the blurred cover | Title on the blurred cover |
+| All other games | Cover | Cover |
+
+- **Almost the shape** means that a cut to the shape of the label removes a maximum of 23 % of the cover.
+  If the cut removes more, the title or the characters can go out of the picture.
+  For example, the label of `snes-cart` is very wide. Thus usual covers are always blurred there.
+  The label of `switch-cart` is high, thus a high cover is visible.
+- The title is on by default for a cartridge, and off by default for a disc.
+- Two games with the same cartridge can thus look different, because their covers have different shapes.
 
 ### Mix
 
@@ -360,7 +390,7 @@ It is for the profiles without plastic: `snes`, `superfamicom`, `gba`, `cd` and 
 
 **`--warp-kernel`** selects the filter for the perspective. The default filter is the nearest to the initial artwork.
 
-![The four filters, enlarged](images/kernel.webp)
+![The two filters, enlarged](images/kernel.webp)
 
 ---
 
@@ -435,7 +465,7 @@ Example: `box3d --verbose render -p mvs`.
 | `-R`, `--rgb <R,G,B>` | Color of a template without plastic. 0 to 5 for each value | `1,1,1` |
 | `--plastic-color <RRGGBB>` | Color of the plastic, for cases, cartridges and the ring of a disc | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
-| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-s`, `--skip-existing` | Skip the covers that have a box | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no boxes | Off |
@@ -479,7 +509,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--spine-title` | File names |
 | `--title-font <file>` | TTF or OTF font. Also sets `--spine-title` | Barlow Condensed Bold |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
-| `--warp-kernel <name>` | `robidoux`, `robidoux-sharp`, `mitchell` or `catrom` | `robidoux` |
+| `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `-s`, `--skip-existing` | Skip the covers that have a mix | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
@@ -490,7 +520,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--profile <name>` | Box type (necessary) | |
+| `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--copy-small <dir>` | Copy the small covers to this folder | Off |

@@ -64,3 +64,8 @@ def test_the_profile_example_is_correct():
     text    = (ROOT / "docs" / "profiles.md").read_text(encoding="utf-8")
     example = json.loads(re.search(r"```json\n(.*?)```", text, re.S)[1])
     assert parse_profile(example, ROOT / "profiles" / "my-box").name == "my-box"
+
+
+def test_the_index_of_the_decisions_is_complete():
+    text = (ROOT / "docs" / "adr_log.md").read_text(encoding="utf-8")
+    assert re.findall(r"^\| \[(\d+)\]", text, re.M) == re.findall(r"^## ADR-(\d+)", text, re.M)

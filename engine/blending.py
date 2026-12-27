@@ -132,3 +132,26 @@ def smooth_alpha(img: Image, radius: float = 1.5) -> Image:
         mask.alpha_channel = "copy"    # grey level → alpha
         out.composite(mask, operator="dst_in")
     return out
+
+
+def soft_blur(img: Image, sigma: float, keep: int = 8) -> None:
+    """
+    Gaussian blur in place, at reduced size: the result looks the same and is much faster.
+
+    *keep* pixels or more of blur stay at the reduced size: they hide the resizing.
+    A plain shadow needs fewer than a picture.
+    """
+    size   = img.size
+    factor = max(1, int(sigma // keep))
+    if factor > 1:
+        img.resize(*(max(1, side // factor) for side in size), filter="triangle")
+    img.blur(radius=0, sigma=sigma / factor)
+    if factor > 1:
+        img.resize(*size, filter="triangle")
+
+
+def alpha_bytes(img: Image) -> bytes:
+    """The alpha of each pixel, 0 to 255, row after row."""
+    with img.clone() as copy:
+        copy.depth = 8
+        return copy.make_blob("rgba")[3::4]

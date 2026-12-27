@@ -75,7 +75,7 @@ class TestModels:
 
     def test_render_options_valid_kernels_accepted(self):
         """All valid warp_kernel values must be accepted without raising."""
-        for kernel in ("robidoux", "robidoux-sharp", "mitchell", "catrom"):
+        for kernel in ("robidoux", "catrom"):
             opts = RenderOptions(warp_kernel=kernel)
             assert opts.warp_kernel == kernel
 
@@ -1008,11 +1008,11 @@ class TestCompositor:
         with patch.object(ec, "warp", side_effect=recording_warp):
             compose_cover(
                 cover_img=cover, profile=profile,
-                options=RenderOptions(warp_kernel="mitchell"), template_img=template,
+                options=RenderOptions(warp_kernel="catrom"), template_img=template,
             )
 
-        assert all(k == "mitchell" for k in called_kernels), (
-            f"Expected kernel='mitchell' in all warp calls, got: {called_kernels}"
+        assert all(k == "catrom" for k in called_kernels), (
+            f"Expected kernel='catrom' in all warp calls, got: {called_kernels}"
         )
 
 
@@ -1463,8 +1463,8 @@ class TestWarpQuality:
         """ImageMagick 7 ignores filters selected by name; ours must apply."""
         with load(ASSETS / "cover.webp") as cover:
             renders = {k: pixels(warp(cover, 600, 500, self._QUAD, kernel=k)).tobytes()
-                       for k in ("robidoux", "robidoux-sharp", "mitchell", "catrom")}
-        assert len(set(renders.values())) == 4
+                       for k in ("robidoux", "catrom")}
+        assert len(set(renders.values())) == 2
 
     def test_filters_match_the_model_options(self):
         from core.models import WARP_KERNELS
@@ -1473,8 +1473,8 @@ class TestWarpQuality:
 
     def test_backend_label_names_version_and_filter(self):
         from engine.perspective import get_backend_label
-        label = get_backend_label("mitchell")
-        assert label.startswith("ImageMagick ") and "filter=mitchell" in label
+        label = get_backend_label("catrom")
+        assert label.startswith("ImageMagick ") and "filter=catrom" in label
 
     def test_concurrent_warps_match_sequential(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -1918,6 +1918,11 @@ class TestSpineTitle:
         ("super_mario_world",                         "super mario world"),
         ("Poke\u0301mon",                             "Pok\u00e9mon"),
         ("(USA)",                                     "(USA)"),
+        ("Super Mario World-01",                      "Super Mario World"),
+        ("Iron Lion, The (USA)-02",                   "The Iron Lion"),
+        ("F-15",                                      "F-15"),
+        ("Area-88",                                   "Area-88"),
+        ("-01",                                       "-01"),
     ])
     def test_title_from_file_name(self, stem, title):
         from core.titles import title_from_stem
@@ -2600,16 +2605,34 @@ class TestReviewFixes:
         assert (dest / "boxes" / "dvd" / "template.png").read_bytes() == new
 
     def test_fast_shadow_blur_looks_like_the_exact_one(self):
-        from engine.ground import soft_blur
+        from engine.blending import soft_blur
         with solid((400, 300), (0, 0, 0, 0)) as exact:
             with solid((200, 40), (0, 0, 0, 255)) as band:
                 exact.composite(band, left=100, top=130)
             with exact.clone() as fast:
-                soft_blur(fast, 20)
+                soft_blur(fast, 20, keep=3)
                 exact.blur(radius=0, sigma=20)
                 assert fast.size == exact.size
                 difference = pixels(fast).astype(int) - pixels(exact)
         assert abs(difference[..., 3]).max() <= 4
+
+    @pytest.mark.parametrize("sigma", [1, 8, 20, 100])
+    def test_fast_blur_of_a_cover_looks_like_the_exact_one(self, sigma):
+        from core.pipeline import _safe_open
+        from engine.blending import soft_blur
+        with _safe_open(ASSETS / "cover.webp") as exact:
+            exact.virtual_pixel = "edge"
+            with exact.clone() as fast:
+                soft_blur(fast, sigma)
+                exact.blur(radius=0, sigma=sigma)
+                difference = abs(pixels(fast).astype(int) - pixels(exact))
+        assert difference.mean() < 1 and difference.max() <= 24   # the corners, at the largest blur
+
+    def test_alpha_bytes(self):
+        from engine.blending import alpha_bytes
+        with solid((3, 2), (10, 20, 30, 0)) as img, solid((1, 1), (9, 9, 9, 128)) as dot:
+            img.composite(dot, left=2, top=1)
+            assert alpha_bytes(img) == bytes([0, 0, 0, 0, 0, 128])
 
     def test_marquees_folder_is_listed_once(self, covers, tmp_path, monkeypatch):
         """Listing it for every cover took minutes with thousands of marquees."""
@@ -2631,6 +2654,66 @@ class TestReviewFixes:
         report = cp.RenderPipeline(profile, covers, tmp_path / "out", RenderOptions(workers=1),
                                    marquees_dir=marquees).run()
         assert report.succeeded == 3 and listed.count(marquees) == 1
+
+class TestFilesInSubfolders:
+    """ES-DE and LaunchBox keep covers and logos in subfolders."""
+
+    @pytest.fixture
+    def folders(self, tmp_path):
+        import shutil
+        for name in ("covers/USA/Game.webp", "covers/Japan/Game.webp", "covers/Game.webp", "covers/USA/Other.webp"):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ASSETS / "cover.webp", tmp_path / name)
+        for name in ("marquees/usa/game.webp", "marquees/Game.webp", "marquees/Japan/Other.webp"):
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ASSETS / "marquee.webp", tmp_path / name)
+        return tmp_path
+
+    def test_the_same_subfolder_comes_first_then_the_main_folder(self, folders):
+        from core.pipeline import scan_covers
+        marquees = folders / "marquees"
+        assert scan_covers(folders / "covers", marquees) == {
+            Path("USA/Game.webp"):   marquees / "usa" / "game.webp",
+            Path("Japan/Game.webp"): marquees / "Game.webp",
+            Path("Game.webp"):       marquees / "Game.webp",
+            Path("USA/Other.webp"):  None}   # the logo of a different subfolder can be another game
+
+    def test_the_box_uses_the_logo_of_the_subfolder(self, folders):
+        import shutil
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get("dvd")
+
+        def render():
+            return RenderPipeline(profile, folders / "covers", folders / "out", RenderOptions(),
+                                  marquees_dir=folders / "marquees").render_preview(str(Path("USA") / "Other"))
+        without = render()
+        shutil.copy(ASSETS / "marquee.webp", folders / "marquees" / "usa" / "Other.webp")
+        assert render() != without
+
+    def test_the_label_of_the_subfolder(self, folders):
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get("snes-cart")
+
+        def render(labels):
+            return RenderPipeline(profile, folders / "covers", folders / "out", RenderOptions(),
+                                  marquees_dir=folders / "none", labels_dir=labels).render_preview(str(Path("USA") / "Game"))
+        assert render(folders / "marquees") != render(None)
+
+    def test_skip_existing_makes_a_replaced_cover_again(self, folders):
+        import os
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get("dvd")
+
+        def run():
+            return RenderPipeline(profile, folders / "covers", folders / "out", RenderOptions(skip_existing=True),
+                                  marquees_dir=folders / "marquees").run()
+        assert run().succeeded == 4
+        assert run().skipped == 4
+        box = folders / "out" / "USA" / "Game.webp"
+        os.utime(folders / "covers" / "USA" / "Game.webp", (box.stat().st_mtime + 5,) * 2)
+        again = run()
+        assert (again.succeeded, again.skipped) == (1, 3)
+
 
 class TestCoreForTheGui:
     """What the Control tab needs from core.pipeline."""

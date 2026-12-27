@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.0.10RC) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.0.10) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -36,7 +36,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` (uses one `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
-| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`) |
+| `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
@@ -91,7 +91,7 @@ New profiles require **zero code changes** — drop a directory in the folder of
 
 4. **Circuit breaker in pipeline:** Aborts the batch if consecutive errors exceed `_CB_MAX_CONSECUTIVE = 10` OR total errors exceed `max(3, 20% of all covers)` (`_CB_PCT_THRESHOLD`). A small batch therefore stops at the 4th error; single bad files do not abort the run.
 
-5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, robidoux-sharp, mitchell, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
+5. **Immutable domain models:** Profile geometry/layout dataclasses use `@dataclass(frozen=True)`. `RenderOptions` is mutable (not frozen) but validates `template_opacity ∈ [0.0, 1.0]` and `warp_kernel ∈ {robidoux, catrom}` in `__post_init__`. The `no_spine` flag skips the spine strip entirely; granular logo flags (`no_game_logo`, `no_fixed_logos`) live on `RenderPipeline`, not on `RenderOptions`.
 
 6. **Path-traversal protection in registry:** Profile names must match `^[a-zA-Z0-9_-]+$` before any filesystem access.
 
@@ -317,7 +317,7 @@ box3d render --profile <name>
   --plastic-color <RRGGBB> Color of the plastic (profile default: plastic_color)
   --cover-fit <mode>      stretch | fit | crop (profile default)
   --spine-source <mode>   left | right | center (profile default)
-  --warp-kernel <kernel>  robidoux | robidoux-sharp | mitchell | catrom (default: robidoux = most faithful; catrom = sharpest)
+  --warp-kernel <kernel>  robidoux | catrom (default: robidoux = most faithful; catrom = sharpest)
   --template-opacity <f>  Template lighting opacity 0.0–1.0 (default: 1.0; lower = attenuated)
   --top-logo <path>       Override path to top spine logo
   --bottom-logo <path>    Override path to bottom spine logo
@@ -325,7 +325,7 @@ box3d render --profile <name>
   --labels-dir <dir>      Real labels that replace the cover on cartridges (default: data/inputs/labels)
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
-  --skip-existing         Skip already-rendered files
+  --skip-existing         Skip already-rendered files, except when the cover is newer than its picture
   --dry-run               Validate inputs without rendering
   --test [GAME]           Render one cover to box3d-test.* in the output directory and stop
   --no-rotate             Disable logo rotation on spine
