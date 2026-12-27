@@ -165,6 +165,16 @@ class TestMixPipeline:
         assert pixels(load(folders / "t.png")).tobytes() == preview
         assert not (folders / "out").exists()
 
+    def test_a_smaller_size(self, folders, registry):
+        """The mix is smaller; the pieces are not smaller inside it."""
+        full  = pipeline(folders, registry, names=["snes"])
+        small = pipeline(folders, registry, names=["snes"], piece={"output_size": 25}, output_size=50)
+        assert small.run().succeeded == 1
+        with load(folders / "out" / "Game.png") as out, full._render_one("game")[1] as big:
+            assert out.size == (720, 540)
+            big.resize(720, 540, filter="lanczos")
+            assert abs(pixels(out).astype(int) - pixels(big)).max() <= 1
+
     def test_the_pieces_have_no_ground_effects(self, folders, registry):
         """They have a shadow of the mix; two shadows and a cut reflection look bad."""
         plain   = pipeline(folders, registry, names=["snes"]).render_preview()
@@ -231,6 +241,10 @@ class TestMixCommand:
     def test_makes_the_picture(self, folders, registry):
         assert self.run(folders, registry, "--box", "dvd", "--cartridge", "snes-cart", "--box-color", "c02020") == 0
         assert load(folders / "out" / "Game.webp").size == SIZE
+
+    def test_size(self, folders, registry):
+        assert self.run(folders, registry, "--box", "dvd", "--size", "25") == 0
+        assert load(folders / "out" / "Game.webp").size == (360, 270)
 
     def test_leaves_pieces_out(self, folders, registry):
         full = self.test(folders, registry)

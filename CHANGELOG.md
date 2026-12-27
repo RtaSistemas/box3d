@@ -7,6 +7,11 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Added
+
+- **Size** in the section **Output**, in the **Control** and the **Mix** tab: 100, 75, 50 or 25 % of the width and the
+  height. It makes smaller files, mostly for PNG. On the command line, use `--size`.
+
 ---
 
 ## [3.0.10] — 2026-12

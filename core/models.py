@@ -99,6 +99,9 @@ SpineSource = Literal["left", "right", "center"]
 CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
 
+# Width and height of the finished picture, in percent; the first is the default.
+OUTPUT_SIZES: tuple[int, ...] = (100, 75, 50, 25)
+
 
 def _check_color(label: str, color: str | None) -> None:
     if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -256,6 +259,11 @@ MissingLogo = Literal["title", "fallback", "nothing"]
 MISSING_LOGO: tuple[str, ...] = get_args(MissingLogo)
 
 
+def _check_size(percent: int) -> None:
+    if percent not in OUTPUT_SIZES:
+        raise ValueError(f"output_size={percent!r} is not valid. Valid values: {list(OUTPUT_SIZES)}")
+
+
 @dataclass
 class RenderOptions:
     """
@@ -280,12 +288,14 @@ class RenderOptions:
     title_names:      Path | None = None         # gamelist.xml or MAME DAT; None = file names
 
     output_format:  OutFormat = "webp"
+    output_size:    int       = 100              # one of OUTPUT_SIZES; the pieces of a mix do not use it
     skip_existing:  bool      = False
     workers:        int       = 4
     dry_run:        bool      = False
 
     def __post_init__(self) -> None:
         _check_color("plastic_color", self.plastic_color)
+        _check_size(self.output_size)
         if not (0.0 <= self.template_opacity <= 1.0):
             raise ValueError(
                 f"template_opacity={self.template_opacity!r} is out of bounds [0.0, 1.0]"
@@ -308,9 +318,13 @@ class MixOptions:
     frame:          bool      = True    # light frame around the screenshot
 
     output_format:  OutFormat = "webp"
+    output_size:    int       = 100     # one of OUTPUT_SIZES
     skip_existing:  bool      = False
     workers:        int       = 4
     dry_run:        bool      = False
+
+    def __post_init__(self) -> None:
+        _check_size(self.output_size)
 
 
 @dataclass

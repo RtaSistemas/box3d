@@ -10,9 +10,16 @@ from pathlib import Path
 
 import customtkinter as ctk
 
+from core.models import OUTPUT_SIZES
 
 # Value of ``missing`` → its name in the window
 MISSING_CHOICES = {"title": "Title", "fallback": "Fallback logo", "nothing": "Nothing"}
+SIZES = [f"{percent} %" for percent in OUTPUT_SIZES]   # the choices of "Size"
+
+
+def size_percent(text: str) -> int:
+    """The number of one of ``SIZES``."""
+    return OUTPUT_SIZES[SIZES.index(text)]
 
 
 class Form:

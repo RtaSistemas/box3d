@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from wand.color import Color
 from wand.image import Image
 
 ROOT = Path(__file__).parent.parent
@@ -3454,3 +3455,50 @@ class TestCartridges:
         before = _profile_digest(tmp_path / "p")
         (tmp_path / "p" / "cover_mask.png").write_bytes(b"x")
         assert _profile_digest(tmp_path / "p") != before
+
+
+class TestOutputSize:
+    """The percentage is of the width and the height of the finished picture."""
+
+    def render(self, tmp_path, **options):
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get("snes-cart")
+        (tmp_path / "covers").mkdir(exist_ok=True)
+        (tmp_path / "covers" / "a.webp").write_bytes((ASSETS / "cover.webp").read_bytes())
+        pipe = RenderPipeline(profile, tmp_path / "covers", tmp_path / "out", RenderOptions(**options))
+        assert pipe.run().succeeded == 1
+        with Image(filename=str(tmp_path / "out" / f"a.{options['output_format']}")) as img:
+            assert pipe.render_preview()[0] == img.size   # the preview has the size of the file
+            return img.size
+
+    @pytest.mark.parametrize("fmt", ["png", "webp"])
+    def test_the_batch_and_the_preview(self, tmp_path, fmt):
+        w, h  = self.render(tmp_path, output_format=fmt)
+        files = [(tmp_path / "out" / f"a.{fmt}").stat().st_size]
+        for percent in (75, 50, 25):
+            assert self.render(tmp_path, output_format=fmt, output_size=percent) == (
+                round(w * percent / 100), round(h * percent / 100))
+            files.append((tmp_path / "out" / f"a.{fmt}").stat().st_size)
+        assert files == sorted(files, reverse=True) and files[-1] < files[0] / 4
+
+    def test_scaled_keeps_the_picture_and_the_transparent_edge(self):
+        """No dark or light line where the box ends."""
+        from engine.blending import scaled
+        with Image(width=80, height=40, background=Color("none")) as img:
+            with Image(width=40, height=40, background=Color("#c08040")) as half:
+                img.composite(half, 0, 0)
+            before = img.make_blob("rgba")
+            with scaled(img, 25) as small, scaled(img, 100) as same:
+                assert small.size == (20, 10) and same.make_blob("rgba") == before
+                small.depth = 8
+                data = small.make_blob("rgba")
+            assert img.make_blob("rgba") == before
+        for i in range(0, len(data), 4):
+            if data[i + 3] > 8:
+                assert all(abs(a - b) <= 3 for a, b in zip(data[i:i + 3], (0xc0, 0x80, 0x40)))
+
+    def test_wrong_size(self):
+        from core.models import MixOptions
+        for options in (RenderOptions, MixOptions):
+            with pytest.raises(ValueError, match="output_size=33"):
+                options(output_size=33)

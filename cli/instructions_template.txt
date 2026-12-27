@@ -103,6 +103,8 @@ OPTIONS OF "RENDER"
         --discs-dir <dir>      Folder with the real art, for discs only
                                (default: data/inputs/discs)
     -f, --output-format <fmt>  webp or png (default: webp)
+        --size <percent>       100, 75, 50 or 25: width and height of the pictures
+                               (default: 100). 50 makes a file of about one third
     -s, --skip-existing        Skip each cover that already has a box. A cover that
                                is newer than its box is not skipped
 
@@ -175,7 +177,7 @@ OPTIONS OF "MIX"
 
   These options of "render" are also for "mix":
     --marquees-dir, --spines-dir, --labels-dir, --discs-dir, --output-format,
-    --skip-existing, --cover-fit, --template-opacity, --warp-kernel,
+    --size, --skip-existing, --cover-fit, --template-opacity, --warp-kernel,
     --blur-radius, --darken, --no-logos, --no-game-logo, --no-fixed-logos,
     --art, --missing-logo, --spine-title, --title-names, --title-font, --test, --dry-run, --workers
 

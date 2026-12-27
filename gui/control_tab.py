@@ -43,7 +43,7 @@ from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
     _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
-from .forms import MISSING_CHOICES, Form                          # noqa: E402
+from .forms import MISSING_CHOICES, SIZES, Form, size_percent       # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
@@ -120,7 +120,7 @@ class ControlTab:
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and self._scan(), add="+")
         for var in (self._marquees_var, *self._art_vars.values(), self._names_var, self._warp_kernel_var,
-                    *(var for form in self._forms.values() for var in form.variables)):
+                    self._size_var, *(var for form in self._forms.values() for var in form.variables)):
             var.trace_add("write", self._request_preview)
         for form in self._forms.values():
             form.make.trace_add("write", self._show_plan)
@@ -149,6 +149,7 @@ class ControlTab:
         self._names_var    = text()
 
         self._format_var      = text(value="webp")
+        self._size_var        = text(value=SIZES[0])
         self._warp_kernel_var = text(value=WARP_KERNELS[0])
         self._workers_var     = text(value="4")
         self._skip_var        = flag(value=False)
@@ -164,6 +165,7 @@ class ControlTab:
             "title_names":   self._names_var,
             "workers":       self._workers_var,
             "output_format": self._format_var,
+            "output_size":   self._size_var,
             "warp_kernel":   self._warp_kernel_var,
             "skip_existing": self._skip_var,
             "dry_run":       self._dry_var,
@@ -352,9 +354,10 @@ class ControlTab:
         card = section(right, "Output")
         for pair in [
             (("Format", self._format_var, ["webp", "png"]),
-             ("Workers", self._workers_var, ["auto", "1", "2", "4", "8"], True)),
+             ("Size", self._size_var, SIZES)),
             (("Fit", form.fit, ["auto", "stretch", "fit", "crop"]),
              ("Filter", self._warp_kernel_var, list(WARP_KERNELS))),
+            (("Workers", self._workers_var, ["auto", "1", "2", "4", "8"], True),),
         ]:
             line = row(card)
             line.grid_columnconfigure((0, 1), weight=1, uniform="pair")
@@ -849,6 +852,7 @@ class ControlTab:
             missing_logo     = form.missing.get(),                   # type: ignore[arg-type]
             title_names      = Path(names) if names else None,
             output_format    = self._format_var.get(),               # type: ignore[arg-type]
+            output_size      = size_percent(self._size_var.get()),
             skip_existing    = self._skip_var.get(),
             workers          = os.cpu_count() or 1 if self._workers_var.get().strip() == "auto" else number(
                 self._workers_var, 1, float("inf"), "Workers must be a positive number or 'auto'."),
@@ -1125,6 +1129,8 @@ class ControlTab:
                 var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
             self._warp_kernel_var.set(WARP_KERNELS[0])
+        if self._size_var.get() not in SIZES:
+            self._size_var.set(SIZES[0])
 
     def save_config(self) -> None:
         """Merge Control settings into the shared config file (preserves Designer keys)."""
