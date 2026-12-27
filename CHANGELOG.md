@@ -5,26 +5,6 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
-## [Unreleased]
-
-### Added
-
-- **Size** in the section **Output**, in the **Control** and the **Mix** tab: 100, 75, 50 or 25 % of the width and the
-  height. It makes smaller files, mostly for PNG. On the command line, use `--size`.
-- **A new box: `neogeo`**, for the games of the Neo Geo home console. It has a round spine.
-- `cover_mask.png` can also cut the spine of a box, not only the cover.
-
-### Changed
-
-- **The box `ds`:** the edge between the cover and the spine is now at the corner of the plastic. The spine was too narrow
-  and the cover went across the corner. If you changed this profile, box3d keeps your copy.
-
-### Fixed
-
-- All boxes: the background was visible as a very thin line between the cover and the spine.
-
----
-
 ## [3.0.10] — 2026-12
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
@@ -40,6 +20,10 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 - **Your own spines.** Put pictures of complete spines in the new folder `data/inputs/spines/`, with the file names of the
   covers. box3d uses them in place of the blurred cover and the logos. In the window, the folder is **Spines** below
   **Paths**. On the command line, it is `--spines-dir`. Games without a picture do not change.
+- **Size** in the section **Output**, in the **Control** and the **Mix** tab: 100, 75, 50 or 25 % of the width and the
+  height. It makes smaller files, mostly for PNG. On the command line, use `--size`.
+- **A new box: `neogeo`**, for the games of the Neo Geo home console. It has a round spine.
+- `cover_mask.png` can also cut the spine of a box, not only the cover.
 
 ### Removed
 
@@ -58,6 +42,8 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 - If you have labels or disc art, select **My picture** in the window one time.
 - **Faster:** cartridges with a marquee (approximately 28 %), mixes (20 to 25 %) and boxes with shadow and reflection
   (15 %). The pictures look the same.
+- **The box `ds`:** the edge between the cover and the spine is now at the corner of the plastic. The spine was too narrow
+  and the cover went across the corner. If you changed this profile, box3d keeps your copy.
 
 ### Corrected
 
@@ -67,6 +53,7 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 - A title does not show the number that LaunchBox adds to its files: `Super Mario World-01` becomes "Super Mario World".
 - The guides show `box3d mix` in the list of commands. The list of the decisions is complete.
 - **Frame on screen** in the **Mix** tab is gray when the screenshot is off.
+- All boxes: the background was visible as a very thin line between the cover and the spine.
 
 ---
 
