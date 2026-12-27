@@ -14,8 +14,8 @@ from wand.color import Color
 from wand.drawing import Drawing
 from wand.image import Image
 
-from engine.blending import describe, is_rgba, scale_alpha
-from engine.ground import soft_blur, transparent
+from engine.blending import alpha_bytes, describe, is_rgba, scale_alpha, soft_blur
+from engine.ground import transparent
 
 SIZE = (1440, 1080)
 
@@ -111,9 +111,7 @@ def _fitted(img: Image, width: int, height: int) -> Image:
 def _visible(img: Image) -> tuple[int, int, int, int]:
     """The rectangle (left, top, right, bottom) with all that is not transparent."""
     w, h = img.size
-    with img.clone() as copy:
-        copy.depth = 8
-        alpha = bytes(copy.export_pixels(channel_map="A", storage="char"))
+    alpha = alpha_bytes(img)
     rows = [y for y in range(h) if any(alpha[y * w:(y + 1) * w])]
     if not rows:
         return 0, 0, w, h
@@ -156,6 +154,6 @@ def _draw_shadow(out: Image, piece: Image, left: int, top: int) -> None:
         layer.composite(piece, left=pad, top=pad, operator="over")
         black.alpha_channel = "set"
         black.composite(layer, operator="dst_in")
-        soft_blur(black, _SHADOW_BLUR)
+        soft_blur(black, _SHADOW_BLUR, keep=3)
         with scale_alpha(black, _SHADOW_OPACITY) as soft:
             out.composite(soft, left=left - pad + _SHADOW_X, top=top - pad + _SHADOW_Y, operator="over")

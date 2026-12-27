@@ -14,7 +14,7 @@ from __future__ import annotations
 from wand.color import Color
 from wand.image import Image
 
-from engine.blending import describe, is_rgba
+from engine.blending import alpha_bytes, describe, is_rgba, soft_blur
 
 # All sizes are fractions of the render height.
 _REFLECTION_LENGTH  = 0.22
@@ -52,8 +52,7 @@ def add_ground(box: Image, *, shadow: bool, reflection: bool) -> Image:
         for blur, opacity in _SHADOWS:
             _draw_shadow(out, line, sigma=h * blur, opacity=opacity)
     if reflection:
-        with _reflection(box, side, line, canvas_w, canvas_h, length) as layer:
-            out.composite(layer, operator="dst_over")
+        _draw_reflection(out, box, side, line, length)
     return out
 
 
@@ -63,9 +62,7 @@ def transparent(width: int, height: int) -> Image:
 
 def _ground_line(img: Image) -> list[int]:
     """Return, per column, the y just below the lowest opaque pixel (0 = empty column)."""
-    with img.clone() as copy:
-        copy.depth = 8
-        alpha = bytes(copy.export_pixels(channel_map="A", storage="char"))
+    alpha = alpha_bytes(img)
     solid = alpha.translate(bytes(int(a >= 128) for a in range(256)))
     return [solid[x::img.width].rfind(1) + 1 for x in range(img.width)]
 
@@ -82,17 +79,6 @@ def _shift_columns(img: Image, offsets: list[int]) -> None:
         img.composite(row, operator="displace", arguments=f"0x{reach}")
 
 
-def soft_blur(img: Image, sigma: float) -> None:
-    """Gaussian blur in place, at reduced size: the result looks the same and is much faster."""
-    size   = img.size
-    factor = max(1, int(sigma // 3))   # keeps 3 px or more of blur, which hides the resizing
-    if factor > 1:
-        img.resize(*(max(1, side // factor) for side in size), filter="triangle")
-    img.blur(radius=0, sigma=sigma / factor)
-    if factor > 1:
-        img.resize(*size, filter="triangle")
-
-
 def _draw_shadow(out: Image, line: list[int], *, sigma: float, opacity: float) -> None:
     """Put a blurred black band that follows the ground line behind the box."""
     thickness = max(2, round(2 * sigma))
@@ -107,29 +93,27 @@ def _draw_shadow(out: Image, line: list[int], *, sigma: float, opacity: float) -
         with Image(width=right - left, height=thickness, background=Color("black")) as band:
             strip.composite(band, left=left, top=0, operator="over")
         _shift_columns(strip, [y - top - thickness // 2 if y else 0 for y in line])
-        soft_blur(strip, sigma)
+        soft_blur(strip, sigma, keep=3)
         strip.evaluate("multiply", opacity, channel="alpha")
-        with transparent(*out.size) as layer:
-            layer.composite(strip, left=0, top=top, operator="over")
-            out.composite(layer, operator="dst_over")
+        out.composite(strip, left=0, top=top, operator="dst_over")
 
 
-def _reflection(
-    box: Image, side: int, line: list[int], width: int, height: int, length: int,
-) -> Image:
-    """The box mirrored about the ground line, fading to nothing after *length* pixels."""
-    layer = transparent(width, height)
-    with box.clone() as mirrored:
-        mirrored.flip()
-        layer.composite(mirrored, left=side, top=0, operator="over")
-    # Row 0 of the mirrored box is its last row; the line sits (box.height - y) below it.
-    _shift_columns(layer, [2 * y - box.height if y else 0 for y in line])
+def _draw_reflection(out: Image, box: Image, side: int, line: list[int], length: int) -> None:
+    """Put the box, mirrored about the ground line, below it.  It fades to nothing after *length* pixels."""
+    # Only the rows from the highest ground point down can show it: the whole canvas is slow.
+    top    = min(y for y in line if y)
+    height = box.height - top + length
+    with transparent(out.width, height) as strip, transparent(out.width, height) as fade:
+        with box.clone() as mirrored:
+            mirrored.flip()
+            strip.composite(mirrored, left=side, top=0, operator="over")
+        # Row 0 of the mirrored box is its last row; the line sits (box.height - y) below it.
+        _shift_columns(strip, [2 * y - box.height - top if y else 0 for y in line])
 
-    with transparent(width, height) as fade:
         strong = Color(f"rgba(0,0,0,{_REFLECTION_OPACITY})")
         with Image() as ramp:
-            ramp.pseudo(width, length, f"gradient:{strong.string}-rgba(0,0,0,0)")
+            ramp.pseudo(out.width, length, f"gradient:{strong.string}-rgba(0,0,0,0)")
             fade.composite(ramp, left=0, top=0, operator="copy")
-        _shift_columns(fade, line)
-        layer.composite(fade, operator="dst_in")
-    return layer
+        _shift_columns(fade, [y - top if y else 0 for y in line])
+        strip.composite(fade, operator="dst_in")
+        out.composite(strip, left=0, top=top, operator="dst_over")

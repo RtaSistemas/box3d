@@ -2600,16 +2600,34 @@ class TestReviewFixes:
         assert (dest / "boxes" / "dvd" / "template.png").read_bytes() == new
 
     def test_fast_shadow_blur_looks_like_the_exact_one(self):
-        from engine.ground import soft_blur
+        from engine.blending import soft_blur
         with solid((400, 300), (0, 0, 0, 0)) as exact:
             with solid((200, 40), (0, 0, 0, 255)) as band:
                 exact.composite(band, left=100, top=130)
             with exact.clone() as fast:
-                soft_blur(fast, 20)
+                soft_blur(fast, 20, keep=3)
                 exact.blur(radius=0, sigma=20)
                 assert fast.size == exact.size
                 difference = pixels(fast).astype(int) - pixels(exact)
         assert abs(difference[..., 3]).max() <= 4
+
+    @pytest.mark.parametrize("sigma", [1, 8, 20, 100])
+    def test_fast_blur_of_a_cover_looks_like_the_exact_one(self, sigma):
+        from core.pipeline import _safe_open
+        from engine.blending import soft_blur
+        with _safe_open(ASSETS / "cover.webp") as exact:
+            exact.virtual_pixel = "edge"
+            with exact.clone() as fast:
+                soft_blur(fast, sigma)
+                exact.blur(radius=0, sigma=sigma)
+                difference = abs(pixels(fast).astype(int) - pixels(exact))
+        assert difference.mean() < 1 and difference.max() <= 24   # the corners, at the largest blur
+
+    def test_alpha_bytes(self):
+        from engine.blending import alpha_bytes
+        with solid((3, 2), (10, 20, 30, 0)) as img, solid((1, 1), (9, 9, 9, 128)) as dot:
+            img.composite(dot, left=2, top=1)
+            assert alpha_bytes(img) == bytes([0, 0, 0, 0, 0, 128])
 
     def test_marquees_folder_is_listed_once(self, covers, tmp_path, monkeypatch):
         """Listing it for every cover took minutes with thousands of marquees."""
