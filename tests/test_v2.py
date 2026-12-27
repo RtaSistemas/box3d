@@ -194,6 +194,22 @@ class TestRegistry:
         if ok:
             assert registry.get("dvd").geometry.cover_aspect == value
 
+    @pytest.mark.parametrize("name", ["mvs", "arcade", *DRAWN_PROFILES])
+    def test_no_gap_between_the_spine_and_the_cover(self, name):
+        """The two faces overlap a little, or the background shows as a thin line at the corner."""
+        from core.pipeline import _load_mask, load_template
+        from engine.compositor import compose_cover
+        p = ProfileRegistry(PROFILES).load().get(name)
+        template = load_template(p)
+        out = pixels(compose_cover(solid((300, 300), (200, 40, 40, 255)), p, RenderOptions(),
+                                   template_img=template, mask_img=_load_mask(p)))[..., 3]
+        own, s, c = pixels(template)[..., 3], p.geometry.spine_quad, p.geometry.cover_quad
+        for v in (0.1, 0.5, 0.9):
+            y = int(c.tl[1] + v * (c.bl[1] - c.tl[1]))
+            a, b = (q[0] + v * (r[0] - q[0]) for q, r in ((s.tr, s.br), (c.tl, c.bl)))
+            row = np.s_[y, int(min(a, b)) - 5:int(max(a, b)) + 6]
+            assert (out[row] >= np.where(own[row] > 225, own[row], 240)).all()   # clear plastic is clear
+
     @pytest.mark.parametrize("name", ["dvd", "wii", "wii-red", "ds", "3ds"])
     def test_no_gap_between_the_art_and_an_opaque_frame(self, name):
         """The art must reach under the frame, or the background shows as a thin line."""

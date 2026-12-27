@@ -19,6 +19,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **The box `ds`:** the edge between the cover and the spine is now at the corner of the plastic. The spine was too narrow
   and the cover went across the corner. If you changed this profile, box3d keeps your copy.
 
+### Fixed
+
+- All boxes: the background was visible as a very thin line between the cover and the spine.
+
 ---
 
 ## [3.0.10] — 2026-12
