@@ -308,7 +308,7 @@ class TestRegistry:
         compositor.compose_cover(solid((30, 40), (9, 9, 9, 255)), p, RenderOptions(),
                                  template_img=load_template(p), title="Go")
         assert seen["outline"] is outlined
-        assert (seen["color"] != "white") is dark
+        assert (seen["color"] != "#ffffff") is dark
 
     def test_get_unknown_raises(self):
         reg = ProfileRegistry(PROFILES).load()

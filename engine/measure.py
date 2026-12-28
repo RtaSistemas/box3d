@@ -23,7 +23,7 @@ def measure(img: Image) -> tuple[float, float, int]:
     """
     assert is_rgba(img), f"img must be RGBA, got {describe(img)}"
     # Same scale for every cover, so that the numbers are comparable.
-    with Image(width=img.width, height=img.height, background=Color("black")) as grey:
+    with Image(width=img.width, height=img.height, background=Color("#000000")) as grey:
         grey.composite(img, operator="over")
         grey.transform(resize="512x512>")
         grey.transform_colorspace("gray")

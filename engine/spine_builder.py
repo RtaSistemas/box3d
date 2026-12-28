@@ -121,7 +121,7 @@ def build_cover_logos(geom: ProfileGeometry, top: Image | None, bottom: Image | 
              if logo is not None and slot is not None]
     if not logos:
         return None
-    layer = Image(width=geom.cover_w, height=geom.cover_h, background=Color("transparent"))
+    layer = Image(width=geom.cover_w, height=geom.cover_h, background=Color("#00000000"))
     for logo, slot in logos:
         _paste_logo(layer, logo, slot, 1.0)
     return layer
@@ -198,7 +198,7 @@ def _paste_art(canvas: Image, art: Image) -> None:
     """Fill *canvas* (in place) with the picture of a real spine.  A picture that lies on its side is turned upright."""
     with art.clone() as spine:
         if spine.width > spine.height:
-            spine.rotate(90)   # clockwise: the text runs from the top to the bottom
+            spine.rotate(90, background=Color("#00000000"))   # clockwise: the text runs from the top to the bottom
             spine.reset_coords()
         spine.resize(canvas.width, canvas.height, filter="lanczos")
         canvas.composite(spine, operator="over")
@@ -214,7 +214,7 @@ def _paste_logo(canvas: Image, logo_img: Image, slot: LogoSlot, alpha: float) ->
     with scale_alpha(logo_img, alpha) as logo:
         if slot.rotate != 0:
             # Profile angles are counter-clockwise; ImageMagick's are clockwise.
-            logo.rotate(-slot.rotate, background=Color("transparent"))
+            logo.rotate(-slot.rotate, background=Color("#00000000"))
             logo.reset_coords()
 
         # As large as the slot allows: a small marquee must not look lost on a high-resolution box
