@@ -1,7 +1,7 @@
 """
 cli/main.py — Command-line interface
 ======================================
-Entry point for all box3d CLI commands (render, mix, check, profiles).
+Entry point for all box3d CLI commands (render, mix, gamepad, check, profiles).
 
 Path resolution and first-run bootstrap are handled by :mod:`cli.bootstrap`.
 Shared utilities live in :mod:`cli.utils`.
@@ -25,14 +25,14 @@ from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
 from core.models   import (
-    ART_MODES, CoverResult, MISSING_LOGO, MixOptions, OUTPUT_SIZES, Profile, RenderOptions, RenderSummary,
+    ART_MODES, CoverResult, GamepadOptions, MISSING_LOGO, MixOptions, OUTPUT_SIZES, Profile, RenderOptions, RenderSummary,
     WARP_KERNELS,
 )
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
 
 if TYPE_CHECKING:   # it needs ImageMagick, which may not be there yet
-    from core.pipeline import MixPipeline, RenderPipeline
+    from core.pipeline import GamepadPipeline, MixPipeline, RenderPipeline
 
 log = logging.getLogger("box3d.cli")
 
@@ -65,6 +65,7 @@ Examples:
   box3d render -p arcade -w 8 --plastic-color 2f6fd0
   box3d --profiles-dir ~/my-profiles render -p ps2
   box3d mix --box snes --cartridge snes-cart
+  box3d gamepad --controller xbox360 --system "Super Nintendo" --cartridge snes-cart
   box3d check -p mvs
   box3d profiles list
 
@@ -177,23 +178,26 @@ The program with windows is box3d-gui. It also has the profile editor.
     render_p.add_argument("--bottom-logo", type=str,
                           help="Picture for the bottom logo, in place of the logo from the profile")
 
-    # --- Mix ---
-    mix_p = subparsers.add_parser(
-        "mix", parents=[shared],
-        help="Make one picture for each game: its box, its cartridge or disc, its marquee and a screenshot")
-    mix_p.add_argument("--box", metavar="PROFILE", help="Profile of the box")
-    media = mix_p.add_mutually_exclusive_group()
+    # --- Pieces of a mix or of a picture of the controls ---
+    pieces = argparse.ArgumentParser(add_help=False)
+    pieces.add_argument("--box", metavar="PROFILE", help="Profile of the box")
+    media = pieces.add_mutually_exclusive_group()
     media.add_argument("--cartridge", metavar="PROFILE", help="Profile of the cartridge")
     media.add_argument("--disc", metavar="PROFILE", help="Profile of the disc")
-    mix_p.add_argument("--box-color", metavar="RRGGBB",
-                       help="Color of the plastic of the box (default: set by the profile)")
-    mix_p.add_argument("--box-rgb", metavar="R,G,B",
-                       help="Color of a box without plastic, from 0 to 5 each, for example 1.1,1.0,0.9 "
-                            "(default: 1,1,1)")
-    mix_p.add_argument("--cartridge-color", metavar="RRGGBB",
-                       help="Color of the plastic of the cartridge (default: set by the profile)")
-    mix_p.add_argument("--disc-color", metavar="RRGGBB",
-                       help="Color of the ring of the disc (default: set by the profile)")
+    pieces.add_argument("--box-color", metavar="RRGGBB",
+                        help="Color of the plastic of the box (default: set by the profile)")
+    pieces.add_argument("--box-rgb", metavar="R,G,B",
+                        help="Color of a box without plastic, from 0 to 5 each, for example 1.1,1.0,0.9 "
+                             "(default: 1,1,1)")
+    pieces.add_argument("--cartridge-color", metavar="RRGGBB",
+                        help="Color of the plastic of the cartridge (default: set by the profile)")
+    pieces.add_argument("--disc-color", metavar="RRGGBB",
+                        help="Color of the ring of the disc (default: set by the profile)")
+
+    # --- Mix ---
+    mix_p = subparsers.add_parser(
+        "mix", parents=[shared, pieces],
+        help="Make one picture for each game: its box, its cartridge or disc, its marquee and a screenshot")
     mix_p.add_argument("--output", "-o", type=str,
                        help="Output folder (default: data/output/mixes)")
     mix_p.add_argument("--screenshots-dir", type=str,
@@ -207,6 +211,23 @@ The program with windows is box3d-gui. It also has the profile editor.
                        help="Do not draw a shadow behind the pieces")
     mix_p.add_argument("--no-frame", action="store_true",
                        help="Do not draw a frame around the screenshot")
+
+    # --- Gamepad ---
+    gamepad_p = subparsers.add_parser(
+        "gamepad", parents=[shared, pieces],
+        help="Make one picture for each game with what each button of a gamepad does")
+    gamepad_p.add_argument("--controller", "-p", required=True, metavar="NAME",
+                           help="Drawing of the gamepad: xbox360, ps4 or 8bitdo-pro3 (see: box3d profiles list)")
+    gamepad_p.add_argument("--system", default="", metavar="NAME",
+                           help="Name of the system, for example \"Super Nintendo\". It selects the lines of the "
+                                "setups file and is in the corner of the picture")
+    gamepad_p.add_argument("--setups", type=str, metavar="FILE",
+                           help="CSV file with the action of each button: one line for each game, and one line without "
+                                "a game for all other games of the system (default: data/inputs/setups.csv)")
+    gamepad_p.add_argument("--output", "-o", type=str,
+                           help="Output folder (default: data/output/gamepads)")
+    gamepad_p.add_argument("--no-marquee", action="store_true",
+                           help="Leave out the marquee and the title")
 
     # --- Check ---
     check_p = subparsers.add_parser(
@@ -419,12 +440,40 @@ def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
                                 {"top": args.top_logo, "bottom": args.bottom_logo}))
 
 
+def _pieces(args: argparse.Namespace, registry: ProfileRegistry, covers_dir: Path, output_dir: Path) -> list[RenderPipeline]:
+    """The box, the cartridge and the disc of the options.  Raises ``KeyError`` or ``ValueError`` for a wrong option."""
+    chosen = {kind: name for kind in ("box", "cartridge", "disc") if (name := getattr(args, kind))}
+    pieces = []
+    for kind in ("box", "cartridge", "disc"):
+        if getattr(args, f"{kind}_color") and kind not in chosen:
+            raise ValueError(f"--{kind}-color needs --{kind}")
+    if args.box_rgb and not args.box:
+        raise ValueError("--box-rgb needs --box")
+    if args.box_rgb and not parse_rgb_str(args.box_rgb):
+        raise ValueError(f"--box-rgb {args.box_rgb} is not a color. Example: 1.1,1.0,0.9")
+    for kind, name in chosen.items():
+        profile = registry.get(name)
+        if profile.kind != kind:
+            raise ValueError(f"--{kind} {name}: this profile is a {profile.kind}. Use --{profile.kind}.")
+        color   = _plastic(getattr(args, f"{kind}_color"), f"--{kind}-color")
+        if color and not profile.geometry.plastic_color:
+            raise ValueError(f"--{kind}-color: the profile {name} has no plastic_color"
+                             + (". Use --box-rgb." if kind == "box" else ""))
+        rgb     = args.box_rgb if kind == "box" else None
+        if rgb and profile.geometry.plastic_color:
+            raise ValueError(f"--box-rgb: the profile {name} has a plastic_color. Use --box-color.")
+        options = RenderOptions(**_shared_options(args), plastic_color=color,
+                                rgb_matrix=parse_rgb_str(rgb) if rgb else None)
+        pieces.append(_pipeline(args, profile, covers_dir, output_dir, options,
+                                {"top": None, "bottom": None}))
+    return pieces
+
+
 def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     covers_dir = Path(args.input)  if args.input  else _DATA / "inputs" / "covers"
     output_dir = Path(args.output) if args.output else _DATA / "output" / "mixes"
 
-    chosen = {kind: name for kind in ("box", "cartridge", "disc") if (name := getattr(args, kind))}
-    if not chosen:
+    if not (args.box or args.cartridge or args.disc):
         log.error("Give the profile of the box, the cartridge or the disc: --box, --cartridge or --disc.")
         return 1
     if problem := _bad_option(args, covers_dir):
@@ -432,30 +481,8 @@ def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
 
     from core.pipeline import MixPipeline
-    pieces = []
     try:
-        for kind in ("box", "cartridge", "disc"):
-            if getattr(args, f"{kind}_color") and kind not in chosen:
-                raise ValueError(f"--{kind}-color needs --{kind}")
-        if args.box_rgb and not args.box:
-            raise ValueError("--box-rgb needs --box")
-        if args.box_rgb and not parse_rgb_str(args.box_rgb):
-            raise ValueError(f"--box-rgb {args.box_rgb} is not a color. Example: 1.1,1.0,0.9")
-        for kind, name in chosen.items():
-            profile = registry.get(name)
-            if profile.kind != kind:
-                raise ValueError(f"--{kind} {name}: this profile is a {profile.kind}. Use --{profile.kind}.")
-            color   = _plastic(getattr(args, f"{kind}_color"), f"--{kind}-color")
-            if color and not profile.geometry.plastic_color:
-                raise ValueError(f"--{kind}-color: the profile {name} has no plastic_color"
-                                 + (". Use --box-rgb." if kind == "box" else ""))
-            rgb     = args.box_rgb if kind == "box" else None
-            if rgb and profile.geometry.plastic_color:
-                raise ValueError(f"--box-rgb: the profile {name} has a plastic_color. Use --box-color.")
-            options = RenderOptions(**_shared_options(args), plastic_color=color,
-                                    rgb_matrix=parse_rgb_str(rgb) if rgb else None)
-            pieces.append(_pipeline(args, profile, covers_dir, output_dir, options,
-                                    {"top": None, "bottom": None}))
+        pieces = _pieces(args, registry, covers_dir, output_dir)
     except (KeyError, ValueError) as exc:
         log.error("%s", exc.args[0])
         return 1
@@ -479,7 +506,49 @@ def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     ))
 
 
-def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline) -> int:
+def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
+    covers_dir = Path(args.input)  if args.input  else _DATA / "inputs" / "covers"
+    output_dir = Path(args.output) if args.output else _DATA / "output" / "gamepads"
+    setups     = Path(args.setups) if args.setups else _DATA / "inputs" / "setups.csv"
+
+    from core.pipeline import GamepadPipeline, read_setups
+    try:
+        if args.controller not in registry.gamepads:
+            raise ValueError(f"Gamepad {args.controller!r} not found.  Available: {sorted(registry.gamepads)}")
+        if problem := _bad_option(args, covers_dir):
+            raise ValueError(problem)
+        if not setups.is_file():
+            raise ValueError(f"Setups file not found: {setups}\n"
+                             "Write the setups in the Gamepad tab of box3d-gui, or in a CSV file. The guide shows the columns.")
+        pieces = _pieces(args, registry, covers_dir, output_dir)
+        if len(pieces) > 1:
+            raise ValueError("The picture has space for one piece: --box, --cartridge or --disc.")
+        found = read_setups(setups)
+    except (KeyError, OSError, ValueError) as exc:
+        log.error("%s", exc.args[0] if isinstance(exc, KeyError) else exc)
+        return 1
+
+    return _run(args, GamepadPipeline(
+        gamepad      = registry.gamepads[args.controller],
+        setups       = found,
+        covers_dir   = covers_dir,
+        output_dir   = output_dir,
+        options      = GamepadOptions(
+            system        = args.system.strip(),
+            title_names   = Path(args.title_names) if args.title_names else None,
+            title_font    = Path(args.title_font) if args.title_font else None,
+            output_format = args.output_format,
+            output_size   = args.size,
+            skip_existing = args.skip_existing,
+            workers       = max(1, args.workers),
+            dry_run       = args.dry_run,
+        ),
+        piece        = pieces[0] if pieces else None,
+        marquees_dir = None if args.no_marquee else _marquees_dir(args),
+    ))
+
+
+def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline | GamepadPipeline) -> int:
     """Render one cover (--test) or all of them.  Returns the exit code."""
     from core.pipeline import write_atomic
 
@@ -552,6 +621,9 @@ def cmd_profiles_list(registry: ProfileRegistry) -> int:
             prof = registry.get(name)
             print(f"  - {name:<12} ({prof.geometry.template_w}x{prof.geometry.template_h})"
                   f"  template: {prof.template_path}")
+    print("\nGamepads:")
+    for name, gamepad in registry.gamepads.items():
+        print(f"  - {name:<12} ({gamepad.title})  drawing: {gamepad.picture()}")
     print()
     return 0
 
@@ -606,11 +678,11 @@ def main() -> None:
         sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "mix", "check")
+    _check_imagemagick(required=args.command in ("render", "mix", "gamepad", "check")
                        or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
-    if args.command in ("render", "mix", "check", "profiles"):
+    if args.command in ("render", "mix", "gamepad", "check", "profiles"):
         try:
             registry = ProfileRegistry(args.profiles_dir).load()
         except ProfileError as exc:
@@ -622,6 +694,9 @@ def main() -> None:
 
     elif args.command == "mix":
         sys.exit(cmd_mix(args, registry))
+
+    elif args.command == "gamepad":
+        sys.exit(cmd_gamepad(args, registry))
 
     elif args.command == "check":
         sys.exit(cmd_check(args, registry))

@@ -1,0 +1,22 @@
+{
+  "name": "ps4",
+  "title": "PS4",
+  "position": [480, 240],
+  "buttons": {
+    "dpad": { "line": [[622, 525], [612, 525]] },
+    "left_stick": { "line": [[769, 642], [753, 650]] },
+    "l3": { "label": "L3", "line": [[794, 668], [749, 713]] },
+    "right_stick": { "line": [[1136, 678], [1171, 713]] },
+    "r3": { "label": "R3", "line": [[1100, 679], [1100, 705], [1170, 775]] },
+    "button_bottom": { "label": "cross", "color": "#6c9be6", "line": [[1259, 590], [1275, 588]] },
+    "button_right": { "label": "circle", "color": "#e0564d", "line": [[1323, 525], [1334, 525]] },
+    "button_left": { "label": "square", "color": "#d383c4", "line": [[1164, 556], [1164, 579], [1235, 650]] },
+    "button_top": { "label": "triangle", "color": "#4fc2a5", "line": [[1259, 461], [1275, 463]] },
+    "l1": { "label": "L1", "line": [[620, 396], [590, 367]] },
+    "r1": { "label": "R1", "line": [[1300, 396], [1330, 367]] },
+    "l2": { "label": "L2", "line": [[607, 357], [554, 304]] },
+    "r2": { "label": "R2", "line": [[1313, 357], [1366, 304]] },
+    "select": { "label": "SHARE", "line": [[790, 418], [790, 242]] },
+    "start": { "label": "OPTIONS", "line": [[1130, 418], [1130, 242]] }
+  }
+}

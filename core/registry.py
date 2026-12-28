@@ -11,6 +11,13 @@ own subdirectory and must contain:
         template.png     ← RGBA box template
         cover_mask.png   ← optional: where the cover and the spine show
         light.png        ← optional: the reflections on the plastic
+
+The drawings of the gamepads are in the same directory:
+
+    profiles/gamepads/<name>/
+        gamepad.json     ← position, labels and lines of the buttons
+        base.png         ← the gamepad with all buttons off
+        <button>.png     ← one button on, for each button
 """
 
 from __future__ import annotations
@@ -22,7 +29,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .models import (
-    COVER_SLOTS, KIND_FOLDERS, LogoSlot, Profile, ProfileGeometry, Quad,
+    BUTTONS, COVER_SLOTS, GAMEPAD_FOLDER, KIND_FOLDERS, Gamepad, GamepadButton, LogoSlot, Profile, ProfileGeometry, Quad,
     SpineLayout, default_cover_slot,
 )
 
@@ -43,6 +50,7 @@ class ProfileRegistry:
     def __init__(self, profiles_dir: str | Path) -> None:
         self._dir     = Path(profiles_dir)
         self._profiles: dict[str, Profile] = {}
+        self.gamepads:  dict[str, Gamepad] = {}
         self.skipped:   dict[str, str]     = {}   # directory name → why it cannot be used
 
     def load(self) -> "ProfileRegistry":
@@ -81,7 +89,14 @@ class ProfileRegistry:
             except (ProfileError, OSError, ValueError) as exc:
                 self._skip(entry.name, str(exc))
 
-        log.info("Registry: %d profile(s) loaded from %s", len(self), self._dir)
+        for path in sorted((self._dir / GAMEPAD_FOLDER).glob("*/gamepad.json")):
+            try:
+                gamepad = _load_gamepad(path)
+                self.gamepads[gamepad.name] = gamepad
+            except (ProfileError, OSError, ValueError) as exc:
+                self._skip(path.parent.name, str(exc))
+
+        log.info("Registry: %d profile(s) and %d gamepad(s) loaded from %s", len(self), len(self.gamepads), self._dir)
         return self
 
     def _skip(self, name: str, reason: str) -> None:
@@ -116,12 +131,45 @@ class ProfileRegistry:
 # ---------------------------------------------------------------------------
 
 def _load_profile(directory: Path, json_path: Path, kind: str) -> Profile:
-    try:
-        data = json.loads(json_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ProfileError(f"Invalid JSON in {json_path}: {exc}") from exc
+    return parse_profile(_read_json(json_path), directory, kind)
 
-    return parse_profile(data, directory, kind)
+
+def _read_json(path: Path) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ProfileError(f"Invalid JSON in {path}: {exc}") from exc
+
+
+def _checked_name(data: object, path: Path) -> str:
+    """The name in the contents of *path*, or the one of its folder."""
+    if not isinstance(data, dict):
+        raise ProfileError(f"{path} must contain a JSON object")
+    name = data.get("name", path.parent.name)
+    # Path traversal protection: only safe characters.
+    if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        raise ProfileError(f"Invalid profile name '{name}' in {path}. Name must match ^[a-zA-Z0-9_-]+$")
+    return name
+
+
+def _load_gamepad(path: Path) -> Gamepad:
+    data = _read_json(path)
+    name = _checked_name(data, path)
+    try:
+        if unknown := set(data["buttons"]) - set(BUTTONS):
+            raise ValueError(f"unknown buttons: {', '.join(sorted(unknown))}")
+        x, y    = data["position"]
+        gamepad = Gamepad(
+            name=name, title=str(data.get("title", name)), root=path.parent, position=(int(x), int(y)),
+            buttons={button: GamepadButton(
+                label=str(given.get("label", "")), color=given.get("color"),
+                line=tuple((int(px), int(py)) for px, py in given["line"]),
+            ) for button in BUTTONS if (given := data["buttons"].get(button)) is not None})
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ProfileError(f"Schema error in {path}: {exc}") from exc
+    if missing := [button for button in ("base", *gamepad.buttons) if not gamepad.picture(button).exists()]:
+        raise ProfileError(f"no {missing[0]}.png")
+    return gamepad
 
 
 def parse_profile(data: object, directory: Path, kind: str | None = None) -> Profile:
@@ -132,15 +180,7 @@ def parse_profile(data: object, directory: Path, kind: str | None = None) -> Pro
     only the folder tells that it is a disc.
     """
     json_path = directory / "profile.json"
-    if not isinstance(data, dict):
-        raise ProfileError(f"{json_path} must contain a JSON object")
-
-    raw_name = data.get("name", directory.name)
-
-    # Path traversal protection: only safe characters.
-    if not isinstance(raw_name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", raw_name):
-        raise ProfileError(f"Invalid profile name '{raw_name}' in {json_path}. Name must match ^[a-zA-Z0-9_-]+$")
-    name = raw_name
+    name = _checked_name(data, json_path)
 
     try:
         geometry = _parse_geometry(data)

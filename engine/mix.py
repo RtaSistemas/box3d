@@ -14,8 +14,9 @@ from wand.color import Color
 from wand.drawing import Drawing
 from wand.image import Image
 
-from engine.blending import alpha_bytes, describe, is_rgba, scale_alpha, soft_blur
+from engine.blending import describe, is_rgba
 from engine.ground import transparent
+from engine.pieces import cropped, draw_shadow, fitted
 
 SIZE = (1440, 1080)
 
@@ -37,9 +38,6 @@ _MEDIA_MIN               = 0.5   # smallest height of a medium in proportion, as
 
 _FRAME, _FRAME_COLOR   = 8, "#f2f4f8"
 _RADIUS, _FRAME_RADIUS = 7, 13   # round corners of the screenshot and of its frame
-_SHADOW_X, _SHADOW_Y   = 6, 13
-_SHADOW_BLUR           = 13
-_SHADOW_OPACITY        = 0.6
 
 
 def compose_mix(
@@ -73,7 +71,7 @@ def compose_mix(
     def place(piece: Image, left: int, top: int) -> None:
         with piece:
             if shadow:
-                _draw_shadow(out, piece, left, top)
+                draw_shadow(out, piece, left, top)
             out.composite(piece, left=left, top=top, operator="over")
 
     if screenshot is not None:
@@ -86,12 +84,12 @@ def compose_mix(
         if media is not None:
             place(media, _RIGHT - media.width, _FLOOR - media.height)
         if marquee is not None:
-            piece = _fitted(marquee, *_MARQUEE)
+            piece = fitted(marquee, *_MARQUEE)
             place(piece, _RIGHT - piece.width, _MARQUEE_TOP)
         return out
 
     if marquee is not None:
-        piece = _fitted(marquee, *_MARQUEE_ALONE)
+        piece = fitted(marquee, *_MARQUEE_ALONE)
         place(piece, (out.width - piece.width) // 2, _MARQUEE_ALONE_TOP)
     # The only piece gets the space of the box.
     sized  = _sized(box, media, _BOX_ALONE, _MEDIA_ALONE if box is not None else _BOX_ALONE, media_scale)
@@ -107,7 +105,7 @@ def compose_mix(
 def _sized(box: Image | None, media: Image | None, box_area: tuple[int, int], media_area: tuple[int, int],
            media_scale: float | None) -> tuple[Image | None, Image | None]:
     """Copies of the two pieces at their size in the mix."""
-    box, media = (None if img is None else _cropped(img) for img in (box, media))
+    box, media = (None if img is None else cropped(img) for img in (box, media))
     box_factor, media_factor = (0 if img is None else min(area[0] / img.width, area[1] / img.height)
                                 for img, area in ((box, box_area), (media, media_area)))
     if media_scale is not None and box is not None and media is not None:
@@ -123,33 +121,6 @@ def _sized(box: Image | None, media: Image | None, box_area: tuple[int, int], me
     return box, media
 
 
-def _fitted(img: Image, width: int, height: int) -> Image:
-    """A copy without its transparent border, as large as the space allows."""
-    out   = _cropped(img)
-    scale = min(width / out.width, height / out.height)
-    out.resize(max(1, round(out.width * scale)), max(1, round(out.height * scale)))
-    return out
-
-
-def _cropped(img: Image) -> Image:
-    """A copy without its transparent border."""
-    out = img.clone()
-    out.crop(*_visible(out))
-    out.reset_coords()
-    return out
-
-
-def _visible(img: Image) -> tuple[int, int, int, int]:
-    """The rectangle (left, top, right, bottom) with all that is not transparent."""
-    w, h = img.size
-    alpha = alpha_bytes(img)
-    rows = [y for y in range(h) if any(alpha[y * w:(y + 1) * w])]
-    if not rows:
-        return 0, 0, w, h
-    columns = [x for x in range(w) if any(alpha[x::w])]
-    return columns[0], rows[0], columns[-1] + 1, rows[-1] + 1
-
-
 def _screen(screenshot: Image, width: int, height: int, frame: bool) -> Image:
     """The screenshot with round corners and, when *frame* is set, a light frame."""
     border = _FRAME if frame else 0
@@ -160,7 +131,7 @@ def _screen(screenshot: Image, width: int, height: int, frame: bool) -> Image:
         if scale >= 2:   # an old console: its pixels stay sharp
             img.sample(*(side * ceil(scale) for side in img.size))
         img.resize(*size)
-        with _rounded(*size, _RADIUS, "white") as mask:
+        with _rounded(*size, _RADIUS, "#ffffff") as mask:
             img.composite(mask, operator="dst_in")
         out = _rounded(size[0] + 2 * border, size[1] + 2 * border, _FRAME_RADIUS, _FRAME_COLOR) \
             if frame else transparent(*size)
@@ -175,16 +146,3 @@ def _rounded(width: int, height: int, radius: int, color: str) -> Image:
         draw.rectangle(left=0, top=0, width=width - 1, height=height - 1, radius=radius)
         draw(out)
     return out
-
-
-def _draw_shadow(out: Image, piece: Image, left: int, top: int) -> None:
-    """Put a soft black copy of *piece* on *out*, a little below its place."""
-    pad = 3 * _SHADOW_BLUR
-    with transparent(piece.width + 2 * pad, piece.height + 2 * pad) as layer, \
-         Image(width=layer.width, height=layer.height, background=Color("black")) as black:
-        layer.composite(piece, left=pad, top=pad, operator="over")
-        black.alpha_channel = "set"
-        black.composite(layer, operator="dst_in")
-        soft_blur(black, _SHADOW_BLUR, keep=3)
-        with scale_alpha(black, _SHADOW_OPACITY) as soft:
-            out.composite(soft, left=left - pad + _SHADOW_X, top=top - pad + _SHADOW_Y, operator="over")
