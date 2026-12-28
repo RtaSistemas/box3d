@@ -63,7 +63,7 @@ On the first start, box3d makes the folders `data/` and `profiles/` next to the 
 3. Make the boxes with one of these two methods:
    - **Window:** Start `box3d-gui`. Turn on **3D box**, **Cartridge** or **Disc**. Then click **Start render**.
    - **Command line:** Enter `box3d render --profile mvs`.
-4. Find the boxes in `data/output/converted/`, the cartridges in `data/output/cartridges/` and the discs in
+4. Find the boxes in `data/output/3dboxes/`, the cartridges in `data/output/cartridges/` and the discs in
    `data/output/discs/`.
 
 ```mermaid
@@ -71,7 +71,7 @@ flowchart LR
     A["Covers<br/>data/inputs/covers"] --> D{{box3d}}
     B["Game logos (optional)<br/>data/inputs/marquees"] --> D
     C["Profile<br/>mvs, dvd, snes…"] --> D
-    D --> E["3D boxes<br/>data/output/converted"]
+    D --> E["3D boxes<br/>data/output/3dboxes"]
     D --> F["Cartridges<br/>data/output/cartridges"]
     D --> G["Discs<br/>data/output/discs"]
 ```

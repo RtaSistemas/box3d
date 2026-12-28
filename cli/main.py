@@ -155,7 +155,7 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Profile name. The profile sets the type: for example, snes makes boxes, "
                                "snes-cart makes cartridges and cd-disc makes discs (see: box3d profiles list)")
     render_p.add_argument("--output", "-o", type=str,
-                          help="Output folder (default: data/output/converted for boxes, "
+                          help="Output folder (default: data/output/3dboxes for boxes, "
                                "data/output/cartridges for cartridges, data/output/discs for discs)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
@@ -315,7 +315,7 @@ _ONLY_FOR = {
 }
 
 # Default folder of each type in data/output
-_OUTPUT = {"box": "converted", "cartridge": "cartridges", "disc": "discs"}
+_OUTPUT = {"box": "3dboxes", "cartridge": "cartridges", "disc": "discs"}
 
 
 def _bad_option(args: argparse.Namespace, covers_dir: Path) -> str | None:
@@ -562,10 +562,10 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
 def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline | GamepadPipeline) -> int:
     """Render one cover (--test) or all of them.  Returns the exit code."""
-    from core.pipeline import inputs_at, write_atomic
+    from core.pipeline import write_atomic
 
     output_dir = pipeline.output_dir
-    if names := inputs_at(output_dir, _input_folders(args)):
+    if names := pipeline.replaces(_input_folders(args)):
         log.error("The output directory is in the directory of the %s: the new pictures would replace these files. "
                   "Choose a different --output: %s", " and ".join(names), output_dir)
         return 1

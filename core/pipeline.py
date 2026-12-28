@@ -273,10 +273,35 @@ def _read_names(path: Path, _modified: int) -> dict[str, str]:
 
 def _find_covers(directory: Path) -> list[Path]:
     """All files under *directory* with an image extension, sorted."""
-    return sorted(
-        f for f in directory.rglob("*")
-        if f.is_file() and f.suffix.lower() in VALID_EXT
-    )
+    return sorted(f for _, _, files in _walk(directory) for f in files if f.suffix.lower() in VALID_EXT)
+
+
+def _walk(directory: Path) -> Iterator[tuple[Path, Path, list[Path]]]:
+    """
+    Each folder in *directory*, itself included: its path, its real path and its files.
+
+    Follows links, which ``Path.rglob`` does not: a subfolder can be a link to the
+    collection of a system.  A link to a folder above it is not followed.
+    """
+    waiting: list[tuple[Path, tuple[Path, ...]]] = [(directory, ())]
+    while waiting:
+        folder, above = waiting.pop()
+        real = folder.resolve()
+        if real in above:
+            continue
+        files = []
+        try:
+            for entry in os.scandir(folder):
+                path = folder / entry.name
+                # A link can be broken or point to itself: os.path then says False, and DirEntry can raise.
+                if os.path.isdir(path) if entry.is_symlink() else entry.is_dir():
+                    waiting.append((path, (*above, real)))
+                elif os.path.isfile(path) if entry.is_symlink() else entry.is_file():
+                    files.append(path)
+        except OSError as exc:
+            if folder != directory:
+                log.warning("Cannot read the folder %s: %s", folder, exc)
+        yield folder, real, files
 
 
 def _is_current(output: Path, sources: list[Path | None]) -> bool:
@@ -286,17 +311,6 @@ def _is_current(output: Path, sources: list[Path | None]) -> bool:
         return all(made >= path.stat().st_mtime_ns for path in sources if path is not None)
     except OSError:
         return False
-
-
-def inputs_at(output_dir: Path, folders: dict[str, Path]) -> list[str]:
-    """
-    Names of the *folders* with files of the user that are *output_dir*, or contain it (``marquees/snes``).
-
-    A finished picture has the name of its cover, as a marquee or a label has: there it
-    replaces the file of the user.  The caller refuses the folder, or asks first.
-    """
-    output = output_dir.resolve()
-    return [name for name, folder in folders.items() if output.is_relative_to(folder.resolve())]
 
 
 def _stem(cover: Path, covers_dir: Path) -> str:
@@ -545,14 +559,26 @@ class _Batch:
         problems = []
         if not self.covers_dir.exists():
             problems.append(f"Covers directory not found: {self.covers_dir}")
-        elif self.output_dir.resolve().is_relative_to(self.covers_dir.resolve()):
+        elif self.replaces({"covers": self.covers_dir}):
             # The boxes would replace the covers, or be taken for covers next time.
             problems.append("The output directory must be outside the covers directory: "
                             f"{self.output_dir}")
-        elif not any(f.is_file() and f.suffix.lower() in VALID_EXT
-                     for f in self.covers_dir.rglob("*")):
+        elif not _find_covers(self.covers_dir):
             problems.append(f"No valid images in covers directory: {self.covers_dir}")
         return problems
+
+    def replaces(self, folders: dict[str, Path]) -> list[str]:
+        """
+        Names of the *folders* with files of the user in which this batch would write.
+
+        A finished picture has the name of its cover, as a marquee or a label has: there it
+        replaces the file of the user.  The caller refuses the output folder, or asks first.
+        """
+        # The output has the subfolders of the covers; each one can be a link to a different place.
+        targets = {(self.output_dir / folder.relative_to(self.covers_dir)).resolve()
+                   for folder, _, _ in _walk(self.covers_dir)}
+        return [name for name, folder in folders.items()
+                if any(target.is_relative_to(real) for _, real, _ in _walk(folder) for target in targets)]
 
     def _collect(self) -> list[Path]:
         files = _find_covers(self.covers_dir)

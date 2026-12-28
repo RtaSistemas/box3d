@@ -34,7 +34,7 @@ from core.models import (                            # noqa: E402
     WARP_KERNELS, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
-    RenderPipeline, check_covers, inputs_at, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
+    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
@@ -136,7 +136,7 @@ class ControlTab:
         text, flag = ctk.StringVar, ctk.BooleanVar
         output = _DATA / "output"
         self._forms = {form.kind: form for form in (
-            Form("box",       "3D box",    "boxes",      output / "converted"),
+            Form("box",       "3D box",    "boxes",      output / "3dboxes"),
             Form("cartridge", "Cartridge", "cartridges", output / "cartridges"),
             Form("disc",      "Disc",      "discs",      output / "discs"))}
         self._kind = "box"   # the type that the window shows
@@ -419,12 +419,12 @@ class ControlTab:
         """The folders of the covers and of the marquees, as typed."""
         return self._covers_var.get().strip(), self._marquees_var.get().strip()
 
-    def may_write(self, outputs: Iterable[Path]) -> bool:
+    def may_write(self, batches: Iterable[RenderPipeline | MixPipeline | GamepadPipeline]) -> bool:
         """Ask the user before a batch replaces files in one of the ``inputs``."""
         folders = {name: Path(text) for name, var in self.inputs.items() if (text := var.get().strip())}
-        for output in outputs:
-            if (names := inputs_at(output, folders)) and not ReplaceQuestion(
-                    self._parent, " and ".join(names), output).answer():
+        for batch in batches:
+            if (names := batch.replaces(folders)) and not ReplaceQuestion(
+                    self._parent, " and ".join(names), batch.output_dir).answer():
                 return False
         return True
 
@@ -916,7 +916,7 @@ class ControlTab:
         if again:
             for pipeline in pipelines.values():
                 pipeline.options = replace(pipeline.options, skip_existing=False)
-        if not self._dry_var.get() and not self.may_write([p.output_dir for p in pipelines.values()]):
+        if not self._dry_var.get() and not self.may_write(pipelines.values()):
             return
 
         self._making         = list(pipelines)
@@ -1169,6 +1169,10 @@ class ControlTab:
                 var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
             self._warp_kernel_var.set(WARP_KERNELS[0])
+        # "3dboxes" was "converted" up to v3.1.0: the first start gives the folder its new name.
+        box = self._forms["box"].output
+        if (old := Path(box.get())) == _DATA / "output" / "converted" and not old.exists():
+            box.set(str(old.with_name("3dboxes")))
         if self._size_var.get() not in SIZES:
             self._size_var.set(SIZES[0])
 

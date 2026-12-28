@@ -57,7 +57,7 @@ data/
 │   ├── setups.csv    the actions of the buttons, for the pictures of the controls (optional)
 │   └── hotkeys.csv   the buttons that do the same in all games (optional)
 └── output/
-    ├── converted/    the finished boxes
+    ├── 3dboxes/      the finished boxes
     ├── cartridges/   the finished cartridges
     ├── discs/        the finished discs
     ├── mixes/        the finished mixes
@@ -74,6 +74,10 @@ data/
 If your covers are in subfolders, use the same subfolders for the logos and the other files.
 For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.png`.
 If box3d does not find it there, it uses `marquees/iron-lion.png`.
+
+You can use one subfolder for each system, for example `covers/snes` and `marquees/snes`. The subfolder can also be a
+link (symbolic link) to a folder of your frontend. All covers in one render get the same profile. Thus to make only one
+system, select its subfolders in **Paths**, for example `covers/snes` for the covers and `marquees/snes` for the marquees.
 
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
@@ -513,7 +517,7 @@ A cartridge has a label, but no spine. `box3d profiles list` shows the profiles 
 To make the boxes and the cartridges, enter two commands:
 
 ```bash
-box3d render -p snes         # boxes, in data/output/converted
+box3d render -p snes         # boxes, in data/output/3dboxes
 box3d render -p snes-cart    # cartridges, in data/output/cartridges
 ```
 
@@ -739,7 +743,7 @@ Example: `box3d --verbose render -p mvs`.
 |---|---|---|
 | `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
-| `-o`, `--output <dir>` | Folder for the pictures | `data/output/converted`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
+| `-o`, `--output <dir>` | Folder for the pictures | `data/output/3dboxes`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--spines-dir <dir>` | Folder with pictures of complete spines, for boxes only | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for cartridges only | `data/inputs/labels` |

@@ -221,7 +221,7 @@ data/
 │   ├── setups.csv  ← Actions of the buttons, written by the Gamepad tab
 │   └── hotkeys.csv ← Hotkeys of the emulator, the same for all games
 └── output/
-    ├── converted/  ← Rendered 3D box output
+    ├── 3dboxes/    ← Rendered 3D box output
     ├── cartridges/ ← Rendered cartridge output
     ├── discs/      ← Rendered disc output
     ├── mixes/      ← Rendered mixes
@@ -335,7 +335,7 @@ box3d [--profiles-dir <dir>] [--verbose] [--log-file <path>] <command>   # these
 
 box3d render --profile <name>
   --input <dir>           Source directory (default: data/inputs/covers)
-  --output <dir>          Output directory (default: data/output/converted; cartridges: data/output/cartridges; discs: data/output/discs)
+  --output <dir>          Output directory (default: data/output/3dboxes; cartridges: data/output/cartridges; discs: data/output/discs)
   --workers <n|auto>      Parallel workers (default: 4; "auto" = os.cpu_count())
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
   --darken <n>            Spine dark overlay alpha 0–255 (profile default: spine_darken, or 180)
@@ -405,7 +405,7 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
-- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`inputs_at()`), the window asks (`ReplaceQuestion`) and the command line refuses
+- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, never below 3 errors) are regression-tested — change only with justification

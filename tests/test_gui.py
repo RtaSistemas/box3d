@@ -1330,6 +1330,20 @@ class TestControl:
         assert answer(lambda q: q.buttons["Cancel"].invoke()) is None
         assert answer(lambda q: q.buttons["Replace"].invoke()) is True
 
+    def test_the_old_name_of_the_output_folder(self, tab, tmp_path, monkeypatch):
+        import gui.control_tab as ct
+        monkeypatch.setattr(ct, "_DATA", tmp_path)
+        old = tmp_path / "output" / "converted"
+        old.mkdir(parents=True)
+        output = tab._forms["box"].output
+        for saved, exists, wanted in ((old, True, old), (old, False, old.with_name("3dboxes")),
+                                      (tmp_path / "converted", False, tmp_path / "converted")):
+            if not exists and old.exists():
+                old.rmdir()
+            monkeypatch.setattr(ct, "load_config", lambda: {"output_dir": str(saved)})
+            tab._restore_config()
+            assert output.get() == str(wanted)
+
     def test_closing_during_a_render_asks_and_stops_it(self, app, tab, monkeypatch):
         """The batch went on to the end without a window."""
         from tkinter import messagebox

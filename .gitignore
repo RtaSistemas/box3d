@@ -9,8 +9,7 @@ build/
 .ruff_cache/
 
 # Runtime output
-data/output/converted/
-data/output/logs/
+data/output/
 data/tools/
 
 # User inputs (large / personal)

@@ -2829,6 +2829,71 @@ class TestOutputOverTheInputs:
         assert run("render", "marquees/snes") == (1, True)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="links need special rights")
+class TestLinks:
+    """covers/snes can be a link to the collection of a frontend."""
+
+    @pytest.fixture
+    def linked(self, tmp_path):
+        import shutil
+        for name in ("covers", "marquees"):
+            (tmp_path / "es-de" / "snes" / name).mkdir(parents=True)
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "snes").symlink_to(tmp_path / "es-de" / "snes" / name)
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "es-de" / "snes" / "covers" / "Game.webp")
+        shutil.copy(ASSETS / "marquee.webp", tmp_path / "es-de" / "snes" / "marquees" / "Game.webp")
+        return tmp_path
+
+    def pipeline(self, root, out="out"):
+        from core.pipeline import RenderPipeline
+        return RenderPipeline(ProfileRegistry(PROFILES).load().get("dvd"), root / "covers", root / out,
+                              RenderOptions(output_size=25), marquees_dir=root / "marquees")
+
+    def test_covers_and_marquees_are_found(self, linked):
+        from core.pipeline import scan_covers
+        assert scan_covers(linked / "covers", linked / "marquees")[0] == {
+            Path("snes/Game.webp"): linked / "marquees" / "snes" / "Game.webp"}
+        assert self.pipeline(linked).run().succeeded == 1
+        assert (linked / "out" / "snes" / "Game.webp").is_file()
+
+    def test_bad_links_do_no_harm(self, linked):
+        from core.pipeline import _find_covers
+        (linked / "covers" / "above").symlink_to(linked / "covers")
+        (linked / "covers" / "self").symlink_to(linked / "covers" / "self")
+        (linked / "covers" / "gone.webp").symlink_to(linked / "nothing.webp")
+        (linked / "covers" / "one.webp").symlink_to(ASSETS / "cover.webp")
+        assert _find_covers(linked / "covers") == [linked / "covers" / "one.webp", linked / "covers" / "snes" / "Game.webp"]
+
+    def test_the_output_does_not_replace_files_behind_a_link(self, linked):
+        assert self.pipeline(linked).replaces({"marquees": linked / "marquees"}) == []
+        # The subfolder of the output is a link too, to the wrong place
+        (linked / "out").mkdir()
+        (linked / "out" / "snes").symlink_to(linked / "es-de" / "snes" / "covers")
+        assert "outside the covers" in self.pipeline(linked).run().errors[0]
+        (linked / "out" / "snes").unlink()
+        (linked / "out" / "snes").symlink_to(linked / "es-de" / "snes" / "marquees")
+        assert self.pipeline(linked).replaces({"marquees": linked / "marquees", "spines": linked}) == ["marquees", "spines"]
+
+    def test_the_folder_above_the_covers_is_allowed(self, linked):
+        assert not self.pipeline(linked, "").replaces({"covers": linked / "covers", "marquees": linked / "marquees"})
+
+
+class TestOldOutputFolder:
+    """The folder of the boxes was "converted" up to v3.1.0."""
+
+    def test_the_first_start_gives_it_the_new_name(self, tmp_path, monkeypatch):
+        import cli.bootstrap as bs
+        monkeypatch.setattr(bs, "_DATA", tmp_path)
+        old, new = tmp_path / "output" / "converted", tmp_path / "output" / "3dboxes"
+        (old / "snes").mkdir(parents=True)
+        (old / "snes" / "Game.webp").write_bytes(b"box")
+        bs._bootstrap_data_dir()
+        assert (new / "snes" / "Game.webp").read_bytes() == b"box" and not old.exists()
+        old.mkdir()   # both: nothing is moved
+        bs._bootstrap_data_dir()
+        assert old.is_dir() and (new / "snes" / "Game.webp").exists()
+
+
 class TestRealSpines:
     """A picture of the complete spine takes the place of the blurred cover and of the logos."""
 
@@ -3148,7 +3213,7 @@ class TestProfileTypes:
         for profile in ("mvs", "nes-cart", "cd-disc"):
             args = cm.build_parser().parse_args(["render", "-p", profile, "-i", str(tmp_path / "in")])
             assert cm.cmd_render(args, ProfileRegistry(PROFILES).load()) == 0
-        assert (tmp_path / "output" / "converted" / "game.webp").exists()
+        assert (tmp_path / "output" / "3dboxes" / "game.webp").exists()
         assert (tmp_path / "output" / "cartridges" / "game.webp").exists()
         assert (tmp_path / "output" / "discs" / "game.webp").exists()
 

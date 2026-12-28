@@ -20,7 +20,7 @@ QUICK START
        - Window:        open box3d-gui, turn on "3D box", "Cartridge" or
                         "Disc", click "Start render".
        - Command line:  box3d render --profile mvs
-  4. Find the boxes in data/output/converted/,
+  4. Find the boxes in data/output/3dboxes/,
      the cartridges in data/output/cartridges/
      and the discs in data/output/discs/.
 
@@ -63,7 +63,7 @@ FOLDERS
       │   ├── setups.csv    the actions of the buttons
       │   └── hotkeys.csv   the hotkeys, the same for all games
       └── output/
-          ├── converted/    the boxes
+          ├── 3dboxes/      the boxes
           ├── cartridges/   the cartridges
           ├── discs/        the discs
           ├── mixes/        the mixes
@@ -101,7 +101,7 @@ OPTIONS OF "RENDER"
   Files
     -p, --profile <name>       Box, cartridge or disc (necessary)
     -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
-    -o, --output <dir>         Folder for the pictures (default: data/output/converted,
+    -o, --output <dir>         Folder for the pictures (default: data/output/3dboxes,
                                data/output/cartridges for a cartridge,
                                or data/output/discs for a disc). It cannot be the
                                folder of your covers, marquees or other pictures

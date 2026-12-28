@@ -81,13 +81,19 @@ def _bootstrap_data_dir() -> None:
             setups.csv   <- written by the Gamepad tab
             hotkeys.csv  <- written by the Gamepad tab
           output/
-            converted/   <- rendered 3-D box art written here
+            3dboxes/     <- rendered 3-D box art written here
             cartridges/  <- rendered cartridges written here
             discs/       <- rendered discs written here
             mixes/       <- mixes written here
             gamepads/    <- pictures of the controls written here
             logs/        <- log files when --log-file="" is used
     """
+    old, new = _DATA / "output" / "converted", _DATA / "output" / "3dboxes"   # the name up to v3.1.0
+    if old.is_dir() and not new.exists():
+        try:
+            old.rename(new)
+        except OSError as exc:   # for example open in another program; the window goes on with the old folder
+            logging.getLogger("box3d.cli").warning("Cannot give %s its new name, 3dboxes: %s", old, exc)
     for sub in (
         "inputs/covers",
         "inputs/marquees",
@@ -95,7 +101,7 @@ def _bootstrap_data_dir() -> None:
         "inputs/labels",
         "inputs/discs",
         "inputs/screenshots",
-        "output/converted",
+        "output/3dboxes",
         "output/cartridges",
         "output/discs",
         "output/mixes",

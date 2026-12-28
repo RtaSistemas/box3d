@@ -378,7 +378,7 @@ flowchart LR
     P["profiles/"] --> B["boxes/"] --> KB["kind = box<br/>needs a spine"]
     P --> C["cartridges/"] --> KC["kind = cartridge<br/>has no spine"]
     P --> D["discs/"] --> KD["kind = disc<br/>has no spine"]
-    KB --> OB["Options of the spine<br/>data/output/converted"]
+    KB --> OB["Options of the spine<br/>data/output/3dboxes"]
     KC --> OC["Options of the label<br/>data/output/cartridges"]
     KD --> OD["Options of the disc art<br/>data/output/discs"]
 ```

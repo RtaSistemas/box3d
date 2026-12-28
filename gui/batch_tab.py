@@ -328,7 +328,7 @@ class BatchTab:
             return
         if again:
             pipeline.options = replace(pipeline.options, skip_existing=False)
-        if not self._dry_var.get() and not self._control.may_write([pipeline.output_dir]):
+        if not self._dry_var.get() and not self._control.may_write([pipeline]):
             return
 
         self._rendering   = True

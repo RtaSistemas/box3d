@@ -623,7 +623,7 @@ class ReplaceQuestion(Question):
 
     def __init__(self, parent: tk.Misc, name: str, folder: Path) -> None:
         super().__init__(parent, f"Replace your {name}?",
-                         f"The output folder is in the folder of your {name}:\n{folder}\n\n"
+                         f"The output folder has files of your {name}:\n{folder}\n\n"
                          "The new pictures have the same names as these files. You cannot get the files back.")
         line = ctk.CTkFrame(self, fg_color="transparent")
         line.pack(anchor="e", padx=28, pady=(24, 22))
