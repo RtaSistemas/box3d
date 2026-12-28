@@ -1,0 +1,386 @@
+1
+00:00:00,400 --> 00:00:08,189
+Welcome to the last video about box3d: the Gamepad tab. It
+makes one picture for each game, with what each button does.
+
+2
+00:00:08,347 --> 00:00:14,392
+Your frontend can show this picture as the manual of the game.
+You then see the controls before you play.
+
+3
+00:00:14,550 --> 00:00:20,193
+It has the controller, a text for each button, the marquee,
+and the cartridge, the disc or the box.
+
+4
+00:00:20,611 --> 00:00:27,456
+You need only your covers. They tell box3d which games you
+have. The picture has the same name as the cover.
+
+5
+00:00:27,610 --> 00:00:31,505
+Marquees are optional. A game without a marquee shows its
+title.
+
+6
+00:00:31,657 --> 00:00:39,259
+The actions of the buttons are texts that you write. box3d
+cannot know them. But one setup can be sufficient for a full
+system.
+
+7
+00:00:39,414 --> 00:00:47,507
+The folders for the covers and the marquees are in the Control
+tab. If you have one subfolder for each system, select the one
+of this system.
+
+8
+00:00:50,919 --> 00:00:56,589
+Click Gamepad. On the left are the paths and the covers. In
+the center is the finished picture.
+
+9
+00:00:56,741 --> 00:01:00,970
+All buttons are gray, because there are no texts yet. This is
+correct.
+
+10
+00:01:01,124 --> 00:01:05,516
+On the right, you select the controller and the pieces, and
+you write the texts.
+
+11
+00:01:05,931 --> 00:01:15,219
+box3d includes five controllers: Xbox 360, PS4, 8BitDo Pro 3,
+8BitDo M30, and an arcade stick.
+
+12
+00:01:15,372 --> 00:01:20,588
+Click one to select it. Use the controller that you have, not
+the one of the old console.
+
+13
+00:01:25,840 --> 00:01:29,504
+You can change the controller later. You do not lose your
+texts.
+
+14
+00:01:29,915 --> 00:01:34,090
+Under Pieces, the switch Marquee shows the logo of the game at
+the top.
+
+15
+00:01:34,733 --> 00:01:41,891
+At the bottom, there is space for one piece. You have four
+choices: nothing, a cartridge, a disc or a 3D box.
+
+16
+00:01:44,892 --> 00:01:51,378
+Change selects a different profile. The color of the plastic,
+the label and the logos come from the Control tab.
+
+17
+00:01:51,530 --> 00:01:56,951
+A game without a marquee gets its title. It is the file name,
+or the name from your names list.
+
+18
+00:01:59,546 --> 00:02:05,020
+Now the texts. First, write the name of the system. Before you
+do this, the fields are gray.
+
+19
+00:02:06,018 --> 00:02:09,238
+The name is also in the lower left corner of the picture.
+
+20
+00:02:09,393 --> 00:02:15,903
+All games is selected. These texts are for all games of this
+system. Write here what is the same in most games.
+
+21
+00:02:16,056 --> 00:02:22,602
+The fields have the picture and the name of each button. The
+first one is the D-pad. We write: Move.
+
+22
+00:02:22,758 --> 00:02:27,785
+The D-pad is now white in the picture, with its text. You see
+each change immediately.
+
+23
+00:02:27,940 --> 00:02:30,191
+Continue with the four round buttons.
+
+24
+00:02:33,632 --> 00:02:37,975
+And with Start and Select. On this controller, the name of
+Select is Back.
+
+25
+00:02:38,126 --> 00:02:43,991
+The other buttons have no text, thus they stay gray. The
+player sees that the game does not use them.
+
+26
+00:02:44,141 --> 00:02:49,033
+Use short texts. A long text becomes smaller, and is more
+difficult to read.
+
+27
+00:02:49,190 --> 00:02:53,590
+There is no button Save. box3d saves the texts while you
+write.
+
+28
+00:02:53,745 --> 00:02:56,896
+This one setup is now in the picture of each game.
+
+29
+00:03:02,327 --> 00:03:06,251
+Some games are different. Click the game, and then select This
+game.
+
+30
+00:03:06,408 --> 00:03:10,616
+The fields show the setup of the system. Thus you write only
+what is different.
+
+31
+00:03:10,775 --> 00:03:15,737
+In this game, the right button is a special power, and the
+upper buttons select the weapon.
+
+32
+00:03:20,531 --> 00:03:24,282
+More buttons are white now. The setup of the system did not
+change.
+
+33
+00:03:24,439 --> 00:03:29,186
+In the list, this game has the text own setup. The other games
+have system setup.
+
+34
+00:03:29,346 --> 00:03:33,151
+Two filters show these groups: Own setup and System setup.
+
+35
+00:03:34,116 --> 00:03:41,482
+When you click a game with its own setup, box3d shows its
+texts. Look at the buttons All games and This game, before you
+write.
+
+36
+00:03:41,633 --> 00:03:47,847
+Do you want to go back to the setup of the system? Make all
+fields of the game empty. This note tells you the same.
+
+37
+00:03:48,257 --> 00:03:52,180
+The texts belong to the position of a button, and not to its
+letter.
+
+38
+00:03:52,339 --> 00:04:02,134
+On the Xbox 360, Jump is on A. On the PS4, it is on the cross.
+On the 8BitDo Pro 3, it is on B. It is always the bottom
+button.
+
+39
+00:04:02,286 --> 00:04:07,640
+The Pro 3 has two more upper buttons, L4 and R4. Thus two more
+fields show.
+
+40
+00:04:07,799 --> 00:04:15,100
+The M30 has six buttons at the front. The fields have the
+letters of the controller, so that you always write in the
+correct one.
+
+41
+00:04:15,259 --> 00:04:20,981
+The arcade stick has a lever and four direction buttons. Write
+a text only for the one that you use.
+
+42
+00:04:24,656 --> 00:04:31,481
+Your emulator has buttons for its own functions, for example
+to save the state. box3d calls them hotkeys.
+
+43
+00:04:31,634 --> 00:04:37,476
+Select the first button, the second button, and write the
+function. Here, Back and R B save the state.
+
+44
+00:04:40,625 --> 00:04:45,986
+There is space for four hotkeys. We add two more: load the
+state, and exit the game.
+
+45
+00:04:54,492 --> 00:05:01,218
+They are in the panel at the lower right. They are the same
+for all games and all systems, thus you write them only one
+time.
+
+46
+00:05:01,373 --> 00:05:06,510
+A hotkey can also be one button. Then select the line in place
+of the second button.
+
+47
+00:05:06,664 --> 00:05:11,011
+The switch Show in the picture hides the panel, but does not
+delete the texts.
+
+48
+00:05:12,740 --> 00:05:20,020
+All texts are in one file: setups.csv. The hotkeys are in
+hotkeys.csv, in the same folder.
+
+49
+00:05:20,176 --> 00:05:27,859
+You can open the file in a spreadsheet program, for example
+LibreOffice Calc or Excel. This is faster for a large
+collection.
+
+50
+00:05:28,016 --> 00:05:33,461
+Each line is one setup. The first line has no game: it is for
+all games of the system.
+
+51
+00:05:33,619 --> 00:05:39,631
+The next line is for one game. The name of the game is the
+file name of the cover, without the extension.
+
+52
+00:05:39,783 --> 00:05:43,939
+One file can have many systems. The field System selects the
+lines.
+
+53
+00:05:44,090 --> 00:05:50,482
+box3d uses the full line of a game. It does not fill an empty
+cell with the text of the system.
+
+54
+00:05:50,638 --> 00:05:58,387
+Save the file as CSV, and close it before you write in the
+window again. If not, box3d cannot save, and tells you.
+
+55
+00:05:58,541 --> 00:06:02,834
+Do you want a different file? Click this button. The file can
+be a new one.
+
+56
+00:06:03,554 --> 00:06:08,146
+Output has the same options as the other tabs, but only for
+these pictures.
+
+57
+00:06:08,311 --> 00:06:16,731
+A picture has 1920 by 1080 pixels and a dark background. With
+50 percent, it has 960 by 540 pixels.
+
+58
+00:06:21,412 --> 00:06:25,442
+Format, Workers and Dry run operate as in the Control tab.
+
+59
+00:06:25,596 --> 00:06:33,780
+Skip existing makes the pictures of new games. All texts are
+in one file. Thus after a change in a text, it makes all
+pictures again.
+
+60
+00:06:34,443 --> 00:06:39,450
+Look at the message in the log. It tells you how many games
+use the setup of the system.
+
+61
+00:06:39,604 --> 00:06:40,923
+Click Start render.
+
+62
+00:06:42,394 --> 00:06:48,008
+Each game has its picture now. They are in the folder
+gamepads. Open output opens it.
+
+63
+00:06:48,160 --> 00:06:55,641
+Did you change the texts of only one game? Click the game, and
+then Render this cover. box3d makes only this picture again.
+
+64
+00:06:55,799 --> 00:07:01,216
+The same system, two games: one with its own setup, and one
+with the setup of the system.
+
+65
+00:07:01,618 --> 00:07:07,023
+The command gamepad does the same. Give the controller, the
+system, and the piece that you want.
+
+66
+00:07:07,182 --> 00:07:12,902
+These options are only for the pictures of the controls. The
+system must be the name in the setups file.
+
+67
+00:07:13,056 --> 00:07:17,487
+The options of render for the files, the logos and the size
+also apply.
+
+68
+00:07:17,893 --> 00:07:24,044
+Is your controller not in the list? You can add it, without
+code. A controller is a folder with pictures.
+
+69
+00:07:24,201 --> 00:07:31,152
+base.png is the controller with all buttons gray. Each button
+has one more picture, where it is white.
+
+70
+00:07:31,307 --> 00:07:36,701
+The file gamepad.json has the names of the buttons, and the
+lines to their texts.
+
+71
+00:07:36,853 --> 00:07:43,606
+The profile guide on GitHub shows all the fields. The command
+box3d profiles validate finds the errors.
+
+72
+00:07:44,010 --> 00:07:47,285
+The fields are gray? Write the name of the system first.
+
+73
+00:07:47,436 --> 00:07:53,054
+All buttons are gray in the picture? There is no setup for
+this system. Look at the spelling of its name.
+
+74
+00:07:53,214 --> 00:07:59,203
+A change shows in one game only? This game was selected. For
+the other games, select All games.
+
+75
+00:07:59,356 --> 00:08:03,518
+A hotkey does not show? The controller does not have one of
+its buttons.
+
+76
+00:08:03,673 --> 00:08:09,245
+The setups are not saved? The file is open in another program.
+Close it, and write again.
+
+77
+00:08:09,655 --> 00:08:17,866
+This was the last tab. The user manual on GitHub has all of
+this in writing. Have fun with your collection. Thank you for
+watching!

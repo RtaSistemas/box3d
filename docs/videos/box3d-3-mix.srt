@@ -1,0 +1,342 @@
+1
+00:00:00,400 --> 00:00:06,999
+Welcome to the third video about box3d: the Mix tab. It puts
+all the pieces of a game in one picture.
+
+2
+00:00:07,149 --> 00:00:15,110
+A mix can show the 3D box, the cartridge or the disc, the
+marquee, and a screenshot of the game. The background is
+transparent.
+
+3
+00:00:15,264 --> 00:00:20,736
+You do not draw or move anything. box3d finds the best
+position for the pieces.
+
+4
+00:00:21,152 --> 00:00:27,370
+You need the covers of your games. Marquees and screenshots
+are optional, but a mix with them is much better.
+
+5
+00:00:27,528 --> 00:00:35,120
+All files of one game have the same name. The screenshot of
+Iron Lion is also Iron Lion. The extension can be different.
+
+6
+00:00:35,280 --> 00:00:41,738
+Put your screenshots in the folder screenshots. If your covers
+are in subfolders, use the same subfolders here.
+
+7
+00:00:41,899 --> 00:00:48,517
+First, look at the Control tab. The mix uses the folders of
+the covers and of the marquees that you select here.
+
+8
+00:00:48,670 --> 00:00:55,247
+It also uses the three profiles, and all their options. If
+your boxes look good here, they look good in a mix.
+
+9
+00:00:55,399 --> 00:01:00,176
+The switches in Make are only for the Control tab. A mix has
+its own switches.
+
+10
+00:01:04,270 --> 00:01:08,292
+Click Mix. On the left are the paths and the list of your
+covers.
+
+11
+00:01:08,453 --> 00:01:13,508
+In the center is the finished mix. It is not a drawing: it is
+the real result.
+
+12
+00:01:13,666 --> 00:01:16,773
+On the right are the pieces, the effects and the output.
+
+13
+00:01:16,932 --> 00:01:23,156
+The buttons in the preview are the same as in the Control tab:
+Background, Render this cover, and Enlarge.
+
+14
+00:01:23,310 --> 00:01:29,863
+Select the background that is near to the color of your
+frontend. The files always have a transparent background.
+
+15
+00:01:30,277 --> 00:01:36,583
+There are two paths. Screenshots is the folder with your
+screenshots. Output is the folder for the mixes.
+
+16
+00:01:36,735 --> 00:01:45,461
+box3d proposes data, output, mixes. If you select a folder
+with your own pictures, box3d asks before it replaces them.
+
+17
+00:01:45,618 --> 00:01:47,473
+Click a cover to see its mix.
+
+18
+00:01:49,790 --> 00:01:55,176
+The list shows which games have no screenshot. This is not an
+error. We come back to them.
+
+19
+00:01:55,330 --> 00:02:01,307
+The filter No screenshot shows only these games. Use it to
+find the screenshots that you do not have.
+
+20
+00:02:01,461 --> 00:02:07,094
+No marquee does the same for the logos. Failed shows the games
+with a problem, after a render.
+
+21
+00:02:08,449 --> 00:02:11,037
+Search finds a game by a part of its name.
+
+22
+00:02:14,303 --> 00:02:19,684
+Under Pieces, you select what is in the mix. There are four
+lines, and each one has a switch.
+
+23
+00:02:19,844 --> 00:02:24,259
+The first piece is the 3D box. The name below it is the
+profile.
+
+24
+00:02:24,412 --> 00:02:28,660
+The second piece is a cartridge or a disc. You can have one of
+the two.
+
+25
+00:02:34,781 --> 00:02:39,573
+The marquee is at the top, on the right. The text shows how
+many of your games have one.
+
+26
+00:02:43,210 --> 00:02:48,129
+The screenshot is behind the other pieces. Each picture is cut
+to the same shape.
+
+27
+00:02:48,283 --> 00:02:54,238
+Do you want only the box and the screenshot? Turn off the
+others. The pieces that stay use the free space.
+
+28
+00:03:01,418 --> 00:03:07,029
+A mix needs a box, or a cartridge or disc. If you turn off the
+two, box3d tells you.
+
+29
+00:03:09,318 --> 00:03:11,665
+Click Change to select a different box.
+
+30
+00:03:11,820 --> 00:03:18,916
+This page is the same as in the Control tab. The profile that
+you select here is also the profile of the Control tab.
+
+31
+00:03:19,637 --> 00:03:22,375
+Now select the cartridge that goes with this box.
+
+32
+00:03:25,556 --> 00:03:34,736
+The pieces have their real proportion. A large box is large,
+and a small cartridge is small, because each profile knows the
+height of the real piece.
+
+33
+00:03:37,741 --> 00:03:44,862
+Very small cards, for example of the DS, are a little larger
+than the real ones. If not, you could not see the label.
+
+34
+00:03:45,014 --> 00:03:52,284
+Did you make your own profile? Enter its Real height in the
+Designer tab. Without it, box3d uses a standard size.
+
+35
+00:03:54,844 --> 00:04:00,761
+This text is important: the box, the cartridge and the disc
+use their options of the Control tab.
+
+36
+00:04:00,911 --> 00:04:07,482
+Here is an example. The cartridge gets a different color. Go
+to the Control tab, and click the line Cartridge.
+
+37
+00:04:07,638 --> 00:04:09,529
+Change the color of the plastic.
+
+38
+00:04:10,889 --> 00:04:14,101
+Go back to Mix. The cartridge has the new color.
+
+39
+00:04:15,291 --> 00:04:21,444
+It is the same for the logos, the blurred cover, your spines,
+your labels, your disc art and the titles.
+
+40
+00:04:24,702 --> 00:04:28,901
+For example, to show the cover itself on the label, select
+Cover here.
+
+41
+00:04:43,543 --> 00:04:49,124
+Only two options do not go to the mix: Shadow and Reflection.
+The mix has its own shadow.
+
+42
+00:04:49,543 --> 00:04:55,399
+What does box3d do without a screenshot? The other pieces go
+to the center, and become larger.
+
+43
+00:04:55,549 --> 00:04:59,822
+You can also use this look for all games: turn off the switch
+of the screenshot.
+
+44
+00:05:01,707 --> 00:05:07,811
+Frame on screen is gray now, because there is no screen. Turn
+on the screenshot, and it is active again.
+
+45
+00:05:07,965 --> 00:05:16,346
+A game without a marquee has no logo at the top. If you want
+its name on the spine or on the label, select Title in the
+Control tab.
+
+46
+00:05:19,395 --> 00:05:24,778
+Shadow puts a soft shadow behind each piece. The pieces then
+look separate from the screenshot.
+
+47
+00:05:25,636 --> 00:05:31,289
+Frame on screen draws a thin light line around the screenshot.
+It helps when the screenshot is dark.
+
+48
+00:05:32,499 --> 00:05:38,553
+Output has the options for the files. They are only for the
+mixes, and do not change the Control tab.
+
+49
+00:05:38,710 --> 00:05:42,954
+Format is WebP or PNG. WebP files are much smaller.
+
+50
+00:05:43,130 --> 00:05:52,075
+A mix has 1440 by 1080 pixels. With Size, you can make it
+smaller. At 50 percent, it has 720 by 540 pixels.
+
+51
+00:05:56,857 --> 00:06:05,033
+Workers is the number of mixes that box3d makes at the same
+time. A mix has many pieces, and needs more memory than a box.
+
+52
+00:06:05,190 --> 00:06:14,982
+Skip existing makes only the new mixes. If a cover, a marquee,
+a screenshot or a real label is newer than the mix, box3d
+makes the mix again.
+
+53
+00:06:15,142 --> 00:06:18,866
+Turn it off after you change a profile, a color or a switch.
+
+54
+00:06:19,025 --> 00:06:21,874
+Dry run shows the list, but makes no files.
+
+55
+00:06:22,280 --> 00:06:26,455
+The line below the preview shows how many mixes you get, and
+their size.
+
+56
+00:06:26,611 --> 00:06:30,521
+A message in the log tells you how many games have no
+screenshot.
+
+57
+00:06:30,676 --> 00:06:35,853
+Click Start render. You can cancel at any time. The finished
+mixes stay in the folder.
+
+58
+00:06:36,738 --> 00:06:41,178
+All mixes are ready. If one failed, the button Retry failed
+shows here.
+
+59
+00:06:41,335 --> 00:06:47,444
+Did you find a better screenshot for one game? Replace the
+file, select the game, and click Render this cover.
+
+60
+00:06:49,670 --> 00:06:55,582
+Open output opens the folder with the mixes. Save log writes
+the messages to a text file.
+
+61
+00:06:55,735 --> 00:06:59,393
+Two games, two mixes, and no work in an image program.
+
+62
+00:06:59,798 --> 00:07:05,695
+The same function is the command mix. Give the profile of the
+box, and of the cartridge or the disc.
+
+63
+00:07:05,848 --> 00:07:10,997
+Start with test. box3d then makes only one mix, so that you
+can look at it.
+
+64
+00:07:11,154 --> 00:07:16,664
+These options are only for the mix: the pieces, their colors,
+and the parts that you do not want.
+
+65
+00:07:16,818 --> 00:07:23,593
+The options of render for the logos, the blur, the fit and the
+files also apply. The first video shows them.
+
+66
+00:07:24,005 --> 00:07:29,713
+The screenshot does not show? It must have the same name as
+the cover, and be in the same subfolder.
+
+67
+00:07:29,871 --> 00:07:34,122
+The marquee does not show? Look at the folder Marquees in the
+Control tab.
+
+68
+00:07:34,280 --> 00:07:38,896
+The cartridge is too large, or too small? Your profile has no
+real height.
+
+69
+00:07:39,051 --> 00:07:42,311
+The mixes did not change? Turn off Skip existing.
+
+70
+00:07:42,720 --> 00:07:50,804
+The user manual on GitHub has all of this in writing. In the
+last video, you make pictures of the controls. Thank you for
+watching!
