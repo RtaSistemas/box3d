@@ -102,7 +102,7 @@ class TestModels:
 # ===========================================================================
 
 DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba",
-                  "cd", "saturn", "ds", "3ds", "neogeo"]
+                  "cd", "saturn", "ds", "3ds", "neogeo", "megadrive"]
 
 
 class TestRegistry:
@@ -3217,7 +3217,7 @@ class TestCartridges:
         assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
         assert (own[..., 3] == red[..., 3]).all()
 
-    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo"])
+    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo", "megadrive"])
     def test_a_case_has_the_color_that_was_asked_for(self, name):
         """The color is only on the frame: the reflections on the art stay white."""
         from core.pipeline import load_template

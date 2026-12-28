@@ -23,6 +23,8 @@ This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also r
 - **Size** in the section **Output**, in the **Control** and the **Mix** tab: 100, 75, 50 or 25 % of the width and the
   height. It makes smaller files, mostly for PNG. On the command line, use `--size`.
 - **A new box: `neogeo`**, for the games of the Neo Geo home console. It has a round spine.
+- **A new box: `megadrive`**, a black case with a hang tab. The Mega Drive, the Genesis and the Master System have the
+  same case.
 - **A new cartridge: `tg16-cart`**, the game card of the TurboGrafx-16 and the PC Engine. Its contacts stay gold when
   you change the color of the plastic.
 - `cover_mask.png` can also cut the spine of a box, not only the cover.

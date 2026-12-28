@@ -1,0 +1,81 @@
+{
+  "name": "megadrive",
+  "description": "Plastic case with a hang tab, Mega Drive and Genesis-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "template_size": {
+    "width": 1280,
+    "height": 2000
+  },
+  "spine": {
+    "width": 420,
+    "height": 1900
+  },
+  "cover": {
+    "width": 1349,
+    "height": 1900
+  },
+  "spine_quad": {
+    "tl": [
+      9,
+      198
+    ],
+    "tr": [
+      192,
+      133
+    ],
+    "br": [
+      192,
+      1956
+    ],
+    "bl": [
+      9,
+      1893
+    ]
+  },
+  "cover_quad": {
+    "tl": [
+      190,
+      134
+    ],
+    "tr": [
+      1256,
+      235
+    ],
+    "br": [
+      1256,
+      1845
+    ],
+    "bl": [
+      190,
+      1956
+    ]
+  },
+  "plastic_color": "#1c1c1f",
+  "spine_source_frac": 0.2,
+  "spine_source": "left",
+  "spine_darken": 110,
+  "cover_aspect": 0.71,
+  "cover_fit": "stretch",
+  "spine_layout": {
+    "top": {
+      "max_w": 260,
+      "max_h": 266,
+      "center_y": 209,
+      "rotate": -90
+    },
+    "game": {
+      "max_w": 286,
+      "max_h": 950,
+      "center_y": 893,
+      "rotate": -90
+    },
+    "bottom": {
+      "max_w": 260,
+      "max_h": 266,
+      "center_y": 1653,
+      "rotate": -90
+    },
+    "logo_alpha": 1.0
+  }
+}

@@ -62,7 +62,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ## 2. Included profiles
 
-![The 15 boxes with their names and sizes](images/profiles.webp)
+![The 16 boxes with their names and sizes](images/profiles.webp)
 
 ### Boxes
 
@@ -70,6 +70,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 |---|---|---|
 | `mvs` | Neo Geo MVS cartridge box | Blurred cover |
 | `neogeo` | Neo Geo box with a round spine (home console) | Blurred cover |
+| `megadrive` | Black case with a hang tab, for Mega Drive, Genesis and Master System | Blurred cover |
 | `arcade` | Box for arcade games | Blurred cover |
 | `snes` | Wide cardboard box | Plain black |
 | `superfamicom` | High cardboard box | Blurred cover, light |
