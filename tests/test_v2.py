@@ -194,6 +194,22 @@ class TestRegistry:
         if ok:
             assert registry.get("dvd").geometry.cover_aspect == value
 
+    def test_every_profile_has_its_real_height(self):
+        registry = ProfileRegistry(PROFILES).load()
+        assert all(30 <= registry.get(name).geometry.real_height <= 250 for name in registry.names())
+
+    @pytest.mark.parametrize("value, ok", [(None, True), (190, True), (62.5, True), (0, False), (5000, False), ("high", False)])
+    def test_real_height_is_optional_and_validated(self, value, ok):
+        import json
+        from core.registry import ProfileError, parse_profile
+        folder = PROFILES / "boxes" / "dvd"
+        data   = json.loads((folder / "profile.json").read_text()) | {"real_height": value}
+        if ok:
+            assert parse_profile(data, folder).geometry.real_height == value
+        else:
+            with pytest.raises(ProfileError, match="real_height|high"):
+                parse_profile(data, folder)
+
     @pytest.mark.parametrize("name", ["mvs", "arcade", *DRAWN_PROFILES])
     def test_no_gap_between_the_spine_and_the_cover(self, name):
         """The two faces overlap a little, or the background shows as a thin line at the corner."""

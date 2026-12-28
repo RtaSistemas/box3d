@@ -945,9 +945,11 @@ class MixPipeline(_Batch):
             except Exception as exc:
                 raise ValueError(f"{path}: {str(exc).strip()}") from exc
 
-        drawn = {("box" if p.profile.kind == "box" else "media"): p._draw(cover_path) for p in self.pieces}
+        kinds   = {("box" if p.profile.kind == "box" else "media"): p for p in self.pieces}
+        heights = [kinds[k].profile.geometry.real_height for k in ("media", "box") if k in kinds]
         return compose_mix(
-            **drawn,
+            **{kind: piece._draw(cover_path) for kind, piece in kinds.items()},
+            media_scale = heights[0] / heights[1] if len(heights) == 2 and all(heights) else None,
             marquee    = read(self._marquees),
             screenshot = read(self._screenshots),
             shadow     = self.options.shadow,

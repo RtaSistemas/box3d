@@ -33,6 +33,7 @@ _MARQUEE_ALONE           = (853, 227)
 _MARQUEE_ALONE_TOP       = 51
 _FLOOR_ALONE             = 1017
 _GAP                     = 38    # between the box and the medium
+_MEDIA_MIN               = 0.5   # smallest height of a medium in proportion, as a part of its area
 
 _FRAME, _FRAME_COLOR   = 8, "#f2f4f8"
 _RADIUS, _FRAME_RADIUS = 7, 13   # round corners of the screenshot and of its frame
@@ -49,15 +50,23 @@ def compose_mix(
     screenshot: Image | None = None,
     shadow:     bool = True,
     frame:      bool = True,
+    media_scale: float | None = None,
 ) -> Image:
     """
     Return the mix of one game.  *media* is its cartridge or its disc.
+
+    *media_scale* is the real height of the medium divided by the real height of
+    the box: the two pieces then have their real proportion.  Only a very small
+    medium is larger, because its label must stay legible.  Without it, each piece
+    is as large as its area allows.
 
     The place of a missing piece stays empty.  Without a screenshot, the box and
     the medium stand side by side in the center, below the marquee.
     """
     for name, img in (("box", box), ("media", media), ("marquee", marquee), ("screenshot", screenshot)):
         assert img is None or is_rgba(img), f"{name} must be RGBA, got {describe(img)}"
+
+    assert media_scale is None or media_scale > 0, f"media_scale={media_scale} must be positive"
 
     out = transparent(*SIZE)
 
@@ -71,12 +80,11 @@ def compose_mix(
         left, top, width, height = _SCREEN
         screen = _screen(screenshot, width, height, frame)
         place(screen, left + (width - screen.width) // 2, top + (height - screen.height) // 2)
+        box, media = _sized(box, media, _BOX, _MEDIA, media_scale)
         if box is not None:
-            piece = _fitted(box, *_BOX)
-            place(piece, _LEFT, _FLOOR - piece.height)
+            place(box, _LEFT, _FLOOR - box.height)
         if media is not None:
-            piece = _fitted(media, *_MEDIA)
-            place(piece, _RIGHT - piece.width, _FLOOR - piece.height)
+            place(media, _RIGHT - media.width, _FLOOR - media.height)
         if marquee is not None:
             piece = _fitted(marquee, *_MARQUEE)
             place(piece, _RIGHT - piece.width, _MARQUEE_TOP)
@@ -85,11 +93,9 @@ def compose_mix(
     if marquee is not None:
         piece = _fitted(marquee, *_MARQUEE_ALONE)
         place(piece, (out.width - piece.width) // 2, _MARQUEE_ALONE_TOP)
-    pieces = []
-    if box is not None:
-        pieces.append(_fitted(box, *_BOX_ALONE))
-    if media is not None:   # the only piece gets the space of the box
-        pieces.append(_fitted(media, *(_MEDIA_ALONE if pieces else _BOX_ALONE)))
+    # The only piece gets the space of the box.
+    sized  = _sized(box, media, _BOX_ALONE, _MEDIA_ALONE if box is not None else _BOX_ALONE, media_scale)
+    pieces = [piece for piece in sized if piece is not None]
     left = (out.width - sum(p.width for p in pieces) - _GAP * (len(pieces) - 1)) // 2
     for piece in pieces:
         width = piece.width
@@ -98,13 +104,38 @@ def compose_mix(
     return out
 
 
+def _sized(box: Image | None, media: Image | None, box_area: tuple[int, int], media_area: tuple[int, int],
+           media_scale: float | None) -> tuple[Image | None, Image | None]:
+    """Copies of the two pieces at their size in the mix."""
+    box, media = (None if img is None else _cropped(img) for img in (box, media))
+    box_factor, media_factor = (0 if img is None else min(area[0] / img.width, area[1] / img.height)
+                                for img, area in ((box, box_area), (media, media_area)))
+    if media_scale is not None and box is not None and media is not None:
+        height       = max(box.height * box_factor * media_scale, media_area[1] * _MEDIA_MIN)
+        media_factor = height / media.height
+        # A large medium makes the two pieces smaller: they stay in proportion and side by side.
+        shrink = min(1, box_area[1] / height,
+                     (_RIGHT - _LEFT - _GAP) / (box.width * box_factor + media.width * media_factor))
+        box_factor, media_factor = box_factor * shrink, media_factor * shrink
+    for img, factor in ((box, box_factor), (media, media_factor)):
+        if img is not None:
+            img.resize(max(1, round(img.width * factor)), max(1, round(img.height * factor)))
+    return box, media
+
+
 def _fitted(img: Image, width: int, height: int) -> Image:
     """A copy without its transparent border, as large as the space allows."""
+    out   = _cropped(img)
+    scale = min(width / out.width, height / out.height)
+    out.resize(max(1, round(out.width * scale)), max(1, round(out.height * scale)))
+    return out
+
+
+def _cropped(img: Image) -> Image:
+    """A copy without its transparent border."""
     out = img.clone()
     out.crop(*_visible(out))
     out.reset_coords()
-    scale = min(width / out.width, height / out.height)
-    out.resize(max(1, round(out.width * scale)), max(1, round(out.height * scale)))
     return out
 
 

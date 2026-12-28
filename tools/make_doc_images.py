@@ -125,23 +125,23 @@ def hero() -> Image:
     return page
 
 
-# Height of the front of each case in mm.  Some are approximate; "arcade" is not a real case.
-_HEIGHTS = {
-    "mvs": 222, "neogeo": 222, "megadrive": 180, "arcade": 190, "snes": 127, "superfamicom": 190, "gba": 127,
-    "dvd": 190, "bluray": 171, "switch": 170, "wii": 190, "wii-red": 190, "cd": 125, "saturn": 209, "ds": 125, "3ds": 125,
-}
+def to_scale(cases: list[tuple[str, str, dict]], per_mm: float, **kwargs) -> Image:
+    """Like ``variants()``, but the pieces have their real proportions."""
+    items = []
+    for name, note, options in cases:
+        img    = box(**options)
+        height = round(per_mm * REGISTRY.get(options["profile"]).geometry.real_height)
+        items.append((name, note, fitted(img, img.width, height)))
+    return sheet(items, **kwargs)
 
 
 def profiles() -> Image:
-    """All boxes on one scale."""
-    items = []
-    for name, mm in _HEIGHTS.items():
-        img   = box(name, logos=(), title="Iron Lion")
-        note  = "{} × {} px".format(*img.size)
-        quad  = REGISTRY.get(name).geometry.cover_quad
-        scale = 1.09 * mm / (quad.bl[1] - quad.tl[1])
-        items.append((name, note, fitted(img, round(img.width * scale), round(img.height * scale))))
-    return sheet(items, width=190, height=270)
+    order = ["mvs", "neogeo", "megadrive", "arcade", "snes", "superfamicom", "gba", "dvd", "bluray",
+             "switch", "wii", "wii-red", "cd", "saturn", "ds", "3ds"]
+    cases = [(n, "{} × {} px".format(*load(REGISTRY.get(n).template_path).size),
+              dict(profile=n, logos=(), title="Iron Lion"))
+             for n in order]
+    return to_scale(cases, 1.2, width=190, height=270)
 
 
 def cartridges() -> Image:
@@ -153,7 +153,7 @@ def cartridges() -> Image:
     square = art()
     square.crop(0, 110, width=square.width, height=square.width)
     square.reset_coords()
-    return variants([
+    return to_scale([
         ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
         ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
@@ -170,39 +170,37 @@ def cartridges() -> Image:
         ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
         ("tg16-cart", "--art cover", dict(profile="tg16-cart", art="cover", logos=(), cover=square)),
         ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
-    ], width=330, height=300, columns=4)
+    ], 330 / 190, width=330, height=240, columns=4)
 
 
 def discs() -> Image:
     real = Image(width=1000, height=1000, pseudo="gradient:#ffb347-#c2185b")
     write(real, 500, 250, "MY DISC ART", 130, "#ffffff")
-    cases = [
+    return to_scale([
         ("cd-disc", "Cover and marquee", dict(profile="cd-disc", logos=("game",), cover_fit=None)),
         ("dvd-disc", "No marquee: cover", dict(profile="dvd-disc", logos=(), cover_fit=None)),
         ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
         ("umd-disc", "Cover and marquee", dict(profile="umd-disc", logos=("game",), cover_fit=None)),
         ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
-    ]
-    width = {"mini-disc": 80, "umd-disc": 64}   # mm; the others have 120
-    items = []
-    for name, note, options in cases:
-        side = round(260 * width.get(name, 120) / 120)
-        items.append((name, note, fitted(box(**options), side, side)))
-    return sheet(items, width=260, height=260, columns=5)
+    ], 260 / 120, width=260, height=260, columns=5)
 
 
 def mix() -> Image:
     shot, marquee = load(ASSETS / "screenshot.png"), load(ASSETS / "marquee.webp")
     game = ("game",)
+
+    def scale(case: str, medium: str) -> float:
+        return REGISTRY.get(medium).geometry.real_height / REGISTRY.get(case).geometry.real_height
+
     return sheet([
         ("Box and cartridge", "--box snes --cartridge snes-cart", compose_mix(
-            box=box("snes", logos=game), media=box("snes-cart", logos=game), marquee=marquee, screenshot=shot)),
+            media_scale=scale("snes", "snes-cart"), box=box("snes", logos=game), media=box("snes-cart", logos=game), marquee=marquee, screenshot=shot)),
         ("Box and disc", "--box cd --disc cd-disc", compose_mix(
-            box=box("cd", logos=game), media=box("cd-disc", logos=game, cover_fit=None), marquee=marquee, screenshot=shot)),
+            media_scale=scale("cd", "cd-disc"), box=box("cd", logos=game), media=box("cd-disc", logos=game, cover_fit=None), marquee=marquee, screenshot=shot)),
         ("No screenshot", "The pieces go to the center", compose_mix(
-            box=box("dvd", logos=game), media=box("dvd-disc", logos=game, cover_fit=None), marquee=marquee)),
+            media_scale=scale("dvd", "dvd-disc"), box=box("dvd", logos=game), media=box("dvd-disc", logos=game, cover_fit=None), marquee=marquee)),
         ("No marquee", "Its place stays empty", compose_mix(
-            box=box("switch", logos=(), title="Iron Lion"), media=box("switch-cart", logos=(), cover_fit=None),
+            media_scale=scale("switch", "switch-cart"), box=box("switch", logos=(), title="Iron Lion"), media=box("switch-cart", logos=(), cover_fit=None),
             screenshot=shot)),
     ], width=640, height=480, columns=2)
 

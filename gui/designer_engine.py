@@ -704,6 +704,8 @@ class DesignerEngine:
                 out[COVER_SLOTS[name]] = {k: v for k, v in slot.items() if (k, v) != ("center_x", middle)}
         if extras.get("cover_aspect"):
             out["cover_aspect"] = extras["cover_aspect"]
+        if extras.get("real_height"):
+            out["real_height"] = extras["real_height"]
         if extras.get("spine_color"):
             out["spine_color"] = extras["spine_color"]
         if extras.get("plastic_color"):

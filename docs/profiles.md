@@ -105,6 +105,8 @@ finished pictures.
 | `neogeo-cart` | Neo Geo cartridge (home console) |
 | `tg16-cart` | TurboGrafx-16 and PC Engine game card. For the games on CD, use `cd` and `cd-disc` |
 
+The pictures of the cartridges and of the discs also have one scale each.
+
 ### Discs
 
 | Profile | Disc |
@@ -174,6 +176,7 @@ The Designer writes this file for you. You can also change it with a text editor
   "spine_quad": { "tl": [8, 118],  "tr": [95, 128],  "br": [109, 1966],  "bl": [24, 1939] },
   "cover_quad": { "tl": [95, 128], "tr": [1082, 44], "br": [1069, 1757], "bl": [109, 1966] },
   "cover_aspect": 0.717,
+  "real_height": 190,
   "spine_layout": {
     "top":    { "max_w": 98,  "max_h": 184,  "center_y": 138,  "rotate": 0 },
     "game":   { "max_w": 101, "max_h": 1212, "center_y": 1010, "rotate": -90 },
@@ -203,6 +206,7 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `name` | Name of the profile. Each profile must have a different name | Name of the folder |
 | `description`, `version`, `author` | Information for persons | |
 | `cover_aspect` | Width of the real cover divided by its height | `cover` width ÷ height |
+| `real_height` | Height in mm of the real box, cartridge or disc. A [mix](user-guide.md#mix) uses it to keep the proportions | The piece fills its area |
 | `cover_fit` | `stretch`, `fit` or `crop` | `stretch` |
 | `spine_source` | `left`, `center` or `right` part of the cover | `left` |
 | `spine_source_frac` | Width of this part: 0.2 is 20 % of the cover | 0.2 |

@@ -11,6 +11,14 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 - **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
 - **A new disc: `umd-disc`**, for the PSP. The disc is in its plastic shell, with a cap in the center.
+- `real_height` in `profile.json`, and **Real height (mm)** in the **Designer** tab: the height of the real box, cartridge
+  or disc.
+
+### Changed
+
+- **Real proportions in a mix.** The box and its cartridge or disc have their real proportion. Only the very small cards
+  are larger, because you must see the label. Your own profiles without `real_height` do not change.
+- The guide shows the boxes, the cartridges and the discs at their real sizes.
 
 ---
 

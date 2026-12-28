@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,24 @@ class TestComposeMix:
         assert marquee[3] < box[1]
         before = bounds(small, RED)
         assert box[3] - box[1] > before[3] - before[1]
+
+    @pytest.mark.parametrize("screen", [True, False])
+    @pytest.mark.parametrize("box, media, scale", [
+        ((300, 400), (300, 300), 0.42), ((587, 576), (300, 300), 0.96), ((300, 400), (1000, 300), 0.6)])
+    def test_the_two_pieces_have_their_real_proportion(self, screen, box, media, scale):
+        shot = solid((400, 300), WHITE) if screen else None
+        out  = compose_mix(box=solid(box, RED), media=solid(media, GREEN), screenshot=shot, shadow=False,
+                           media_scale=scale)
+        a, b = bounds(out, RED), bounds(out, GREEN)
+        assert abs((b[3] - b[1]) / (a[3] - a[1]) - scale) < 0.01
+        assert a[3] == b[3] and a[0] >= 46 and a[2] < b[0] and b[2] <= 1394      # side by side, in the picture
+        assert abs((b[2] - b[0]) / (b[3] - b[1]) - media[0] / media[1]) < 0.02
+
+    def test_a_very_small_card_has_a_minimum_size(self):
+        out = compose_mix(box=solid((300, 400), RED), media=solid((210, 310), GREEN),
+                          screenshot=solid((400, 300), WHITE), shadow=False, media_scale=0.1)
+        _, top, _, bottom = bounds(out, GREEN)
+        assert bottom - top == 180                                               # half of its area
 
     def test_only_a_cartridge_gets_the_space_of_the_box(self):
         left, _, right, _ = bounds(compose_mix(media=solid((400, 200), GREEN), shadow=False), GREEN)
@@ -174,6 +193,21 @@ class TestMixPipeline:
             assert out.size == (720, 540)
             big.resize(720, 540, filter="lanczos")
             assert abs(pixels(out).astype(int) - pixels(big)).max() <= 1
+
+    def test_the_proportion_comes_from_the_profiles(self, folders, registry, monkeypatch):
+        """Without the height of one of the two, each piece fills its area."""
+        import engine.mix
+        seen = []
+        monkeypatch.setattr(engine.mix, "compose_mix",
+                            lambda **kwargs: seen.append(kwargs["media_scale"]) or solid((10, 10), RED))
+        pipeline(folders, registry, ("dvd", "mini-disc")).render_preview()
+        pipeline(folders, registry, ("mini-disc", "dvd")).render_preview()
+        pipeline(folders, registry, ["dvd"]).render_preview()
+        mix = pipeline(folders, registry, ("dvd", "mini-disc"))
+        own = mix.pieces[0].profile
+        mix.pieces[0].profile = replace(own, geometry=replace(own.geometry, real_height=None))
+        mix.render_preview()
+        assert seen == [80 / 190, 80 / 190, None, None]
 
     def test_the_pieces_have_no_ground_effects(self, folders, registry):
         """They have a shadow of the mix; two shadows and a cut reflection look bad."""

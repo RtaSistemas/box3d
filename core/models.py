@@ -139,6 +139,9 @@ class ProfileGeometry:
     # width is foreshortened by the perspective.  None = cover_w / cover_h.
     cover_aspect:      float | None = None
 
+    # Height in mm of the real box, cartridge or disc.  A mix uses it to keep the proportions.
+    real_height:       float | None = None
+
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
@@ -184,6 +187,8 @@ class ProfileGeometry:
                 raise ValueError(f"two corners of the {label} are in the wrong place")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
+        if self.real_height is not None and not 5 <= self.real_height <= 2000:
+            raise ValueError(f"real_height={self.real_height} is out of bounds [5, 2000] mm")
         for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
             _check_color(label, color)
         if not 0 <= self.spine_darken <= 255:

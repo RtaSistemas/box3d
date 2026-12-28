@@ -501,6 +501,16 @@ class TestDesigner:
 
     # ── Save ─────────────────────────────────────────────────────────────────
 
+    def test_the_real_height_is_kept_and_can_change(self, app, tab, dialogs):
+        file   = tab.root / "boxes" / "mvs" / "profile.json"
+        height = lambda: ProfileRegistry(tab.root).load().get("mvs").geometry.real_height
+        tab.load_profile(file)
+        assert tab._save() and height() == 222
+        tab._form["real_height"].set("200,5")
+        assert tab.dirty and tab._save() and height() == 200.5
+        tab._form["real_height"].set("")
+        assert tab._save() and height() is None
+
     def test_save(self, app, tab, dialogs):
         file = tab.root / "boxes" / "mvs" / "profile.json"
         tab.load_profile(file)

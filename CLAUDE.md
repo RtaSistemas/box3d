@@ -287,6 +287,7 @@ No code changes required.
   "cover_quad": { "tl": [x,y], "tr": [x,y], "br": [x,y], "bl": [x,y] },
   "spine_source": "left",
   "cover_aspect": <float: real width / height of the printed cover, optional>,
+  "real_height": <mm: height of the real piece, for the proportions in a mix, optional>,
   "spine_color": <"#rrggbb": plain spine instead of the blurred cover, optional>,
   "spine_darken": <0–255: dark layer over the blurred spine, optional, default 180>,
   "plastic_color": <"#rrggbb": color of the plastic; the template is then neutral gray (160), optional>,

@@ -322,6 +322,7 @@ classDiagram
         spine_w, spine_h
         cover_w, cover_h
         cover_aspect
+        real_height
         cover_fit
         spine_source, spine_source_frac
         spine_color, spine_darken

@@ -517,6 +517,9 @@ box3d mix --box cd --disc cd-disc
 ![Four mixes: with a cartridge, with a disc, without a screenshot and without a marquee](images/mix.webp)
 
 - Each mix is 1440 × 1080 pixels with a **Size** of 100 %, and its background is transparent.
+- The box and its cartridge or disc have their real proportion. Only the very small cards, for example of the Switch and
+  the DS, are larger than that, because you must see the label.
+- Your own profiles need `real_height` for this. Without it, each piece fills its area.
 - Put the screenshots in `data/inputs/screenshots/`. Give each one the file name of its cover.
 - Only the cover is necessary. If a game has no screenshot, its pieces become larger and go to the center.
   If a game has no marquee, its place stays empty.

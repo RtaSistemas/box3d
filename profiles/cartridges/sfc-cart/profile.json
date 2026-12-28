@@ -3,6 +3,7 @@
   "description": "Gray cartridge with round corners, Super Famicom-like (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
+  "real_height": 87,
   "template_size": {
     "width": 1804,
     "height": 1230

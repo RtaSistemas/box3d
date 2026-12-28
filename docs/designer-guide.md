@@ -328,6 +328,7 @@ These are the default values of the profile. The **Control** tab uses them when 
 | **Cover fit** | For covers with a different shape. `stretch` fills the front, `fit` shows the full cover with bars, `crop` cuts the edges | `stretch` |
 | **Spine fraction (0–1)** | Width of the part of the cover for the spine. 0.2 is 20 % | 0.2 |
 | **Cover aspect (W ÷ H)** | Width of the real cover divided by its height. **Check covers** uses it to find covers with a wrong shape | The shape of the cover part |
+| **Real height (mm)** | Height of the real box, cartridge or disc. A mix uses it to keep the proportions of the pieces | Empty: the piece fills its area |
 | **Spine color (#rrggbb)** | One plain color for the spine. Empty: the blurred cover | Empty |
 | **Plastic (#rrggbb)** | Color of the plastic, for a gray template. Refer to [Color of the plastic](#10-color-of-the-plastic). Empty: the colors of the picture | Empty |
 | **Spine darken (0–255)** | Dark layer on the blurred cover. 0 is no layer, and 255 is black | 180 |

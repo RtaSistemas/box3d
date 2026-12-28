@@ -3,6 +3,7 @@
   "description": "CD: wide clear ring (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
+  "real_height": 120,
   "template_size": {
     "width": 1640,
     "height": 1640

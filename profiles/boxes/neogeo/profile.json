@@ -3,6 +3,7 @@
   "description": "Neo Geo home cartridge box with a round spine (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
+  "real_height": 222,
   "template_size": {
     "width": 1367,
     "height": 2000

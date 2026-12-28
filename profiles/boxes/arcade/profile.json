@@ -3,6 +3,7 @@
   "description": "Arcade cabinet box (original drawing)",
   "version": "2.0.0",
   "author": "box3d",
+  "real_height": 190,
   "template_size": {
     "width": 1321,
     "height": 2000
