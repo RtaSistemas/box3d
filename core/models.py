@@ -139,6 +139,9 @@ class ProfileGeometry:
     # width is foreshortened by the perspective.  None = cover_w / cover_h.
     cover_aspect:      float | None = None
 
+    # Height in mm of the real box, cartridge or disc.  A mix uses it to keep the proportions.
+    real_height:       float | None = None
+
     # "#rrggbb": plain spine in this colour instead of the blurred cover.
     spine_color:       str | None = None
 
@@ -184,6 +187,8 @@ class ProfileGeometry:
                 raise ValueError(f"two corners of the {label} are in the wrong place")
         if self.cover_aspect is not None and not 0.1 <= self.cover_aspect <= 10:
             raise ValueError(f"cover_aspect={self.cover_aspect} is out of bounds [0.1, 10]")
+        if self.real_height is not None and not 5 <= self.real_height <= 2000:
+            raise ValueError(f"real_height={self.real_height} is out of bounds [5, 2000] mm")
         for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
             _check_color(label, color)
         if not 0 <= self.spine_darken <= 255:
@@ -325,6 +330,70 @@ class MixOptions:
 
     def __post_init__(self) -> None:
         _check_size(self.output_size)
+
+
+@dataclass
+class GamepadOptions:
+    """Parameters of a picture of the controls."""
+    system:         str       = ""      # the lines of the setups to use, and the text in the corner
+    title_names:    Path | None = None  # full names for the titles of games without a marquee
+    title_font:     Path | None = None  # for all texts, in place of the font of the program
+
+    output_format:  OutFormat = "webp"
+    output_size:    int       = 100     # one of OUTPUT_SIZES
+    skip_existing:  bool      = False
+    workers:        int       = 4
+    dry_run:        bool      = False
+
+    def __post_init__(self) -> None:
+        _check_size(self.output_size)
+
+
+# ---------------------------------------------------------------------------
+# Gamepads
+# ---------------------------------------------------------------------------
+
+GAMEPAD_FOLDER = "gamepads"      # beside the folders of the profiles
+GAMEPAD_CANVAS = (1920, 1080)    # the lines of a gamepad are in pixels of this picture
+
+# The buttons by their position, so that a setup is good for every gamepad.
+BUTTONS: tuple[str, ...] = (
+    "dpad", "left_stick", "l3", "right_stick", "r3",
+    "button_bottom", "button_right", "button_left", "button_top",
+    "l1", "r1", "l2", "r2", "l4", "r4", "select", "start",
+)
+SYMBOLS: tuple[str, ...] = ("triangle", "circle", "cross", "square")   # labels that are drawn
+
+
+@dataclass(frozen=True)
+class GamepadButton:
+    """One button of a gamepad and the line from it to its text."""
+    label: str                           # as on the gamepad; "" for the d-pad and the sticks
+    line:  tuple[tuple[int, int], ...]   # from the button to the height of the text
+    color: str | None = None             # "#rrggbb" of a round button
+
+    def __post_init__(self) -> None:
+        w, h = GAMEPAD_CANVAS
+        if not self.line or not all(0 <= x <= w and 0 <= y <= h for x, y in self.line):
+            raise ValueError(f"line must have points inside {w} × {h}, got {list(self.line)}")
+        if self.color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
+            raise ValueError(f"color={self.color!r} is not a color. Example: #c02020")
+
+
+@dataclass(frozen=True)
+class Gamepad:
+    """
+    A drawing of a controller: ``base.png`` with all buttons off, and one picture
+    for each button, with its name, that shows it on.
+    """
+    name:     str
+    title:    str
+    root:     Path
+    position: tuple[int, int]            # of the drawing in the picture
+    buttons:  dict[str, GamepadButton]   # some or all of BUTTONS, in that order
+
+    def picture(self, button: str = "base") -> Path:
+        return self.root / f"{button}.png"
 
 
 @dataclass

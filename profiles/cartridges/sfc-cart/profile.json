@@ -1,0 +1,52 @@
+{
+  "name": "sfc-cart",
+  "description": "Gray cartridge with round corners, Super Famicom-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "real_height": 87,
+  "template_size": {
+    "width": 1804,
+    "height": 1230
+  },
+  "cover": {
+    "width": 1510,
+    "height": 511
+  },
+  "cover_quad": {
+    "tl": [
+      147,
+      68
+    ],
+    "tr": [
+      1657,
+      68
+    ],
+    "br": [
+      1657,
+      579
+    ],
+    "bl": [
+      147,
+      579
+    ]
+  },
+  "plastic_color": "#b4b4b2",
+  "cover_aspect": 2.955,
+  "cover_fit": "crop",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 1208,
+    "max_h": 317,
+    "center_y": 256
+  },
+  "cover_top": {
+    "max_w": 453,
+    "max_h": 72,
+    "center_y": 56
+  },
+  "cover_bottom": {
+    "max_w": 453,
+    "max_h": 72,
+    "center_y": 455
+  }
+}

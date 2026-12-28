@@ -1,0 +1,18 @@
+{
+  "name": "8bitdo-m30",
+  "title": "8BitDo M30",
+  "position": [510, 310],
+  "buttons": {
+    "dpad": { "line": [[682, 556], [662, 556]] },
+    "button_bottom": { "label": "A", "color": "#5fb95a", "line": [[1126, 652], [1146, 672]] },
+    "button_right": { "label": "B", "color": "#e0564d", "line": [[1201, 610], [1203, 612]] },
+    "button_left": { "label": "X", "color": "#4693e0", "line": [[1073, 513], [1073, 414], [1312, 414], [1362, 364]] },
+    "button_top": { "label": "Y", "color": "#e8b93a", "line": [[1143, 480], [1143, 446], [1328, 446], [1350, 424]] },
+    "l1": { "label": "Z", "color": "#c3ccd8", "line": [[1241, 484], [1245, 484]] },
+    "r1": { "label": "C", "color": "#c3ccd8", "line": [[1294, 560], [1310, 544]] },
+    "l2": { "label": "L", "line": [[658, 381], [581, 304]] },
+    "r2": { "label": "R", "line": [[1262, 381], [1339, 304]] },
+    "select": { "label": "SELECT", "line": [[960, 655], [960, 800]] },
+    "start": { "label": "START", "line": [[993, 556], [1011, 538], [1011, 244]] }
+  }
+}

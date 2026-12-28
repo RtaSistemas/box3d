@@ -3,6 +3,7 @@
   "description": "Neo Geo MVS cartridge box (original drawing)",
   "version": "2.0.0",
   "author": "box3d",
+  "real_height": 222,
   "template_size": {
     "width": 1406,
     "height": 2000

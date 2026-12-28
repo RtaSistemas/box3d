@@ -3,6 +3,7 @@
   "description": "Gray cartridge with a curved top, Nintendo 64-like (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
+  "real_height": 76,
   "template_size": {
     "width": 1817,
     "height": 1212

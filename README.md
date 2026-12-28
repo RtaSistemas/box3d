@@ -12,8 +12,9 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **16 box types, 11 cartridges and 3 discs.** Each one is a profile. You can make your own profiles.
+- **16 box types, 12 cartridges and 4 discs.** Each one is a profile. You can make your own profiles.
 - **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
+- **Pictures of the controls.** A drawing of your controller shows the action of each button in a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
@@ -83,6 +84,7 @@ box3d render -p dvd --test                                 # make one box and lo
 box3d render -p dvd --shadow --reflection --spine-title    # effects and game title
 box3d render -p dvd --skip-existing                        # make only the new boxes
 box3d mix --box snes --cartridge snes-cart                 # one picture with all the pieces of a game
+box3d gamepad --controller ps4 --system "Super Nintendo"   # one picture with the action of each button
 ```
 
 The [user manual](docs/user-guide.md) shows each option with a picture.
@@ -98,6 +100,16 @@ Make it in the **Mix** tab, or with `box3d mix`. The [user guide](docs/user-guid
 
 ---
 
+## Controls
+
+A picture of the controls shows what each button does in a game. Select your controller and write the actions in the
+**Gamepad** tab, or in a spreadsheet program. The [user guide](docs/user-guide.md#make-a-picture-of-the-controls) tells you how.
+The picture can also show the hotkeys of your emulator, for example SELECT + R1 for "Save state".
+
+![Pictures of the controls with an Xbox 360, a PS4 and two 8BitDo controllers, and an arcade stick](docs/images/gamepad.webp)
+
+---
+
 ## Profiles
 
 There are three types of profiles: boxes, cartridges and discs. Each type has its own folder and its own options.
@@ -105,11 +117,11 @@ These 16 boxes are included:
 
 ![The 16 boxes](docs/images/profiles.webp)
 
-These 11 cartridges are also included. The label shows your picture, the game logo or the cover:
+These 12 cartridges are also included. The label shows your picture, the game logo or the cover:
 
-![Cartridges for SNES, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo and TurboGrafx-16](docs/images/cartridges.webp)
+![Cartridges for SNES, Super Famicom, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo and TurboGrafx-16](docs/images/cartridges.webp)
 
-These 3 discs are also included: CD, DVD or Blu-ray, and the disc of 80 mm:
+These 4 discs are also included: CD, DVD or Blu-ray, the disc of 80 mm and the UMD:
 
 ![A CD, a DVD and a small disc](docs/images/discs.webp)
 

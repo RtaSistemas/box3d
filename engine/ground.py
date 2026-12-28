@@ -57,7 +57,7 @@ def add_ground(box: Image, *, shadow: bool, reflection: bool) -> Image:
 
 
 def transparent(width: int, height: int) -> Image:
-    return Image(width=width, height=height, background=Color("transparent"))
+    return Image(width=width, height=height, background=Color("#00000000"))
 
 
 def _ground_line(img: Image) -> list[int]:
@@ -71,7 +71,7 @@ def _shift_columns(img: Image, offsets: list[int]) -> None:
     """Move every column of *img* down by its own offset (negative = up), in place."""
     reach  = max(1, *(abs(o) for o in offsets))
     levels = [round((0.5 - o / (2 * reach)) * 65535) for o in offsets]
-    with Image(width=img.width, height=1, background=Color("black")) as row:
+    with Image(width=img.width, height=1, background=Color("#000000")) as row:
         row.import_pixels(width=img.width, height=1, channel_map="I",
                           storage="short", data=levels)
         row.sample(img.width, img.height)
@@ -90,7 +90,7 @@ def _draw_shadow(out: Image, line: list[int], *, sigma: float, opacity: float) -
     bottom = min(out.height, max(line) + pad)
 
     with transparent(out.width, bottom - top) as strip:
-        with Image(width=right - left, height=thickness, background=Color("black")) as band:
+        with Image(width=right - left, height=thickness, background=Color("#000000")) as band:
             strip.composite(band, left=left, top=0, operator="over")
         _shift_columns(strip, [y - top - thickness // 2 if y else 0 for y in line])
         soft_blur(strip, sigma, keep=3)

@@ -67,7 +67,7 @@ def compose_cover(
             game_logo = _title_for(
                 layout.game, title, options,
                 # On a plain spine, dark or white letters stand out without an outline.
-                color   = "#58585c" if geom.spine_color and _is_light(geom.spine_color) else "white",
+                color   = "#58585c" if geom.spine_color and _is_light(geom.spine_color) else "#ffffff",
                 outline = geom.spine_color is None,
             )
         spine_strip = build_spine(
@@ -129,7 +129,7 @@ def _composite(
         "Pre-load the template in the pipeline layer."
     )
     tw, th = template_img.size
-    canvas = Image(width=tw, height=th, background=Color("transparent"))
+    canvas = Image(width=tw, height=th, background=Color("#00000000"))
 
     if spine_img is not None:
         with warp(spine_img, tw, th, geom.spine_quad.as_list(), kernel=warp_kernel) as face:

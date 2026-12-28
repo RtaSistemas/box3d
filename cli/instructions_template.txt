@@ -29,6 +29,11 @@ QUICK START
   Put the screenshots in data/inputs/screenshots/, with the file names of the
   covers. The mixes are in data/output/mixes/.
 
+  To make one picture with the action of each button, use the Gamepad tab.
+  The pictures are in data/output/gamepads/. The texts are in
+  data/inputs/setups.csv, which a spreadsheet program can also open.
+  The hotkeys, for example SELECT + R1 = Save state, are in hotkeys.csv.
+
 FOLDERS
 -------
 
@@ -45,7 +50,8 @@ FOLDERS
   │   │           ├── logo_bottom.png   logo at the bottom of the spine or label
   │   │           └── logo_game.png     used when a game has no logo
   │   ├── cartridges/   one folder for each cartridge
-  │   └── discs/        one folder for each disc
+  │   ├── discs/        one folder for each disc
+  │   └── gamepads/     one folder for each drawing of a controller
   └── data/
       ├── inputs/
       │   ├── covers/       your covers (WebP, PNG, JPG, BMP or TIFF)
@@ -53,12 +59,15 @@ FOLDERS
       │   ├── spines/       your pictures of complete spines
       │   ├── labels/       your cartridge labels
       │   ├── discs/        your disc art
-      │   └── screenshots/  your screenshots, for mixes
+      │   ├── screenshots/  your screenshots, for mixes
+      │   ├── setups.csv    the actions of the buttons
+      │   └── hotkeys.csv   the hotkeys, the same for all games
       └── output/
           ├── converted/    the boxes
           ├── cartridges/   the cartridges
           ├── discs/        the discs
           ├── mixes/        the mixes
+          ├── gamepads/     the pictures of the controls
           └── logs/         reports and log files
 
   A new version of box3d adds new profiles and updates the profiles that you
@@ -69,6 +78,7 @@ COMMANDS
 
   box3d render -p <profile>   Make a 3D box, a cartridge or a disc from each cover
   box3d mix --box <profile>   Make one picture with all the pieces of a game
+  box3d gamepad -p <name>     Make one picture with the controls of a game
   box3d check  -p <profile>   Find covers that give a bad result
   box3d profiles list         Show the profiles
   box3d profiles validate     Find the profiles that have a problem
@@ -181,6 +191,33 @@ OPTIONS OF "MIX"
     --blur-radius, --darken, --no-logos, --no-game-logo, --no-fixed-logos,
     --art, --missing-logo, --spine-title, --title-names, --title-font, --test, --dry-run, --workers
 
+OPTIONS OF "GAMEPAD"
+--------------------
+
+    -p, --controller <name>    xbox360, ps4, 8bitdo-pro3,
+                               8bitdo-m30 or arcade-stick (necessary)
+        --system <name>        System of the games, for example "Super Nintendo"
+        --setups <file>        CSV file with the action of each button
+                               (default: data/inputs/setups.csv)
+    -o, --output <dir>         Folder for the pictures (default: data/output/gamepads)
+        --no-marquee           No marquee and no title
+        --no-hotkeys           No hotkeys
+
+  One piece at the bottom, with its color:
+    --box, --cartridge, --disc, --box-color, --box-rgb, --cartridge-color, --disc-color
+
+  --input and the options of "render" that are also for "mix" are for "gamepad" too.
+
+  The setups file has one line for each game and one column for each button:
+    system, game, dpad, left_stick, l3, right_stick, r3, button_bottom,
+    button_right, button_left, button_top, l1, r1, l2, r2, l4, r4, select, start
+  "game" is the file name of the cover, without the extension. A line with an
+  empty "game" is for all other games of the system.
+
+  The hotkeys are in hotkeys.csv, beside the setups file. Maximum: four lines.
+    buttons,action
+    select+r1,Save state
+
 OPTIONS OF "CHECK"
 ------------------
 
@@ -203,6 +240,9 @@ EXAMPLES
 
   # A DVD case, its disc, the marquee and a screenshot in one picture
   box3d mix --box dvd --disc dvd-disc
+
+  # The controls of each game, with its cartridge
+  box3d gamepad -p ps4 --system "Super Nintendo" --cartridge snes-cart
 
   # Look at one box before you make all boxes
   box3d render -p mvs --test

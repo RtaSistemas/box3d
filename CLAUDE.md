@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.0.10) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.1.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -33,17 +33,20 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/models.py` | Domain dataclasses (`Profile`, `ProfileGeometry`, `SpineLayout` frozen; `RenderOptions` mutable with `__post_init__` validation) |
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
 | `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
+| `core/setups.py` | `Setups` — actions of the buttons per system and game, as CSV text; pure, `read_setups()` and `save_setup()` in `pipeline.py` touch the file (ADR-020). Also `parse_hotkeys()` for `hotkeys.csv` beside it: maximum four, the same for all games |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
-| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` (uses one `RenderPipeline` per piece). **Only module that reads/writes disk.** |
+| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `scaled` (size of the output), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/mix.py` | `compose_mix()` — finished pieces + marquee + screenshot on one 1440 × 1080 canvas; the layout numbers live here (ADR-017) |
+| `engine/gamepad.py` | `compose_gamepad()` — drawing of a controller, lines, texts, marquee and one piece on a dark 1920 × 1080 picture |
+| `engine/pieces.py` | `fitted()`, `cropped()`, `draw_shadow()` — finished pieces on a larger picture, for `mix.py` and `gamepad.py` |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
-| `cli/main.py` | argparse setup, CLI command handlers (`render`, `mix`, `check`, `profiles`), logging config |
+| `cli/main.py` | argparse setup, CLI command handlers (`render`, `mix`, `gamepad`, `check`, `profiles`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, move of old profiles into the type folders, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
@@ -54,13 +57,21 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
 | `gui/forms.py` | `Form` — profile, options and output folder of one type (box, cartridge, disc); the keys of the box in the config have no prefix |
 | `gui/control_tab.py` | Control Center tab: one `Form` per type, options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
-| `gui/mix_tab.py` | Mix tab: pieces, screenshots, preview, batch. Covers, marquees, profiles and the options of each type come from `ControlTab` (`folders`, `form()`, `pipeline()`); never repeat them here |
-| `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control and the Mix tab |
+| `gui/batch_tab.py` | `BatchTab` — base of the Mix and the Gamepad tab: list, preview, batch, output options, config |
+| `gui/gamepad_tab.py` | Gamepad tab: controller, piece, texts per system or game, saved in the CSV while typing |
+| `gui/mix_tab.py` | Mix tab: pieces, screenshots. For both tabs, covers, marquees, profiles and the options of each type come from `ControlTab` (`folders`, `form()`, `pipeline()`); never repeat them here |
+| `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control, the Mix and the Gamepad tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
 | `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
+
+### Gamepads
+
+`profiles/gamepads/<name>/` has a `gamepad.json`, `base.png` (all buttons off) and one lit layer for each button. They
+are no profiles: `ProfileRegistry.gamepads` has them. Buttons are known by their position (`BUTTONS` in `core/models.py`).
+A new controller needs no code; `docs/profiles.md` describes the files.
 
 ### Profiles (Plugin System)
 
@@ -73,7 +84,7 @@ folder and its own `Form`. Profiles are self-contained directories:
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `megadrive` (also for Master System), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, `tg16-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`
+Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `megadrive` (also for Master System), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `sfc-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, `tg16-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`, `umd-disc`
 
 New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 
@@ -96,6 +107,8 @@ New profiles require **zero code changes** — drop a directory in the folder of
 6. **Path-traversal protection in registry:** Profile names must match `^[a-zA-Z0-9_-]+$` before any filesystem access.
 
 7. **One image engine: ImageMagick.** Every image operation goes through Wand. Do not add a second library, an optional backend or a fallback (ADR-010). ImageMagick 6 and 7 differ in places (`screen` over transparency, filter names in distort, `copy_opacity`), so use only operations that behave the same in both, and test on both.
+
+   Give colors only as numbers (`#000000`), never as names, and give `Image()` and `rotate()` a background: the search for a name is not thread-safe in ImageMagick 6 (ADR-021).
 
 8. **One choice, and what it does not use is off (ADR-019):** in the window, two options never compete for the same part of the picture. `Choice` (`gui/widgets.py`) shows the alternatives, `set_active()` fades what the chosen one does not use, and the card tells why.
 
@@ -136,7 +149,7 @@ pip install -e ".[dev,gui]"
 # Via installed entrypoint
 box3d render --profile mvs
 
-# Desktop GUI (three tabs: Control + Designer + Mix)
+# Desktop GUI (four tabs: Control + Designer + Mix + Gamepad)
 box3d-gui
 
 # Direct module
@@ -151,6 +164,9 @@ pytest tests/test_v2.py -v
 
 # Mixes: engine, pipeline, command line
 pytest tests/test_mix.py -v
+
+# Pictures of the controls: drawings, setups file, engine, pipeline, command line
+pytest tests/test_gamepad.py -v
 
 # Documents: every option is described, links and pictures exist
 pytest tests/test_docs.py -v
@@ -201,12 +217,15 @@ data/
 │   ├── spines/     ← Optional pictures of complete spines, for boxes
 │   ├── labels/     ← Optional real labels, for cartridges
 │   ├── discs/      ← Optional real art, for discs
-│   └── screenshots/ ← Optional screenshots, for mixes
+│   ├── screenshots/ ← Optional screenshots, for mixes
+│   ├── setups.csv  ← Actions of the buttons, written by the Gamepad tab
+│   └── hotkeys.csv ← Hotkeys of the emulator, the same for all games
 └── output/
     ├── converted/  ← Rendered 3D box output
     ├── cartridges/ ← Rendered cartridge output
     ├── discs/      ← Rendered disc output
     ├── mixes/      ← Rendered mixes
+    ├── gamepads/   ← Rendered pictures of the controls
     └── logs/       ← Log files (if --log-file used)
 ```
 
@@ -222,13 +241,14 @@ Requires `pip install -e ".[gui]"` (CustomTkinter).
 box3d-gui
 ```
 
-Three-tab interface. Entry point: `gui/app.py:main`.
+Four-tab interface. Entry point: `gui/app.py:main`.
 
 | Tab | Module | Description |
 |---|---|---|
 | **Control** | `gui/control_tab.py` | Make: 3D box, cartridge and disc, each with its own profile, options and output; paths, cover list with filters, render options, spine logos, RGB tint, live preview, retry of the failed |
 | **Designer** | `gui/designer_tab.py` | Profile editor: open with pictures, drag spine, cover and the three logo spaces, live finished box, undo/redo, save to `profiles/` with a question before changes are lost, import/export and live view of `profile.json` |
 | **Mix** | `gui/mix_tab.py` | One picture per game: box, cartridge or disc, marquee and screenshot; the pieces use the profiles and the options of the Control tab |
+| **Gamepad** | `gui/gamepad_tab.py` | One picture per game with the action of each button of a controller |
 
 The `gui/designer_engine.py` module handles all canvas interaction (zoom, pan, drag, resize, hit-testing) and is kept free of any UI framework widgets. `gui/constants.py` holds the shared colour palette used by all GUI modules.
 
@@ -287,6 +307,7 @@ No code changes required.
   "cover_quad": { "tl": [x,y], "tr": [x,y], "br": [x,y], "bl": [x,y] },
   "spine_source": "left",
   "cover_aspect": <float: real width / height of the printed cover, optional>,
+  "real_height": <mm: height of the real piece, for the proportions in a mix, optional>,
   "spine_color": <"#rrggbb": plain spine instead of the blurred cover, optional>,
   "spine_darken": <0–255: dark layer over the blurred spine, optional, default 180>,
   "plastic_color": <"#rrggbb": color of the plastic; the template is then neutral gray (160), optional>,
@@ -360,6 +381,14 @@ box3d mix --box <name> [--cartridge <name> | --disc <name>]   One picture per ga
   --no-marquee, --no-screenshot, --no-shadow, --no-frame
   Also the options of render that are not in _ONLY_FOR, --shadow, --reflection, --rgb, --plastic-color,
   --top-logo or --bottom-logo: `shared` in `build_parser()` holds the ones for both commands.
+
+box3d gamepad --controller <name>   One picture per game with the action of each button, 1920 × 1080
+  --system <name>         Lines of the setups file to use, and text in the corner
+  --setups <file>         CSV file (default: data/inputs/setups.csv)
+  --output <dir>          Output directory (default: data/output/gamepads)
+  --no-marquee            No marquee and no title
+  --no-hotkeys            No hotkeys (hotkeys.csv, beside the setups file)
+  Also one of --box, --cartridge, --disc with the color options of mix, and the `shared` options.
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)

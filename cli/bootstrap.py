@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from core.models import KIND_FOLDERS
+from core.models import GAMEPAD_FOLDER, KIND_FOLDERS
 
 
 # ---------------------------------------------------------------------------
@@ -78,11 +78,14 @@ def _bootstrap_data_dir() -> None:
             labels/      <- optional per-cover labels, for cartridges
             discs/       <- optional per-cover art, for discs
             screenshots/ <- optional per-cover screenshots, for mixes
+            setups.csv   <- written by the Gamepad tab
+            hotkeys.csv  <- written by the Gamepad tab
           output/
             converted/   <- rendered 3-D box art written here
             cartridges/  <- rendered cartridges written here
             discs/       <- rendered discs written here
             mixes/       <- mixes written here
+            gamepads/    <- pictures of the controls written here
             logs/        <- log files when --log-file="" is used
     """
     for sub in (
@@ -96,6 +99,7 @@ def _bootstrap_data_dir() -> None:
         "output/cartridges",
         "output/discs",
         "output/mixes",
+        "output/gamepads",
         "output/logs",
     ):
         (_DATA / sub).mkdir(parents=True, exist_ok=True)
@@ -111,8 +115,12 @@ _OLD_BUILTINS = {
 
 def _profile_digest(directory: Path) -> str:
     """Hash of the profile without its assets, which are the user's to add."""
+    gamepad = directory / "gamepad.json"
     try:
         # Windows builds may carry the JSON with CRLF line endings.
+        if gamepad.exists():
+            spec = gamepad.read_bytes().replace(b"\r\n", b"\n")
+            return hashlib.sha256(spec + b"".join(p.read_bytes() for p in sorted(directory.glob("*.png")))).hexdigest()
         spec = (directory / "profile.json").read_bytes().replace(b"\r\n", b"\n")
         more = (directory / name for name in ("cover_mask.png", "light.png"))
         return hashlib.sha256(spec + (directory / "template.png").read_bytes()
@@ -167,7 +175,7 @@ def _sync_profiles(src: Path, dest: Path) -> None:
         installed = _OLD_BUILTINS | json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         installed = dict(_OLD_BUILTINS)
-    builtin = {p.name: p for folder in KIND_FOLDERS.values() for p in sorted((src / folder).glob("*/"))}
+    builtin = {p.name: p for folder in (*KIND_FOLDERS.values(), GAMEPAD_FOLDER) for p in sorted((src / folder).glob("*/"))}
     current = {name: _profile_digest(p) for name, p in builtin.items()}
 
     for name, digest in current.items():

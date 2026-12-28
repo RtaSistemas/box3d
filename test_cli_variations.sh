@@ -12,9 +12,12 @@ mkdir "$TMP/covers"
 cp "${SCRIPT_DIR}/tests/assets/cover.webp" "$TMP/covers/game.webp"
 mkdir "$TMP/screens"
 cp "${SCRIPT_DIR}/tests/assets/screenshot.png" "$TMP/screens/game.png"
+printf 'system,game,button_bottom\nSNES,,Jump\n' > "$TMP/setups.csv"
+printf 'buttons,action\nselect+r1,Save state\n' > "$TMP/hotkeys.csv"
 
 box3d()  { PYTHONPATH="${SCRIPT_DIR}" python3 "${SCRIPT_DIR}/cli/main.py" "$@"; }
 mix()    { box3d mix --input "$TMP/covers" --output "$TMP/mixes" --screenshots-dir "$TMP/screens" "$@"; }
+gamepad() { box3d gamepad --input "$TMP/covers" --output "$TMP/gamepads" --setups "$TMP/setups.csv" "$@"; }
 render() { box3d render --input "$TMP/covers" --output "$TMP/boxes" "$@"; }
 
 accept() { echo "  OK expected:     $*"; "$@" > "$TMP/log" 2>&1 || { cat "$TMP/log"; echo "FAILED: $*"; exit 1; }; }
@@ -36,6 +39,9 @@ refuse box3d render --profile mvs --input missing-folder
 refuse mix
 refuse mix --box snes-cart
 refuse mix --cartridge snes-cart --disc cd-disc
+refuse gamepad --controller wii
+refuse gamepad --controller ps4 --box snes --cartridge snes-cart
+refuse gamepad --controller ps4 --setups missing.csv
 
 echo "[2/3] Commands without a render"
 accept box3d profiles list
@@ -56,6 +62,8 @@ accept render --profile snes-cart --art cover --missing-logo fallback --dry-run
 accept render --profile dvd --art logo --missing-logo title --test game
 accept mix --box snes --cartridge snes-cart --cartridge-color c02020
 accept mix --disc cd-disc --no-screenshot --no-marquee --dry-run
+accept gamepad --controller xbox360 --system SNES --cartridge snes-cart
+accept gamepad --controller 8bitdo-pro3 --no-marquee --no-hotkeys --size 50 --dry-run
 
-test -s "$TMP/boxes/game.webp" && test -s "$TMP/boxes/box3d-test.webp" && test -s "$TMP/mixes/game.webp"
+test -s "$TMP/boxes/game.webp" && test -s "$TMP/boxes/box3d-test.webp" && test -s "$TMP/mixes/game.webp" && test -s "$TMP/gamepads/game.webp"
 echo "All CLI tests passed."

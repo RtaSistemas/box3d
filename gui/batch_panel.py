@@ -1,7 +1,7 @@
 """
 gui/batch_panel.py — Progress, log and buttons of a batch
 ===========================================================
-The panel below the preview.  The Control and the Mix tab have one each.
+The panel below the preview.  The Control, the Mix and the Gamepad tab have one each.
 """
 from __future__ import annotations
 

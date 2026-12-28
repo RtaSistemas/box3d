@@ -12,6 +12,9 @@ or the pipeline, and never modify their arguments.
 
 Blending happens in sRGB because the profile templates were authored that
 way; see ADR-009.
+
+The engine gives all colors as numbers, never as names such as "black":
+ImageMagick 6 can fail to find a name while other threads look for one.
 """
 
 from __future__ import annotations
@@ -53,7 +56,7 @@ def screen_over(dst: Image, src: Image) -> Image:
     assert is_rgba(src), f"src must be RGBA, got {describe(src)}"
 
     out = dst.clone()
-    with Image(width=dst.width, height=dst.height, background=Color("black")) as backdrop, \
+    with Image(width=dst.width, height=dst.height, background=Color("#000000")) as backdrop, \
          src.clone() as lit:
         backdrop.composite(dst, operator="over")
         lit.alpha_channel = "off"
@@ -108,7 +111,7 @@ def paint_plastic(body: Image, color: str, light: Image | None = None) -> Image:
 
 def grey_to_alpha(img: Image) -> Image:
     """Return a mask whose alpha is the brightness of *img*; transparent parts count as black."""
-    out = Image(width=img.width, height=img.height, background=Color("black"))
+    out = Image(width=img.width, height=img.height, background=Color("#000000"))
     out.composite(img, operator="over")
     out.alpha_channel = "copy"
     return out

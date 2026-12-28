@@ -3,6 +3,7 @@
   "description": "Upright cardboard box, Super Famicom-like proportions (original drawing)",
   "version": "1.0.0",
   "author": "box3d",
+  "real_height": 190,
   "template_size": {
     "width": 1086,
     "height": 2000

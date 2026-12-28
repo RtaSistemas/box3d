@@ -27,7 +27,7 @@ flowchart TD
     U2([Window]) --> GUI
     subgraph entry [Entry points]
         CLI["cli/<br/>options, messages, first start"]
-        GUI["gui/<br/>Control, Designer and Mix tabs"]
+        GUI["gui/<br/>Control, Designer, Mix and Gamepad tabs"]
     end
     CLI --> CORE
     GUI --> CORE
@@ -62,6 +62,8 @@ flowchart LR
         control[control_tab.py]
         designer[designer_tab.py]
         mixtab[mix_tab.py]
+        padtab[gamepad_tab.py]
+        batchtab[batch_tab.py]
         canvas[designer_engine.py]
         forms[forms.py]
         picker[profile_picker.py]
@@ -74,6 +76,7 @@ flowchart LR
         registry[registry.py]
         triage[triage.py]
         titles[titles.py]
+        setups[setups.py]
         models[models.py]
     end
     subgraph engine
@@ -84,21 +87,26 @@ flowchart LR
         title[title.py]
         ground[ground.py]
         mix[mix.py]
+        pad[gamepad.py]
+        pieces[pieces.py]
         meas[measure.py]
     end
     main --> boot & im & diag
     main --> registry & pipeline
-    app --> control & designer & mixtab
+    app --> control & designer & mixtab & padtab
+    mixtab & padtab --> batchtab
     control --> forms & picker & widgets & jobs & panel
-    mixtab --> control & widgets & jobs & panel
-    mixtab --> pipeline
+    batchtab --> control & widgets & jobs & panel
+    batchtab --> pipeline
     designer --> canvas & widgets & jobs
     control --> registry & pipeline
     designer --> registry & pipeline
     registry --> models
-    pipeline --> models & triage & titles
-    pipeline --> compositor & meas & mix
-    mix --> blend & ground
+    pipeline --> models & triage & titles & setups
+    pipeline --> compositor & meas & mix & pad
+    mix & pad --> pieces
+    pad --> title
+    pieces --> blend & ground
     compositor --> spine & persp & blend & title & ground
     spine --> blend
     ground --> blend
@@ -106,10 +114,11 @@ flowchart LR
 
 | Module | Task |
 |---|---|
-| `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `CoverResult`, `RenderSummary` |
-| `core/registry.py` | Finds the profiles and examines each `profile.json` |
-| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes. Batch, preview, cover check, and all reads and writes of images |
+| `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `Gamepad`, `CoverResult`, `RenderSummary` |
+| `core/registry.py` | Finds the profiles and the gamepads, and examines each `profile.json` and `gamepad.json` |
+| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, and all reads and writes of images |
 | `core/titles.py` | Makes titles from file names and from names lists |
+| `core/setups.py` | The actions of the buttons: reads and writes the text of `setups.csv` and `hotkeys.csv` |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
 | `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge or the face of a disc |
@@ -118,6 +127,8 @@ flowchart LR
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
 | `engine/mix.py` | `compose_mix()` puts the finished pieces of one game on one picture |
+| `engine/gamepad.py` | `compose_gamepad()` draws the lines and the texts around a gamepad |
+| `engine/pieces.py` | Size and shadow of a finished piece, for the mix and the gamepad |
 | `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |
 
 ---
@@ -176,6 +187,20 @@ flowchart LR
     MIX --> OUT[/"Mix, 1440 × 1080"/]
 ```
 
+**Gamepad.** The drawing of a controller has one layer for each button. `GamepadPipeline` puts the layers of the used
+buttons on the gray drawing:
+
+```mermaid
+flowchart LR
+    CSV[/setups.csv/] --> ACT["Setups.actions()<br/>of the game, or of the system"]
+    BASE[/"base.png and one<br/>picture for each button"/] --> LIT["Used buttons on"]
+    ACT --> LIT --> PAD["compose_gamepad()<br/>lines, texts, corners"]
+    MARQUEE[/Marquee or title/] --> PAD
+    HOT[/hotkeys.csv/] --> PAD
+    COVER[/Cover/] --> P["RenderPipeline<br/>one piece (optional)"] --> PAD
+    PAD --> OUT[/"Picture, 1920 × 1080"/]
+```
+
 ---
 
 ## 4. A batch from the command line
@@ -211,7 +236,7 @@ sequenceDiagram
 - `_validate()` stops the batch before the first cover if a file or a folder is not correct.
 - All images between these steps stay in memory. There are no temporary images on the disk.
 - box3d writes the result to a `.tmp` file and then renames it. Thus a crash cannot leave a damaged box.
-- `RenderPipeline` and `MixPipeline` have the same base, `_Batch`: the sequence, the files and the errors.
+- `RenderPipeline`, `MixPipeline` and `GamepadPipeline` have the same base, `_Batch`: the sequence, the files and the errors.
 - The window uses the same classes. `render_preview()` returns the pixels of one box and writes nothing.
 
 ---
@@ -322,6 +347,7 @@ classDiagram
         spine_w, spine_h
         cover_w, cover_h
         cover_aspect
+        real_height
         cover_fit
         spine_source, spine_source_frac
         spine_color, spine_darken
@@ -409,16 +435,17 @@ flowchart TD
     APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py"]
     APP --> DT["designer_tab.py"]
     CT --> FO["forms.py<br/>one Form for each type"]
-    APP --> MT["mix_tab.py"]
-    MT -- "folders, profiles, options" --> CT
-    CT & MT --> CL["CoverList"]
-    CT & MT --> BP["BatchPanel"]
+    APP --> MT["mix_tab.py"] --> BT["batch_tab.py"]
+    APP --> GT["gamepad_tab.py"] --> BT
+    BT -- "folders, profiles, options" --> CT
+    CT & BT --> CL["CoverList"]
+    CT & BT --> BP["BatchPanel"]
     CT --> PP["PreviewPane"]
     CT --> PI["ProfilePicker"]
-    DT & MT --> PP
+    DT & BT --> PP
     DT --> PI
     DT --> DE["designer_engine.py<br/>drag, zoom, hit test"]
-    CT & DT & MT --> J["jobs.py<br/>in_background()"]
+    CT & DT & BT --> J["jobs.py<br/>in_background()"]
     J --> PL["core/pipeline.py"]
 ```
 
@@ -445,7 +472,10 @@ sequenceDiagram
 - The batch runs in its own thread. It sends each result through a queue, and the window reads the queue every 100 ms.
 - A thread that uses ImageMagick is not a daemon thread. Python would stop a daemon thread during an operation,
   and that crashed the program.
-- The Mix tab keeps no profiles and no options of a type. It asks the Control tab for them, each time that it shows a mix.
+- The Mix and the Gamepad tab keep no profiles and no options of a type. They ask the Control tab for them, each time that
+  they show a picture. `batch_tab.py` contains all that these two tabs have in common.
+- The Gamepad tab writes a changed setup after 600 ms. Before each write it reads the file again, because a spreadsheet
+  program can change it too. If the file is locked, the texts stay in memory for the next time.
 - The Designer keeps all values that you can change in one state. Undo, redo and the "not saved" mark compare states.
 - `designer_engine.py` contains no CustomTkinter widgets. Thus the tests can use it without the full window.
 - Pillow only shows images in the window. Tk cannot show ImageMagick images directly.

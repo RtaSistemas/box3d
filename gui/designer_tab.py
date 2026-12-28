@@ -50,11 +50,12 @@ _MAX_UNDO     = 100
 # The fields of the form with the value for a new profile.
 _NEW = {
     "name": "my_profile", "description": "", "spine_source": "left", "cover_fit": "stretch",
-    "spine_source_frac": "0.2", "cover_aspect": "", "spine_color": "", "plastic_color": "", "spine_darken": "180",
-    "logo_alpha": "1.0",
+    "spine_source_frac": "0.2", "cover_aspect": "", "real_height": "", "spine_color": "", "plastic_color": "",
+    "spine_darken": "180", "logo_alpha": "1.0",
 }
 _NUMBERS = {
     "spine_source_frac": ("Spine fraction", float, .2), "cover_aspect": ("Cover aspect", float, None),
+    "real_height": ("Real height", float, None),
     "spine_darken": ("Spine darken", int, 180), "logo_alpha": ("Logo opacity", float, .85),
 }
 
@@ -352,6 +353,7 @@ class DesignerTab:
             ("cover_fit",         "Cover fit",            ("stretch", "fit", "crop")),
             ("spine_source_frac", "Spine fraction (0–1)", None),
             ("cover_aspect",      "Cover aspect (W ÷ H)", None),
+            ("real_height",       "Real height (mm)",     None),
             ("spine_color",       "Spine color (#rrggbb)", None),
             ("plastic_color",     "Plastic (#rrggbb)",    None),
             ("spine_darken",      "Spine darken (0–255)", None),

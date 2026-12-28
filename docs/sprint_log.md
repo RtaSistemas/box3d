@@ -26,6 +26,7 @@ timeline
             : Discs
             : New drawings of mvs and arcade
             : Mixes
+            : Pictures of the controls
 ```
 
 | Step | Result |
@@ -49,3 +50,4 @@ timeline
 | Discs | Three drawings and the real art of a disc ([ADR-015](adr_log.md#adr-015-discs-are-the-third-type-of-profile)) |
 | `mvs` and `arcade` | New drawings with the size and the plastic of the other cases |
 | Mixes | One picture with all the pieces of a game ([ADR-017](adr_log.md#adr-017-a-mix-uses-the-finished-pieces)) |
+| Gamepad | One picture with the action of each button ([ADR-020](adr_log.md#adr-020-a-setup-belongs-to-the-position-of-a-button)) |

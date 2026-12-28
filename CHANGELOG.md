@@ -5,6 +5,41 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+---
+
+## [3.1.0] — 2026-12
+
+### Added
+
+- **Pictures of the controls.** The new **Gamepad** tab and `box3d gamepad` make one picture for each game with the
+  action of each button. You select the controller: Xbox 360, PS4, 8BitDo Pro 3, 8BitDo M30, or an arcade
+  stick with a lever and direction buttons. The marquee is at the top, and the
+  bottom can show the cartridge, the disc or the 3D box.
+- The actions are in one file, `data/inputs/setups.csv`: a setup for the system, and own setups for the games that need
+  one. You can write them in the window or in a spreadsheet program.
+- **Hotkeys**: a panel in these pictures with a maximum of four hotkeys of your emulator, for example SELECT + R1 for
+  "Save state". They are the same for all games. `--no-hotkeys` leaves them out.
+- You can add the drawing of a different controller to `profiles/gamepads/`, without code.
+- **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
+- **A new disc: `umd-disc`**, for the PSP. The disc is in its plastic shell, with a cap in the center.
+- `real_height` in `profile.json`, and **Real height (mm)** in the **Designer** tab: the height of the real box, cartridge
+  or disc.
+
+### Changed
+
+- **Real proportions in a mix.** The box and its cartridge or disc have their real proportion. Only the very small cards
+  are larger, because you must see the label. Your own profiles without `real_height` do not change.
+- The guide shows the boxes, the cartridges and the discs at their real sizes.
+
+### Corrected
+
+- A picture of a large batch could fail with `Unrecognized color string`. This occurred only with ImageMagick 6 and more
+  than one worker.
+
+---
+
 ## [3.0.10] — 2026-12
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
@@ -694,7 +729,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...HEAD
+[3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...v3.1.0_box3d
 [3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.0.10_box3d
 [3.0.10RC]:   https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...v3.0.10RC_box3d
 [3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d

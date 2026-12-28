@@ -10,6 +10,7 @@ A profile is the drawing of a box, a cartridge or a disc. This guide tells you h
 4. [Position of the logos](#4-position-of-the-logos)
 5. [Reference for profile.json](#5-reference-for-profilejson)
 6. [Find the cause of a problem](#6-find-the-cause-of-a-problem)
+7. [Add a gamepad](#7-add-a-gamepad)
 
 ---
 
@@ -64,6 +65,9 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ![The 16 boxes with their names and sizes](images/profiles.webp)
 
+The picture shows the boxes on one scale. Some of the real sizes are approximate. The numbers are the sizes of the
+finished pictures.
+
 ### Boxes
 
 | Profile | Box | Spine |
@@ -90,6 +94,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | Profile | Cartridge |
 |---|---|
 | `snes-cart` | SNES cartridge |
+| `sfc-cart` | Super Famicom cartridge, also for the European SNES |
 | `n64-cart` | Nintendo 64 cartridge |
 | `nes-cart` | NES cartridge |
 | `mega-cart` | Mega Drive cartridge |
@@ -101,15 +106,18 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `neogeo-cart` | Neo Geo cartridge (home console) |
 | `tg16-cart` | TurboGrafx-16 and PC Engine game card. For the games on CD, use `cd` and `cd-disc` |
 
+The pictures of the cartridges and of the discs also have one scale each.
+
 ### Discs
 
 | Profile | Disc |
 |---|---|
-| `cd-disc` | CD, with a wide clear ring. For example: PlayStation, Saturn, Dreamcast |
-| `dvd-disc` | DVD or Blu-ray, with a small clear ring. For example: PlayStation 2, Wii, Xbox |
+| `cd-disc` | CD of 120 mm, with a wide clear ring. For example: PlayStation, Saturn, Dreamcast |
+| `dvd-disc` | DVD or Blu-ray of 120 mm, with a small clear ring. For example: PlayStation 2, Wii, Xbox |
 | `mini-disc` | Disc of 80 mm. For example: GameCube |
+| `umd-disc` | UMD in its plastic shell of 64 mm, for the PSP. The cap hides the center of the picture |
 
-![The three discs](images/discs.webp)
+![The four discs at their real sizes](images/discs.webp)
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
@@ -169,6 +177,7 @@ The Designer writes this file for you. You can also change it with a text editor
   "spine_quad": { "tl": [8, 118],  "tr": [95, 128],  "br": [109, 1966],  "bl": [24, 1939] },
   "cover_quad": { "tl": [95, 128], "tr": [1082, 44], "br": [1069, 1757], "bl": [109, 1966] },
   "cover_aspect": 0.717,
+  "real_height": 190,
   "spine_layout": {
     "top":    { "max_w": 98,  "max_h": 184,  "center_y": 138,  "rotate": 0 },
     "game":   { "max_w": 101, "max_h": 1212, "center_y": 1010, "rotate": -90 },
@@ -198,6 +207,7 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `name` | Name of the profile. Each profile must have a different name | Name of the folder |
 | `description`, `version`, `author` | Information for persons | |
 | `cover_aspect` | Width of the real cover divided by its height | `cover` width ÷ height |
+| `real_height` | Height in mm of the real box, cartridge or disc. A [mix](user-guide.md#mix) uses it to keep the proportions | The piece fills its area |
 | `cover_fit` | `stretch`, `fit` or `crop` | `stretch` |
 | `spine_source` | `left`, `center` or `right` part of the cover | `left` |
 | `spine_source_frac` | Width of this part: 0.2 is 20 % of the cover | 0.2 |
@@ -277,3 +287,51 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 If `template_size` is not the size of `template.png`, box3d also shows a message.
 
 To make a rough template smooth without the window, use `python tools/fix_template_alpha.py <template.png>`.
+
+---
+
+## 7. Add a gamepad
+
+The drawings of the controllers are not profiles, but box3d finds them in the same way. `xbox360`, `ps4`,
+`8bitdo-pro3`, `8bitdo-m30` and `arcade-stick` are included. To add one, make a folder in `profiles/gamepads/`. No code is necessary:
+
+```
+profiles/gamepads/my-gamepad/
+├── gamepad.json        position, labels and lines of the buttons
+├── base.png            the controller with all buttons gray, with a transparent background
+├── dpad.png            the lit D-pad
+├── button_bottom.png   the lit bottom button
+└── …                   one picture for each button in gamepad.json
+```
+
+All pictures of a folder have the same size. The picture of a button is transparent, but not where the lit button is.
+box3d puts it on `base.png` when a setup uses the button.
+
+```
+{
+  "name": "my-gamepad",
+  "title": "My Gamepad",
+  "position": [480, 240],
+  "buttons": {
+    "dpad": { "line": [[653, 556], [643, 556]] },
+    "button_bottom": { "label": "B", "color": "#e8b93a", "line": [[1228, 613], [1244, 618]] },
+    "l1": { "label": "L1", "line": [[604, 458], [545, 399]] }
+  }
+}
+```
+
+| Field | Function |
+|---|---|
+| `name` | Name on the command line: letters, digits, `-` and `_` |
+| `title` | Name in the window and in the corner of the picture |
+| `position` | Upper left corner of the drawing in the picture of 1920 × 1080 pixels |
+| `buttons` | The buttons of this controller. Use the names from [the setups file](user-guide.md#the-setups-file) |
+| `label` | The text on the button. `triangle`, `circle`, `cross` and `square` are symbols. The D-pad and the sticks need no label |
+| `color` | Color of a round button and of its line |
+| `line` | Points from the button to its text, in pixels of the finished picture |
+
+The last point of `line` sets the height of the text and its side. Left of the center, the text is on the left side.
+From there, box3d draws a horizontal line to the text. Each text needs a height of 50 pixels.
+On the right side, keep the texts above 780 pixels: the panel with the hotkeys is below them.
+
+`box3d profiles list` shows the gamepads. `box3d profiles validate` shows the cause of a problem in a folder.

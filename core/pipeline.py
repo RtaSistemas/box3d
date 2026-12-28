@@ -27,14 +27,23 @@ from dataclasses import replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
+from typing import TYPE_CHECKING, TypeVar
 
 from wand.image import Image
 from wand.resource import limits
 
-from core.models import ArtMode, CoverResult, MixOptions, Profile, RenderOptions, RenderSummary
+from core.models import (
+    ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, Profile, RenderOptions, RenderSummary,
+)
 from core.registry import parse_profile
+from core.setups import HOTKEYS_FILE, Hotkey, Setups, hotkeys_text, parse_hotkeys
 from core.titles import read_names, title_from_stem
 from core.triage import CoverStats, TriageReport, build_report
+
+if TYPE_CHECKING:
+    from engine.gamepad import Mark
+
+_T = TypeVar("_T")
 
 log = logging.getLogger("box3d.pipeline")
 
@@ -324,6 +333,54 @@ def _pick_cover(directory: Path, name: str) -> Path:
     raise ValueError(f"No cover matches '{name.strip()}' in {directory}")
 
 
+def read_setups(path: Path) -> Setups:
+    """The setups in the file *path*; none when there is no file yet.  Raises ``ValueError`` for a bad file."""
+    return _read_table(path, Setups)
+
+
+def read_hotkeys(setups: Path) -> list[Hotkey]:
+    """The hotkeys in the file beside the file *setups*; none when there is no file.  Raises ``ValueError``."""
+    return _read_table(setups.with_name(HOTKEYS_FILE), parse_hotkeys)
+
+
+def save_hotkeys(setups: Path, hotkeys: list[Hotkey]) -> None:
+    """Write the file with the hotkeys beside the file *setups*."""
+    _write_table(setups.with_name(HOTKEYS_FILE), hotkeys_text(hotkeys))
+
+
+def _read_table(path: Path, parse: Callable[[str], _T]) -> _T:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        data = b""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:   # Excel saves "CSV" in the code page of Windows
+        text = data.decode("cp1252", errors="replace")
+    try:
+        return parse(text)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
+def _write_table(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Excel knows by the first bytes (BOM) that the text is UTF-8.
+    write_atomic(path, text.encode("utf-8-sig"), f"{path.name}.tmp")
+
+
+def save_setup(path: Path, system: str, game: str, actions: dict[str, str]) -> Setups:
+    """
+    Write the actions of one game, or with an empty *game* of the system.  Returns all setups.
+
+    The file is read again first: it can be open in a spreadsheet program too.
+    """
+    setups = read_setups(path)
+    setups.put(system, game, actions)
+    _write_table(path, setups.text())
+    return setups
+
+
 def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
     """Write through a temporary file, so that a crash never leaves a partial image."""
     tmp_path = path.with_name(tmp_name)
@@ -449,7 +506,7 @@ class _Batch:
         self,
         covers_dir: Path,
         output_dir: Path,
-        options:    RenderOptions | MixOptions,
+        options:    RenderOptions | MixOptions | GamepadOptions,
         only:       set[str] | None = None,   # CoverResult.stem of the covers to render
     ) -> None:
         self.covers_dir = covers_dir
@@ -945,11 +1002,138 @@ class MixPipeline(_Batch):
             except Exception as exc:
                 raise ValueError(f"{path}: {str(exc).strip()}") from exc
 
-        drawn = {("box" if p.profile.kind == "box" else "media"): p._draw(cover_path) for p in self.pieces}
+        kinds   = {("box" if p.profile.kind == "box" else "media"): p for p in self.pieces}
+        heights = [kinds[k].profile.geometry.real_height for k in ("media", "box") if k in kinds]
         return compose_mix(
-            **drawn,
+            **{kind: piece._draw(cover_path) for kind, piece in kinds.items()},
+            media_scale = heights[0] / heights[1] if len(heights) == 2 and all(heights) else None,
             marquee    = read(self._marquees),
             screenshot = read(self._screenshots),
             shadow     = self.options.shadow,
             frame      = self.options.frame,
+        )
+
+
+class GamepadPipeline(_Batch):
+    """
+    One picture for each game, with what each button of a gamepad does.
+
+    *setups* has the texts: a game without a line of its own shows the ones of
+    ``options.system``.  *piece* is the pipeline of a box, a cartridge or a disc, which is
+    drawn below the gamepad with its own options.  Without *marquees_dir* there is no
+    marquee; a game that has no marquee there shows its title.  *hotkeys* are the same in
+    all pictures.
+    """
+
+    def __init__(
+        self,
+        gamepad:      Gamepad,
+        setups:       Setups,
+        covers_dir:   Path,
+        output_dir:   Path,
+        options:      GamepadOptions,
+        piece:        RenderPipeline | None = None,
+        marquees_dir: Path | None = None,
+        only:         set[str] | None = None,
+        hotkeys:      list[Hotkey] | None = None,
+    ) -> None:
+        super().__init__(covers_dir, output_dir, options, only)
+        self.gamepad      = gamepad
+        self.setups       = setups
+        self.piece        = piece
+        self.marquees_dir = marquees_dir
+        # One with a button that this gamepad does not have is not in the picture.
+        self.hotkeys      = [hotkey for hotkey in hotkeys or [] if set(hotkey.buttons) <= set(gamepad.buttons)]
+        if piece is not None:
+            piece.options = replace(piece.options, shadow=False, reflection=False)
+
+    def _describe(self) -> list[tuple[str, str]]:
+        return [("Gamepad", self.gamepad.title),
+                ("System", self.options.system or "none"),
+                ("Piece", self.piece.profile.name if self.piece else "none")]
+
+    def _validate(self) -> list[str]:
+        problems = super()._validate()
+        if self.marquees_dir is not None:
+            if self.marquees_dir.resolve() == self.output_dir.resolve():
+                problems.append("The pictures would replace the marquees: choose a different output directory")
+            elif not self.marquees_dir.is_dir():
+                log.warning("Marquees directory not found: %s — the titles are used", self.marquees_dir)
+        font = self.options.title_font
+        if font is not None and not _is_font(font):
+            problems.append(f"--title-font: not a TTF or OTF font file: {font}")
+        if self.piece is not None:
+            problems += self.piece._validate()
+        return list(dict.fromkeys(problems))   # the piece has the same folders
+
+    def _actions(self, cover: Path) -> dict[str, str]:
+        """What the used buttons do.  A setup can have buttons that this gamepad does not have."""
+        actions = self.setups.actions(self.options.system, cover.stem)
+        return {button: actions[button] for button in self.gamepad.buttons if button in actions}
+
+    def _prepare(self, covers: list[Path]) -> None:
+        from engine.title import DEFAULT_FONT, missing_glyphs
+
+        if self.piece is not None:
+            self.piece._prepare(covers)
+        self._marquees = _index_assets(self.marquees_dir) if self.marquees_dir else {}
+        path = self.options.title_names
+        try:
+            self._names = _read_names(path, path.stat().st_mtime_ns) if path else {}
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Names list {path}: {exc}") from exc
+
+        setups  = [self._actions(cover) for cover in covers]
+        if without := sum(not actions for actions in setups):
+            log.warning("%d cover(s) without a setup: all buttons are off", without)
+        texts = "".join({self.options.system, *(text for actions in setups for text in actions.values()),
+                         *(hotkey.action for hotkey in self.hotkeys)})
+        if missing := missing_glyphs(texts, str(self.options.title_font or DEFAULT_FONT)):
+            log.warning("The font has no %s: choose another with --title-font", " ".join(missing))
+
+        self._base   = _safe_open(self.gamepad.picture())
+        self._lights = {}   # of each button that a cover uses: only the part that is not empty
+        for button in self.gamepad.buttons:
+            if any(button in actions for actions in setups):
+                light = _safe_open(self.gamepad.picture(button))
+                light.trim()
+                self._lights[button] = light
+
+    def _mark(self, button: str) -> Mark:
+        """The small drawing of *button* beside a text."""
+        from engine.gamepad import Mark
+
+        spec  = self.gamepad.buttons[button]
+        stick = button.endswith("_stick")
+        kind  = "dpad" if button == "dpad" else "stick" if stick else "round" if spec.color else "key"
+        return Mark(kind, button[0].upper() if stick else spec.label, spec.color)
+
+    def _draw(self, cover_path: Path) -> Image:
+        from engine.gamepad import Callout, Hotkey as Combination, compose_gamepad
+        from engine.title import render_title
+
+        actions  = self._actions(cover_path)
+        drawing  = self._base.clone()
+        callouts = []
+        for button, text in actions.items():
+            light, spec = self._lights[button], self.gamepad.buttons[button]
+            drawing.composite(light, left=light.page_x, top=light.page_y, operator="over")
+            callouts.append(Callout(text, spec.line, *self._mark(button)))
+
+        marquee = None
+        if self.marquees_dir is not None:
+            path = _asset_of(self._marquees, cover_path.relative_to(self.covers_dir))
+            try:
+                marquee = _safe_open(path) if path else render_title(
+                    self._names.get(cover_path.stem.lower()) or title_from_stem(cover_path.stem),
+                    600, 100, self.options.title_font, outline=False)
+            except Exception as exc:
+                raise ValueError(f"{path}: {str(exc).strip()}") from exc
+        return compose_gamepad(
+            drawing, self.gamepad.position, callouts,
+            marquee = marquee,
+            piece   = self.piece._draw(cover_path) if self.piece else None,
+            hotkeys = [Combination(hotkey.action, tuple(map(self._mark, hotkey.buttons))) for hotkey in self.hotkeys],
+            notes   = (self.options.system, self.gamepad.title),
+            font    = self.options.title_font,
         )
