@@ -64,6 +64,9 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ![The 16 boxes with their names and sizes](images/profiles.webp)
 
+The picture shows the boxes on one scale. Some of the real sizes are approximate. The numbers are the sizes of the
+finished pictures.
+
 ### Boxes
 
 | Profile | Box | Spine |

@@ -125,13 +125,23 @@ def hero() -> Image:
     return page
 
 
+# Height of the front of each case in mm.  Some are approximate; "arcade" is not a real case.
+_HEIGHTS = {
+    "mvs": 222, "neogeo": 222, "megadrive": 180, "arcade": 190, "snes": 127, "superfamicom": 190, "gba": 127,
+    "dvd": 190, "bluray": 171, "switch": 170, "wii": 190, "wii-red": 190, "cd": 125, "saturn": 209, "ds": 125, "3ds": 125,
+}
+
+
 def profiles() -> Image:
-    order = ["mvs", "neogeo", "megadrive", "arcade", "snes", "superfamicom", "gba", "dvd", "bluray",
-             "switch", "wii", "wii-red", "cd", "saturn", "ds", "3ds"]
-    cases = [(n, "{} × {} px".format(*load(REGISTRY.get(n).template_path).size),
-              dict(profile=n, logos=(), title="Iron Lion"))
-             for n in order]
-    return variants(cases, width=190, height=270, columns=4)
+    """All boxes on one scale."""
+    items = []
+    for name, mm in _HEIGHTS.items():
+        img   = box(name, logos=(), title="Iron Lion")
+        note  = "{} × {} px".format(*img.size)
+        quad  = REGISTRY.get(name).geometry.cover_quad
+        scale = 1.09 * mm / (quad.bl[1] - quad.tl[1])
+        items.append((name, note, fitted(img, round(img.width * scale), round(img.height * scale))))
+    return sheet(items, width=190, height=270)
 
 
 def cartridges() -> Image:
