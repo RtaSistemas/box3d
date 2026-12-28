@@ -290,13 +290,13 @@ def _is_current(output: Path, sources: list[Path | None]) -> bool:
 
 def inputs_at(output_dir: Path, folders: dict[str, Path]) -> list[str]:
     """
-    Names of the *folders* with files of the user that are *output_dir*.
+    Names of the *folders* with files of the user that are *output_dir*, or contain it (``marquees/snes``).
 
     A finished picture has the name of its cover, as a marquee or a label has: there it
     replaces the file of the user.  The caller refuses the folder, or asks first.
     """
     output = output_dir.resolve()
-    return [name for name, folder in folders.items() if folder.resolve() == output]
+    return [name for name, folder in folders.items() if output.is_relative_to(folder.resolve())]
 
 
 def _stem(cover: Path, covers_dir: Path) -> str:

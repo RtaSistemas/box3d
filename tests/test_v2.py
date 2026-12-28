@@ -2814,11 +2814,19 @@ class TestOutputOverTheInputs:
     @pytest.mark.parametrize("folder", ["marquees", "spines", "labels", "discs", "screenshots"])
     def test_the_command_line_refuses_it(self, run, caplog, command, folder):
         assert run(command, folder) == (1, True)
-        assert f"the directory of the {folder}" in caplog.text
+        assert f"in the directory of the {folder}" in caplog.text
 
     def test_the_folders_of_the_options(self, run, tmp_path):
         assert run("render", "mine", "--marquees-dir", str(tmp_path / "inputs" / "covers" / ".." / "mine")) == (1, True)
         assert run("render", "mine") == (0, False)   # a folder that is no input
+
+    def test_the_subfolder_of_a_system(self, run, tmp_path):
+        """With one subfolder for each system, the wrong choice is "marquees/snes"."""
+        import shutil
+        system = tmp_path / "inputs" / "marquees" / "snes"
+        system.mkdir()
+        shutil.copy(ASSETS / "cover.webp", system / "Game.webp")
+        assert run("render", "marquees/snes") == (1, True)
 
 
 class TestRealSpines:

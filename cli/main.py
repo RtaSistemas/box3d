@@ -566,7 +566,7 @@ def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline | Game
 
     output_dir = pipeline.output_dir
     if names := inputs_at(output_dir, _input_folders(args)):
-        log.error("The output directory is the directory of the %s: the new pictures would replace these files. "
+        log.error("The output directory is in the directory of the %s: the new pictures would replace these files. "
                   "Choose a different --output: %s", " and ".join(names), output_dir)
         return 1
     if args.test is not None:
