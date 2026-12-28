@@ -62,7 +62,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 
 ## 2. Included profiles
 
-![The 15 boxes with their names and sizes](images/profiles.webp)
+![The 16 boxes with their names and sizes](images/profiles.webp)
 
 ### Boxes
 
@@ -70,6 +70,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 |---|---|---|
 | `mvs` | Neo Geo MVS cartridge box | Blurred cover |
 | `neogeo` | Neo Geo box with a round spine (home console) | Blurred cover |
+| `megadrive` | Black case with a hang tab, for Mega Drive, Genesis and Master System | Blurred cover |
 | `arcade` | Box for arcade games | Blurred cover |
 | `snes` | Wide cardboard box | Plain black |
 | `superfamicom` | High cardboard box | Blurred cover, light |
@@ -98,6 +99,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `3ds-cart` | 3DS game card |
 | `switch-cart` | Switch game card |
 | `neogeo-cart` | Neo Geo cartridge (home console) |
+| `tg16-cart` | TurboGrafx-16 and PC Engine game card. For the games on CD, use `cd` and `cd-disc` |
 
 ### Discs
 
@@ -248,6 +250,7 @@ A disc has the same files as a cartridge, but its folder is in `profiles/discs/`
 - Draw the plain plastic in the gray `#a0a0a0`. box3d changes this gray to `plastic_color`.
 - Draw the shadows darker, and the lit edges lighter.
 - Put the reflections in `light.png`, white on black, with the size of the template. They stay white on all colors.
+  Parts with their own color, such as gold contacts, are black in the template and have their color in `light.png`.
 - Where the cover shows, make the template black. Put the reflections on the cover in `light.png`.
 
 To make a case or a cartridge in a different color, copy its folder. Then change `name` and `plastic_color`.

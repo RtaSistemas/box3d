@@ -37,7 +37,7 @@ from engine.spine_builder import build_spine
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
 CARTRIDGES = ("snes-cart", "n64-cart", "nes-cart", "mega-cart", "gb-cart", "gba-cart", "ds-cart", "3ds-cart",
-              "switch-cart", "neogeo-cart")   # profiles without a spine
+              "switch-cart", "neogeo-cart", "tg16-cart")   # profiles without a spine
 
 
 # ===========================================================================
@@ -102,7 +102,7 @@ class TestModels:
 # ===========================================================================
 
 DRAWN_PROFILES = ["dvd", "bluray", "switch", "wii", "wii-red", "superfamicom", "snes", "gba",
-                  "cd", "saturn", "ds", "3ds", "neogeo"]
+                  "cd", "saturn", "ds", "3ds", "neogeo", "megadrive"]
 
 
 class TestRegistry:
@@ -3210,14 +3210,14 @@ class TestCartridges:
         p = self.profile(name)
         own, red = (pixels(load_template(p, c)).astype(int) for c in (None, "#c02020"))
         mask  = pixels(load(p.mask_path))[..., 0]
-        plain = (mask == 0) & (own[..., 3] == 255)
+        plain = (mask == 0) & (own[..., 3] == 255) & (pixels(load(p.template_path))[..., 0] > 0)   # not the black parts
         for img, color in ((own, p.geometry.plastic_color), (red, "#c02020")):
             asked = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
             assert abs(np.median(img[plain][:, :3], axis=0) - asked).max() < 20
         assert (own[mask == 255] == red[mask == 255]).all()       # the label does not change
         assert (own[..., 3] == red[..., 3]).all()
 
-    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo"])
+    @pytest.mark.parametrize("name", ["dvd", "bluray", "switch", "wii", "wii-red", "ds", "3ds", "neogeo", "megadrive"])
     def test_a_case_has_the_color_that_was_asked_for(self, name):
         """The color is only on the frame: the reflections on the art stay white."""
         from core.pipeline import load_template
