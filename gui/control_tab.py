@@ -14,7 +14,8 @@ import os
 import queue
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -33,7 +34,7 @@ from core.models import (                            # noqa: E402
     WARP_KERNELS, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
-    RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
+    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
@@ -48,8 +49,8 @@ from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
-    Choice, ColorField, CoverList, PreviewPane, ValueSlider, browse_folder, button, count_covers, dropdown, fitted,
-    path_row, row, section, set_active, show_file, switch, switches,
+    Choice, ColorField, CoverList, PreviewPane, ReplaceQuestion, ValueSlider, browse_folder, button, count_covers,
+    dropdown, fitted, path_row, row, section, set_active, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
@@ -135,7 +136,7 @@ class ControlTab:
         text, flag = ctk.StringVar, ctk.BooleanVar
         output = _DATA / "output"
         self._forms = {form.kind: form for form in (
-            Form("box",       "3D box",    "boxes",      output / "converted"),
+            Form("box",       "3D box",    "boxes",      output / "3dboxes"),
             Form("cartridge", "Cartridge", "cartridges", output / "cartridges"),
             Form("disc",      "Disc",      "discs",      output / "discs"))}
         self._kind = "box"   # the type that the window shows
@@ -147,6 +148,9 @@ class ControlTab:
         self._art_vars     = {"box":       text(value=str(_DATA / "inputs" / "spines")),
                               "cartridge": text(value=str(_DATA / "inputs" / "labels")),
                               "disc":      text(value=str(_DATA / "inputs" / "discs"))}
+        # All folders with files of the user; the Mix tab adds the one with the screenshots.
+        self.inputs        = {"marquees": self._marquees_var, "spines": self._art_vars["box"],
+                              "labels":   self._art_vars["cartridge"], "discs": self._art_vars["disc"]}
         self._names_var    = text()
 
         self._format_var      = text(value="webp")
@@ -244,7 +248,7 @@ class ControlTab:
         centre.grid_rowconfigure(0, weight=1)
         centre.grid_columnconfigure(0, weight=1)
 
-        self._preview = PreviewPane(centre)
+        self._preview = PreviewPane(centre, on_render=self._render_this)
         self._preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
 
         self._bar = BatchPanel(centre, self._start_render, self._cancel_render, self._retry_failed,
@@ -414,6 +418,15 @@ class ControlTab:
     def folders(self) -> tuple[str, str]:
         """The folders of the covers and of the marquees, as typed."""
         return self._covers_var.get().strip(), self._marquees_var.get().strip()
+
+    def may_write(self, batches: Iterable[RenderPipeline | MixPipeline | GamepadPipeline]) -> bool:
+        """Ask the user before a batch replaces files in one of the ``inputs``."""
+        folders = {name: Path(text) for name, var in self.inputs.items() if (text := var.get().strip())}
+        for batch in batches:
+            if (names := batch.replaces(folders)) and not ReplaceQuestion(
+                    self._parent, " and ".join(names), batch.output_dir).answer():
+                return False
+        return True
 
     def form(self, kind: str) -> Form:
         return self._forms[kind]
@@ -881,8 +894,12 @@ class ControlTab:
             only         = only,
         )
 
-    def _start_render(self, only: dict[str, set[str]] | None = None) -> None:
-        """Make each type that is on; or, for the types in *only*, the covers with these names."""
+    def _start_render(self, only: dict[str, set[str]] | None = None, again: bool = False) -> None:
+        """
+        Make each type that is on; or, for the types in *only*, the covers with these names.
+
+        *again*: also the pictures that "Skip existing" would keep.
+        """
         if self._rendering:
             return
         forms = [form for form in self._forms.values() if (form.kind in only if only else form.make.get())]
@@ -896,6 +913,11 @@ class ControlTab:
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
+        if again:
+            for pipeline in pipelines.values():
+                pipeline.options = replace(pipeline.options, skip_existing=False)
+        if not self._dry_var.get() and not self.may_write(pipelines.values()):
+            return
 
         self._making         = list(pipelines)
         self._current_format = self._format_var.get()
@@ -903,7 +925,8 @@ class ControlTab:
         self._set_busy("● RENDERING")
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
-        self._failed = {}
+        self._failed = {(kind, stem): why for (kind, stem), why in self._failed.items()   # still to be retried
+                        if only and stem not in only.get(kind, ()) and stem in self._stems}
         self._bar.offer_retry(0)
         self._log(f"▶  Covers: {self._covers_var.get().strip()}")
         for kind, pipeline in pipelines.items():
@@ -913,6 +936,12 @@ class ControlTab:
         expected = {kind: len(only[kind]) for kind in pipelines} if only else {}
         threading.Thread(target=self._run_pipelines, args=(pipelines, expected)).start()
         self._parent.after(100, self._poll_queue)
+
+    def _render_this(self) -> None:
+        """Make only the cover in the preview, for each type that is on."""
+        if (cover := self._covers.selected) is not None:
+            stem = str(cover.with_suffix(""))
+            self._start_render({form.kind: {stem} for form in self._forms.values() if form.make.get()}, again=True)
 
     def _retry_failed(self) -> None:
         only: dict[str, set[str]] = {}
@@ -947,6 +976,7 @@ class ControlTab:
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
         self._btn_copy.configure(state="disabled")
+        self._preview.allow_render(False)
         self._on_status(status, _WARN)
         self._bar.begin()
 
@@ -954,6 +984,7 @@ class ControlTab:
         self._rendering = False
         self._btn_check.configure(state="normal")
         self._btn_copy.configure(state="normal")
+        self._preview.allow_render(True)
         self._bar.show_start()
         if self._preview_stale:
             self._request_preview()
@@ -1138,6 +1169,10 @@ class ControlTab:
                 var.set(bool(value) if isinstance(var, ctk.BooleanVar) else str(value))
         if self._warp_kernel_var.get() not in WARP_KERNELS:   # config from ≤ v3.0.7RC
             self._warp_kernel_var.set(WARP_KERNELS[0])
+        # "3dboxes" was "converted" up to v3.1.0: the first start gives the folder its new name.
+        box = self._forms["box"].output
+        if (old := Path(box.get())) == _DATA / "output" / "converted" and not old.exists():
+            box.set(str(old.with_name("3dboxes")))
         if self._size_var.get() not in SIZES:
             self._size_var.set(SIZES[0])
 

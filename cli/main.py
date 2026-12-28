@@ -139,7 +139,7 @@ The program with windows is box3d-gui. It also has the profile editor.
                              "(default: 100)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
                         help="Skip each cover that already has a picture in the output folder, "
-                             "unless the cover is newer")
+                             "unless the cover, the marquee, the art, the screenshot or the setups file is newer")
     shared.add_argument("--workers", "-w", type=_workers_type, default=4,
                         help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
     shared.add_argument("--dry-run", action="store_true",
@@ -155,7 +155,7 @@ The program with windows is box3d-gui. It also has the profile editor.
                           help="Profile name. The profile sets the type: for example, snes makes boxes, "
                                "snes-cart makes cartridges and cd-disc makes discs (see: box3d profiles list)")
     render_p.add_argument("--output", "-o", type=str,
-                          help="Output folder (default: data/output/converted for boxes, "
+                          help="Output folder (default: data/output/3dboxes for boxes, "
                                "data/output/cartridges for cartridges, data/output/discs for discs)")
     render_p.add_argument("--rgb", "-R", type=str,
                           help="Color of a template without plastic, R,G,B from 0 to 5, for example 1.1,1.0,0.9 "
@@ -315,7 +315,7 @@ _ONLY_FOR = {
 }
 
 # Default folder of each type in data/output
-_OUTPUT = {"box": "converted", "cartridge": "cartridges", "disc": "discs"}
+_OUTPUT = {"box": "3dboxes", "cartridge": "cartridges", "disc": "discs"}
 
 
 def _bad_option(args: argparse.Namespace, covers_dir: Path) -> str | None:
@@ -391,6 +391,12 @@ def _pipeline(
 
 def _marquees_dir(args: argparse.Namespace) -> Path:
     return Path(args.marquees_dir) if args.marquees_dir else _DATA / "inputs" / "marquees"
+
+
+def _input_folders(args: argparse.Namespace) -> dict[str, Path]:
+    """All folders with files of the user, also those that the command does not read."""
+    return {name: Path(getattr(args, f"{name}_dir", None) or _DATA / "inputs" / name)
+            for name in ("marquees", "spines", "labels", "discs", "screenshots")}
 
 
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
@@ -550,6 +556,7 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         piece        = pieces[0] if pieces else None,
         marquees_dir = None if args.no_marquee else _marquees_dir(args),
         hotkeys      = hotkeys,
+        setups_file  = setups,
     ))
 
 
@@ -558,6 +565,10 @@ def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline | Game
     from core.pipeline import write_atomic
 
     output_dir = pipeline.output_dir
+    if names := pipeline.replaces(_input_folders(args)):
+        log.error("The output directory is in the directory of the %s: the new pictures would replace these files. "
+                  "Choose a different --output: %s", " and ".join(names), output_dir)
+        return 1
     if args.test is not None:
         target = output_dir / f"box3d-test.{args.output_format}"
         try:

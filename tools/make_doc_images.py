@@ -375,7 +375,7 @@ def game_files() -> Image:
     marquee = load(ASSETS / "marquee.webp")
     return sheet([
         ("iron-lion.webp", "covers/", art()), ("iron-lion.webp", "marquees/", marquee),
-        ("iron-lion.webp", "converted/", box(logos=("game",)))], columns=3)
+        ("iron-lion.webp", "3dboxes/", box(logos=("game",)))], columns=3)
 
 
 def spine_parts() -> Image:

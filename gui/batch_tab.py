@@ -11,6 +11,7 @@ import os
 import queue
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox
 
@@ -161,7 +162,7 @@ class BatchTab:
         centre.grid(row=0, column=1, sticky="nsew")
         centre.grid_rowconfigure(0, weight=1)
         centre.grid_columnconfigure(0, weight=1)
-        self._preview = PreviewPane(centre, margin=44)
+        self._preview = PreviewPane(centre, margin=44, on_render=self._render_this)
         self._preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
         self._bar = BatchPanel(centre, self._start_render, self._cancel_render, self._retry_failed,
                                lambda: self._last_output or Path(self._output_var.get()), log_height=70)
@@ -311,7 +312,8 @@ class BatchTab:
             raise ValueError("Workers must be a positive number or 'auto'.")
         return int(workers)
 
-    def _start_render(self, only: set[str] | None = None) -> None:
+    def _start_render(self, only: set[str] | None = None, again: bool = False) -> None:
+        """Make all covers, or the ones with the names in *only*.  *again*: also what "Skip existing" would keep."""
         if self._rendering:
             return
         try:
@@ -324,11 +326,17 @@ class BatchTab:
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
+        if again:
+            pipeline.options = replace(pipeline.options, skip_existing=False)
+        if not self._dry_var.get() and not self._control.may_write([pipeline]):
+            return
 
         self._rendering   = True
         self._last_output = pipeline.output_dir
         self._format      = pipeline.options.output_format
-        self._failed      = {}
+        self._failed      = {stem: why for stem, why in self._failed.items()   # still to be retried
+                             if only and stem not in only and stem in self._stems}
+        self._preview.allow_render(False)
         self._cancel_event.clear()
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
@@ -349,6 +357,11 @@ class BatchTab:
             self._queue.put({"report": pipeline.run(on_progress=on_progress, stop_event=self._cancel_event)})
         except Exception as exc:
             self._queue.put({"fatal": str(exc)})
+
+    def _render_this(self) -> None:
+        """Make only the cover in the preview."""
+        if (cover := self._covers.selected) is not None:
+            self._start_render({str(cover.with_suffix(""))}, again=True)
 
     def _retry_failed(self) -> None:
         self._start_render(set(self._failed))
@@ -392,6 +405,7 @@ class BatchTab:
 
     def _set_idle(self) -> None:
         self._rendering = False
+        self._preview.allow_render(True)
         self._bar.show_start()
         if self._preview_stale:
             self._request_preview()

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.1.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.1.1) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -63,7 +63,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control, the Mix and the Gamepad tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 
@@ -221,7 +221,7 @@ data/
 │   ├── setups.csv  ← Actions of the buttons, written by the Gamepad tab
 │   └── hotkeys.csv ← Hotkeys of the emulator, the same for all games
 └── output/
-    ├── converted/  ← Rendered 3D box output
+    ├── 3dboxes/    ← Rendered 3D box output
     ├── cartridges/ ← Rendered cartridge output
     ├── discs/      ← Rendered disc output
     ├── mixes/      ← Rendered mixes
@@ -335,7 +335,7 @@ box3d [--profiles-dir <dir>] [--verbose] [--log-file <path>] <command>   # these
 
 box3d render --profile <name>
   --input <dir>           Source directory (default: data/inputs/covers)
-  --output <dir>          Output directory (default: data/output/converted; cartridges: data/output/cartridges; discs: data/output/discs)
+  --output <dir>          Output directory (default: data/output/3dboxes; cartridges: data/output/cartridges; discs: data/output/discs)
   --workers <n|auto>      Parallel workers (default: 4; "auto" = os.cpu_count())
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
   --darken <n>            Spine dark overlay alpha 0–255 (profile default: spine_darken, or 180)
@@ -353,7 +353,7 @@ box3d render --profile <name>
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
   --size <percent>        100 | 75 | 50 | 25: width and height of the finished picture (default: 100)
-  --skip-existing         Skip already-rendered files, except when the cover is newer than its picture
+  --skip-existing         Skip already-rendered files, except when a file of the user in the picture (`_sources()`) is newer
   --dry-run               Validate inputs without rendering
   --test [GAME]           Render one cover to box3d-test.* in the output directory and stop
   --no-rotate             Disable logo rotation on spine
@@ -405,7 +405,7 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
-- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers
+- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses (ADR-022)
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, never below 3 errors) are regression-tested — change only with justification

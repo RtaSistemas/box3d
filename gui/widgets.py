@@ -469,8 +469,8 @@ class PreviewPane(ctk.CTkFrame):
 
     BACKGROUNDS = ("#c9ced6", "#ffffff", "#000000")
 
-    def __init__(self, parent: tk.Misc, margin: int = 8) -> None:
-        """*margin* is the space above and below the picture."""
+    def __init__(self, parent: tk.Misc, margin: int = 8, on_render: Callable[[], None] | None = None) -> None:
+        """*margin* is the space above and below the picture.  *on_render*: for the button "Render this cover"."""
         super().__init__(parent, fg_color=self.BACKGROUNDS[0], corner_radius=10)
         self.image: Image.Image | None = None
         self._title = ""
@@ -495,7 +495,11 @@ class PreviewPane(ctk.CTkFrame):
                 tools, text="", width=18, height=18, corner_radius=4, border_width=2,
                 fg_color=color, hover_color=color, command=lambda c=color: self.set_background(c))
             self._swatches[color].pack(side="left", padx=(0, 6))
-        self._enlarge = button(self, "Enlarge", self.enlarge, fg_color=_PANEL, border_width=0)
+        self._corner = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=6)
+        self.btn_render = button(self._corner, "Render this cover", on_render)
+        if on_render:
+            self.btn_render.pack(side="left", padx=(4, 0), pady=4)
+        button(self._corner, "Enlarge", self.enlarge).pack(side="left", padx=4, pady=4)
         self.set_background(self.BACKGROUNDS[0])
 
     @property
@@ -513,8 +517,11 @@ class PreviewPane(ctk.CTkFrame):
         self.image, self._title = image, title
         self._message.place_forget()
         self._name_lbl.configure(text=title)
-        self._enlarge.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
+        self._corner.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
         self._paint()
+
+    def allow_render(self, allowed: bool) -> None:
+        self.btn_render.configure(state="normal" if allowed else "disabled")
 
     def say(self, text: str, keep: bool = False) -> None:
         """Show a message, over the picture when *keep* is set and in its place otherwise."""
@@ -522,7 +529,7 @@ class PreviewPane(ctk.CTkFrame):
             self.image = None
             self._view.delete("all")
             self._name_lbl.place_forget()
-            self._enlarge.place_forget()
+            self._corner.place_forget()
         self._message.configure(text=text)
         self._message.place(relx=.5, rely=1 if keep else .5, y=-14 if keep else 0,
                             anchor="s" if keep else "center")
@@ -575,9 +582,14 @@ class Question(ctk.CTkFrame):
         self.buttons: dict[str, ctk.CTkButton] = {}
         ctk.CTkLabel(self, text=title, font=F(15, "bold"), text_color=_TEXT,
                      wraplength=440).pack(anchor="w", padx=28, pady=(24, 4))
-        ctk.CTkLabel(self, text=text, font=F(13), text_color=_DIM).pack(anchor="w", padx=28)
-        self.bind("<Escape>", lambda _e: self._close(None))
+        ctk.CTkLabel(self, text=text, font=F(13), text_color=_DIM, justify="left",
+                     wraplength=520).pack(anchor="w", padx=28)
+        self._key("<Escape>", None)
         self.place(relx=.5, rely=.5, anchor="center")
+
+    def _key(self, key: str, answer: bool | None) -> None:
+        # CTkFrame.bind() takes only the events of its canvas; the keys go to the frame, which has the focus.
+        tk.Misc.bind(self, key, lambda _e: self._close(answer))
 
     def _close(self, answer: bool | str | None) -> None:
         self._answer = answer
@@ -603,7 +615,25 @@ class SaveQuestion(Question):
             look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
             self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
             self.buttons[text].pack(side="left", padx=(8, 0))
-        self.bind("<Return>", lambda _e: self._close(True))
+        self._key("<Return>", True)
+
+
+class ReplaceQuestion(Question):
+    """Write the pictures over files of the user?  ``True``: replace them."""
+
+    def __init__(self, parent: tk.Misc, name: str, folder: Path) -> None:
+        super().__init__(parent, f"Replace your {name}?",
+                         f"The output folder has files of your {name}:\n{folder}\n\n"
+                         "The new pictures have the same names as these files. You cannot get the files back.")
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(24, 22))
+        self.buttons["Replace"] = button(line, "Replace the files", lambda: self._close(True), height=30,
+                                         text_color=_ERROR)
+        self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
+                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+        for choice in self.buttons.values():
+            choice.pack(side="left", padx=(8, 0))
+        self._key("<Return>", None)
 
 
 class TypeQuestion(Question):

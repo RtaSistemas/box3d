@@ -38,6 +38,9 @@ If you change the output on purpose:
 4. Examine the new pictures.
 5. Make the documentation pictures again: `python tools/make_doc_images.py`.
 
+This tool does not make the pictures of the window (`docs/images/gui-*.webp`). If you change the window, make these
+pictures again by hand, with the pictures of the project (`tests/assets/`).
+
 ---
 
 ## Rules for the code
@@ -74,19 +77,19 @@ The documents use Simplified Technical English (ASD-STE100) as their guide. Try 
 
 ## Make a release
 
-1. Change the version in `core/version.py` and `pyproject.toml`.
+1. Change the version in `core/version.py`, `pyproject.toml` and `CLAUDE.md`.
 2. In `CHANGELOG.md`, change `[Unreleased]` to the new version and add the date.
 3. Merge the change into `main`. Make sure that all tests pass.
-4. Make a release on GitHub with a tag that starts with `v`.
+4. Make a release on GitHub with a tag that starts with `v`, for example `v3.1.1_box3d`.
 
 ```mermaid
 flowchart LR
-    A[Tag v*] --> B[Tests]
+    A["Tag v*"] --> B["All tests"]
     B --> C[Windows executables]
     B --> D[Linux executables]
-    C --> E[Render one cover]
+    C --> E["Render one cover.<br/>Open the window (Windows)"]
     D --> E
-    E --> F[Add the files to the release]
+    E --> F["Add the four files to the release"]
 ```
 
 If one step fails, GitHub adds no files to the release.

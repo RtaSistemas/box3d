@@ -5,7 +5,8 @@ It describes each button and each field.
 
 [![Video: make your own profile with the Designer](images/video-designer.webp)](videos/box3d-designer.mp4)
 
-**[Watch the video](videos/box3d-designer.mp4)** — it shows all the steps of this manual, with voice and [subtitles](videos/box3d-designer.srt).
+**[Watch the video](videos/box3d-designer.mp4)** — it shows the steps of this manual, with voice and [subtitles](videos/box3d-designer.srt).
+The video shows version 3.0.10. Only the field **Real height (mm)** and the **Gamepad** tab are not in it.
 
 **Contents**
 
@@ -157,7 +158,8 @@ The logos in the finished box are samples. They only show the position.
 ### Step 7: Select the settings
 
 In **Render settings**, select the default values of the profile. Refer to [Render settings](#render-settings).
-The most important one is **Cover aspect**: the width of the real cover divided by its height.
+The most important ones are **Cover aspect**, the width of the real cover divided by its height, and **Real height**,
+the height of the real box in millimeters. A [mix](user-guide.md#mix) uses the height to keep the proportions.
 
 ### Step 8: Save the profile
 

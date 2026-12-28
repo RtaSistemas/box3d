@@ -26,7 +26,10 @@ timeline
             : Discs
             : New drawings of mvs and arcade
             : Mixes
+            : Real spines
+            : Version 3.0.10 and 3.1.0
             : Pictures of the controls
+            : Version 3.1.1
 ```
 
 | Step | Result |
@@ -50,4 +53,8 @@ timeline
 | Discs | Three drawings and the real art of a disc ([ADR-015](adr_log.md#adr-015-discs-are-the-third-type-of-profile)) |
 | `mvs` and `arcade` | New drawings with the size and the plastic of the other cases |
 | Mixes | One picture with all the pieces of a game ([ADR-017](adr_log.md#adr-017-a-mix-uses-the-finished-pieces)) |
+| Real spines | A box can show the picture of its real spine ([ADR-018](adr_log.md#adr-018-a-box-can-have-a-real-spine)) |
+| Real proportions | A mix and the documents show the pieces at their real sizes |
 | Gamepad | One picture with the action of each button ([ADR-020](adr_log.md#adr-020-a-setup-belongs-to-the-position-of-a-button)) |
+| Safe files | A question before new pictures replace files of the user ([ADR-022](adr_log.md#adr-022-ask-before-a-picture-replaces-a-file-of-the-user)). `--skip-existing` looks at all files in a picture |
+| One cover | The button **Render this cover** |

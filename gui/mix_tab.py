@@ -71,6 +71,7 @@ class MixTab(BatchTab):
         text, flag = ctk.StringVar, ctk.BooleanVar
         self._output_var.set(str(_DATA / "output" / "mixes"))
         self._screens_var = text(value=str(_DATA / "inputs" / "screenshots"))
+        self._control.inputs["screenshots"] = self._screens_var
         self._use         = {piece: flag(value=True) for piece in ("box", "media", "marquee", "screenshot")}
         self._media_var   = text(value="Cartridge")
         self._shadow_var  = flag(value=True)

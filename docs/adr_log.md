@@ -26,6 +26,7 @@ Each record tells you the problem, the decision and the result.
 | [019](#adr-019-one-selection-for-each-part-of-the-picture) | One selection for each part of the picture | In use |
 | [020](#adr-020-a-setup-belongs-to-the-position-of-a-button) | A setup belongs to the position of a button | In use |
 | [021](#adr-021-the-engine-gives-colors-as-numbers) | The engine gives colors as numbers | In use |
+| [022](#adr-022-ask-before-a-picture-replaces-a-file-of-the-user) | Ask before a picture replaces a file of the user | In use |
 
 ---
 
@@ -430,3 +431,25 @@ names of the colors in a list that it changes during a search. A search in anoth
 
 **Result.** A test records all colors during the render of a box, a cartridge, a disc, a mix and a picture of the
 controls. It fails if one is a name.
+
+---
+
+## ADR-022: Ask before a picture replaces a file of the user
+
+**Date:** 2026-12
+
+**Problem.** A finished picture has the name of its cover. A marquee, a label and a screenshot have it too. If the output
+folder was one of their folders, the new pictures replaced these files without a message.
+
+**Decision.**
+
+- box3d always refuses an output folder in the covers folder. The next batch would use the new pictures as covers.
+- For the other folders of the user, the window asks. The user can have a reason, for example a folder with old pictures.
+- The command line cannot ask, because it can run without a person. Thus it refuses the folder.
+- box3d compares the real folders, after each link. It does this for each subfolder of the covers, because one subfolder
+  can be a link to a different place.
+
+**Result.**
+
+- `_Batch.replaces()` gives the names of the folders. The window and the command line decide what to do.
+- box3d does not compare each file name. A different extension also gets the question.

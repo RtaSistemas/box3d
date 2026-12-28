@@ -461,6 +461,7 @@ class GamepadTab(BatchTab):
             marquees_dir = Path(marquees) if marquees and self._marquee_var.get() else None,
             only         = only,
             hotkeys      = self._hotkeys.hotkeys if self._hotkeys_var.get() else None,
+            setups_file  = Path(file) if (file := self._setups_var.get().strip()) else None,
         )
 
     def _title(self, pipeline: GamepadPipeline) -> str:

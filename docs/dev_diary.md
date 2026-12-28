@@ -71,7 +71,23 @@ screen, and it removed 21 % of a correct DVD cover. Thus a profile has `cover_as
 
 - box3d writes a `.tmp` file and renames it. A crash cannot leave a damaged box.
 - The output folder cannot be in the folder with the covers. A box replaced a cover before this rule.
+- The same is true for the marquees, the labels and the screenshots. The first correction compared only the names of the
+  folders, and a subfolder or a link was sufficient to go around it. Compare the real folders.
 - An update replaces only the profiles that the user did not change. box3d compares their hashes.
+
+---
+
+## A finished picture has more than one source
+
+`--skip-existing` compared only the date of the cover. A new marquee thus had no effect, and the user had to make
+all pictures again. Each class now gives the full list of its files in `_sources()`.
+
+---
+
+## A key goes to the widget with the focus
+
+The questions of the window did not receive Enter and Escape. `CTkFrame.bind()` binds the keys to an inner part that never
+has the focus. `Question` uses the function of Tk. The tests press the real keys, and thus found the cause.
 
 ---
 

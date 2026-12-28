@@ -16,6 +16,8 @@ You can use a desktop window or the command line.
 - **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
 - **Pictures of the controls.** A drawing of your controller shows the action of each button in a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
+- **Your files are safe.** box3d does not write in the folder of your covers. It asks before it writes in a folder of
+  your other pictures.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
 - **Shadow and reflection.** The background of each picture is transparent.
@@ -25,6 +27,7 @@ You can use a desktop window or the command line.
 
 **Videos:** [the complete guide](docs/videos/box3d-user-guide.mp4) and
 [make your own profile](docs/videos/box3d-designer.mp4). They have voice and subtitles in English.
+They show version 3.0.10, thus without the pictures of the controls. The manuals describe the current version.
 
 ---
 
@@ -63,17 +66,23 @@ On the first start, box3d makes the folders `data/` and `profiles/` next to the 
 3. Make the boxes with one of these two methods:
    - **Window:** Start `box3d-gui`. Turn on **3D box**, **Cartridge** or **Disc**. Then click **Start render**.
    - **Command line:** Enter `box3d render --profile mvs`.
-4. Find the boxes in `data/output/converted/`, the cartridges in `data/output/cartridges/` and the discs in
+4. Find the boxes in `data/output/3dboxes/`, the cartridges in `data/output/cartridges/` and the discs in
    `data/output/discs/`.
+
+The mixes and the pictures of the controls use the same covers and the same game logos:
 
 ```mermaid
 flowchart LR
     A["Covers<br/>data/inputs/covers"] --> D{{box3d}}
     B["Game logos (optional)<br/>data/inputs/marquees"] --> D
+    S["Screenshots (optional)<br/>data/inputs/screenshots"] --> D
+    T["Actions of the buttons (optional)<br/>data/inputs/setups.csv"] --> D
     C["Profile<br/>mvs, dvd, snes…"] --> D
-    D --> E["3D boxes<br/>data/output/converted"]
+    D --> E["3D boxes<br/>data/output/3dboxes"]
     D --> F["Cartridges<br/>data/output/cartridges"]
     D --> G["Discs<br/>data/output/discs"]
+    D --> M["Mixes<br/>data/output/mixes"]
+    D --> P["Pictures of the controls<br/>data/output/gamepads"]
 ```
 
 Useful commands:
@@ -87,7 +96,7 @@ box3d mix --box snes --cartridge snes-cart                 # one picture with al
 box3d gamepad --controller ps4 --system "Super Nintendo"   # one picture with the action of each button
 ```
 
-The [user manual](docs/user-guide.md) shows each option with a picture.
+The [user manual](docs/user-guide.md) describes each option, and shows the most important ones with pictures.
 
 ---
 
@@ -103,7 +112,7 @@ Make it in the **Mix** tab, or with `box3d mix`. The [user guide](docs/user-guid
 ## Controls
 
 A picture of the controls shows what each button does in a game. Select your controller and write the actions in the
-**Gamepad** tab, or in a spreadsheet program. The [user guide](docs/user-guide.md#make-a-picture-of-the-controls) tells you how.
+**Gamepad** tab, or in a spreadsheet program. Each picture is 1920 × 1080 pixels. The [user guide](docs/user-guide.md#make-a-picture-of-the-controls) tells you how.
 The picture can also show the hotkeys of your emulator, for example SELECT + R1 for "Save state".
 
 ![Pictures of the controls with an Xbox 360, a PS4 and two 8BitDo controllers, and an arcade stick](docs/images/gamepad.webp)
@@ -121,9 +130,10 @@ These 12 cartridges are also included. The label shows your picture, the game lo
 
 ![Cartridges for SNES, Super Famicom, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo and TurboGrafx-16](docs/images/cartridges.webp)
 
-These 4 discs are also included: CD, DVD or Blu-ray, the disc of 80 mm and the UMD:
+These 4 discs are also included: CD, DVD or Blu-ray, the disc of 80 mm and the UMD. The disc shows your picture, the
+game logo or the cover:
 
-![A CD, a DVD and a small disc](docs/images/discs.webp)
+![A CD, a DVD, a small disc and a UMD](docs/images/discs.webp)
 
 You can make a profile in the **Designer** tab. No code is necessary.
 Refer to the [Designer manual](docs/designer-guide.md).
@@ -177,6 +187,8 @@ But it also needs the Wand package: `pip install Wand`.
 | [Contributing](CONTRIBUTING.md) | Tests, rules for the code, how to make a release |
 | [Decisions](docs/adr_log.md) | Why the program is as it is |
 | [Changelog](CHANGELOG.md) | What changed in each version |
+| [Engineering notes](docs/dev_diary.md) | Lessons from the development |
+| [History](docs/sprint_log.md) | The main steps of the project |
 | [Ideas](docs/ideas.md) | Possible functions that do not exist |
 
 ---

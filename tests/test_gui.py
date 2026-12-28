@@ -56,6 +56,16 @@ def dialogs(monkeypatch):
     return shown
 
 
+@pytest.fixture
+def replace(monkeypatch):
+    """What the user answers to "Replace your marquees?"."""
+    import gui.control_tab as control
+    box = SimpleNamespace(value=None, asked=[])
+    monkeypatch.setattr(control, "ReplaceQuestion", lambda parent, name, folder: SimpleNamespace(
+        answer=lambda: box.asked.append(name) or box.value))
+    return box
+
+
 def wait(app, done, seconds=30):
     end = time.monotonic() + seconds
     while not done():
@@ -1246,6 +1256,29 @@ class TestControl:
         assert set(self.rows(tab).values()) == {"✓"} and not tab._bar.btn_retry.winfo_manager()
         assert not [label for label in tab._covers._labels if "Failed" in label]
 
+    def test_render_this_cover(self, app, tab, tmp_path):
+        """Only the chosen cover, for each type that is on, also when "Skip existing" would keep it."""
+        out  = tmp_path / "out"
+        good = (tmp_path / "covers" / "b.webp").read_bytes()
+        (tmp_path / "covers" / "b.webp").write_bytes(b"not an image")
+        self.render(app, tab)
+        self.settle(app, tab)
+        (out / "a.webp").write_bytes(b"old")
+        tab._skip_var.set(True)
+        assert tab._covers.selected == Path("a.webp")
+        tab._preview.btn_render.invoke()
+        assert tab._rendering and tab._preview.btn_render.cget("state") == "disabled"
+        wait(app, lambda: not tab._rendering)
+        assert tab._preview.btn_render.cget("state") == "normal"
+        assert (out / "a.webp").read_bytes() != b"old" and tab._bar.head.cget("text") == "1 ready"
+        assert self.rows(tab) == {"a.webp": "✓", "b.webp": "failed"}
+        # The cover that failed before can still be retried
+        (tmp_path / "covers" / "b.webp").write_bytes(good)
+        assert tab._bar.btn_retry.winfo_manager()
+        tab._bar.btn_retry.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert (out / "b.webp").is_file() and not tab._bar.btn_retry.winfo_manager()
+
     def test_cancel(self, app, tab):
         tab._workers_var.set("1")
         tab._start_render()
@@ -1260,6 +1293,57 @@ class TestControl:
         tab._form.output.set(" ")
         tab._start_render()
         assert not tab._rendering and dialogs == ["Output directory cannot be empty."]
+
+    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path, monkeypatch):
+        marquee = tmp_path / "marquees" / "a.webp"
+        shutil.copy(ASSETS / "marquee.webp", marquee)
+        before = marquee.read_bytes()
+        tab._form.output.set(str(tmp_path / "marquees"))
+        tab._start_render()
+        assert not tab._rendering and replace.asked == ["marquees"] and marquee.read_bytes() == before
+        tab._dry_var.set(True)   # writes nothing: no question
+        self.render(app, tab)
+        assert len(replace.asked) == 1 and marquee.read_bytes() == before
+        tab._dry_var.set(False)
+        replace.value = True
+        self.render(app, tab)
+        assert len(replace.asked) == 2 and marquee.read_bytes() != before
+        # Also a folder that this type does not use
+        replace.value = None
+        monkeypatch.setitem(tab.inputs, "discs", tkinter.StringVar(value=str(tmp_path / "discs")))
+        tab._form.output.set(str(tmp_path / "discs"))
+        tab._start_render()
+        assert not tab._rendering and replace.asked[-1] == "discs"
+
+    def test_the_question_cancels_by_default(self, app, tab, tmp_path):
+        from gui.widgets import ReplaceQuestion
+
+        def answer(act):
+            question = ReplaceQuestion(tab._parent, "marquees", tmp_path)
+            app.after(100, lambda: act(question))
+            late = app.after(5000, lambda: question._close("late"))
+            try:
+                return question.answer()
+            finally:
+                app.after_cancel(late)
+        assert answer(lambda q: q.event_generate("<Return>")) is None
+        assert answer(lambda q: q.event_generate("<Escape>")) is None
+        assert answer(lambda q: q.buttons["Cancel"].invoke()) is None
+        assert answer(lambda q: q.buttons["Replace"].invoke()) is True
+
+    def test_the_old_name_of_the_output_folder(self, tab, tmp_path, monkeypatch):
+        import gui.control_tab as ct
+        monkeypatch.setattr(ct, "_DATA", tmp_path)
+        old = tmp_path / "output" / "converted"
+        old.mkdir(parents=True)
+        output = tab._forms["box"].output
+        for saved, exists, wanted in ((old, True, old), (old, False, old.with_name("3dboxes")),
+                                      (tmp_path / "converted", False, tmp_path / "converted")):
+            if not exists and old.exists():
+                old.rmdir()
+            monkeypatch.setattr(ct, "load_config", lambda: {"output_dir": str(saved)})
+            tab._restore_config()
+            assert output.get() == str(wanted)
 
     def test_closing_during_a_render_asks_and_stops_it(self, app, tab, monkeypatch):
         """The batch went on to the end without a window."""
@@ -1445,6 +1529,15 @@ class TestMix:
         tab._start_render()
         assert not tab.busy and text in dialogs[-1]
 
+    @pytest.mark.parametrize("folder", ["marquees", "screens"])
+    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path, folder):
+        tab._output_var.set(str(tmp_path / folder))
+        tab._start_render()
+        assert not tab.busy and replace.asked == [{"screens": "screenshots"}.get(folder, folder)]
+        replace.value = True
+        self.render(app, tab)
+        assert tab._bar.head.cget("text") == "2 ready"
+
     def test_failed_covers_and_retry(self, app, tab, tmp_path):
         good = (tmp_path / "covers" / "b.webp").read_bytes()
         (tmp_path / "covers" / "b.webp").write_bytes(b"not an image")
@@ -1472,6 +1565,15 @@ class TestMix:
         tab._skip_var.set(True)
         self.render(app, tab)
         assert tab._bar.head.cget("text") == "2 skipped"
+
+    def test_render_this_cover(self, app, tab, tmp_path):
+        tab._skip_var.set(True)
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out" / "a.webp").write_bytes(b"old")
+        tab._preview.btn_render.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert (tmp_path / "out" / "a.webp").read_bytes() != b"old"
+        assert tab._bar.head.cget("text") == "1 ready" and not (tmp_path / "out" / "b.webp").exists()
 
     def test_settings_are_kept(self, app, tab, tmp_path):
         import gui.config as config
