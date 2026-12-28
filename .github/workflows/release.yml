@@ -138,6 +138,7 @@ jobs:
         run: |
           pyinstaller `
             --onefile `
+            --icon gui/icon.ico `
             --name ${{ matrix.build_name }} `
             --add-data "profiles;profiles" `
             --add-data "engine/fonts;engine/fonts" `
@@ -160,6 +161,7 @@ jobs:
             --additional-hooks-dir hooks \
             --runtime-hook hooks/rthook_imagemagick.py \
             --add-data "gui/*.webp:gui" \
+            --add-data "gui/icon.png:gui" \
             --collect-all customtkinter \
             --collect-all PIL \
             --hidden-import tkinter \
@@ -187,7 +189,7 @@ jobs:
           pyinstaller `
             --onedir `
             --noconsole `
-            --icon assets/box3d.ico `
+            --icon gui/icon.ico `
             --name ${{ matrix.gui_build_name }} `
             --add-data "profiles;profiles" `
             --add-data "engine/fonts;engine/fonts" `
@@ -195,6 +197,7 @@ jobs:
             --additional-hooks-dir hooks `
             --runtime-hook hooks/rthook_imagemagick.py `
             --add-data "gui/*.webp;gui" `
+            --add-data "gui/icon.ico;gui" `
             --collect-all customtkinter `
             --collect-all PIL `
             --hidden-import tkinter `

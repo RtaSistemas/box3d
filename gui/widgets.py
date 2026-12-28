@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,7 @@ from .constants import (
     _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
 )
 from .fonts import F, get_scale, on_scale
+from .menu_entry import entry_file
 
 log = logging.getLogger(__name__)
 
@@ -559,6 +561,7 @@ class PreviewPane(ctk.CTkFrame):
         if self.image is None:
             return
         win = ctk.CTkToplevel(self)
+        set_icon(win)
         win.title(self._title or "Preview")
         img = self.image.copy()
         img.thumbnail((int(win.winfo_screenwidth() * .85), int(win.winfo_screenheight() * .85)),
@@ -570,6 +573,14 @@ class PreviewPane(ctk.CTkFrame):
         for event in ("<Button-1>", "<Escape>"):
             win.bind(event, lambda _e: win.destroy())
         win.after(200, win.focus_force)
+
+
+def set_icon(window: tk.Tk | tk.Toplevel) -> None:
+    """The icon of box3d on *window* and in the taskbar."""
+    if sys.platform == "win32":   # has each size; CustomTkinter puts its own icon there if this call is missing
+        window.iconbitmap(str(Path(__file__).with_name("icon.ico")))
+    else:
+        window.iconphoto(True, ImageTk.PhotoImage(file=Path(__file__).with_name("icon.png"), master=window))
 
 
 class Question(ctk.CTkFrame):
@@ -634,6 +645,22 @@ class ReplaceQuestion(Question):
         for choice in self.buttons.values():
             choice.pack(side="left", padx=(8, 0))
         self._key("<Return>", None)
+
+
+class MenuQuestion(Question):
+    """Add box3d to the menu of the desktop?"""
+
+    def __init__(self, parent: tk.Misc) -> None:
+        super().__init__(parent, "Add box3d to the application menu?",
+                         "You can then start it from the menu, and the taskbar shows its icon.\n"
+                         f"box3d writes one file and its icon for this:\n{entry_file()}")
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(24, 22))
+        for text, value in (("No", False), ("Add", True)):
+            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
+            self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
+            self.buttons[text].pack(side="left", padx=(8, 0))
+        self._key("<Return>", True)
 
 
 class TypeQuestion(Question):

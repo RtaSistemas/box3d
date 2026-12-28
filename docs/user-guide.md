@@ -129,6 +129,20 @@ At the top of the window, **A-** and **A+** change the size of the text, from 80
 shows the status, for example **READY** or **DONE (ERRORS)**.
 box3d keeps your folders and your options for the next start.
 
+### The application menu on Linux
+
+A Linux program is one file, and it cannot contain an icon. Thus the file manager shows a general icon for it.
+On the first start, the window asks if you want box3d in the application menu:
+
+- **Add** writes the file `~/.local/share/applications/box3d.desktop` and its icon. The menu and the taskbar then show
+  the icon of box3d.
+- **No** writes nothing. box3d does not ask again.
+
+If you move the program, start it one time from its new folder. box3d then corrects the menu.
+To remove box3d from the menu, delete the file `box3d.desktop`. box3d does not make it again.
+To get the question again, close box3d and change `"menu_entry": false` to `"menu_entry": null` in
+`data/gui_config.json`.
+
 ### Boxes, cartridges and discs
 
 Boxes, cartridges and discs are separate. Each type has its own profile, options and output folder.

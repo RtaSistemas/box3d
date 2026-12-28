@@ -475,9 +475,10 @@ These modules are for all tabs:
 
 | Module | Task |
 |---|---|
-| `widgets.py` | `CoverList`, `PreviewPane` with **Render this cover**, `Choice`, the sliders, and the questions: `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion` |
+| `widgets.py` | `CoverList`, `PreviewPane` with **Render this cover**, `Choice`, the sliders, and the questions: `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion`, `MenuQuestion`. `set_icon()` gives a window the icon |
 | `jobs.py` | `in_background()` runs work in a thread and gives the answer to the window |
 | `config.py` | Reads and writes `data/gui_config.json` |
+| `menu_entry.py` | Linux: the entry in the application menu, with the icon (ADR-023) |
 | `fonts.py`, `constants.py` | The size of the text and the colors |
 
 Work with images never runs in the thread of the window:

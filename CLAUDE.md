@@ -55,6 +55,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/constants.py` | Shared colour palette used by all GUI modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
+| `gui/menu_entry.py` | Linux: `.desktop` file and icon in the application menu, only after `MenuQuestion` (ADR-023). `WM_CLASS` must stay the class of the window. The icon is `gui/icon.png`; `gui/icon.ico` for Windows |
 | `gui/forms.py` | `Form` — profile, options and output folder of one type (box, cartridge, disc); the keys of the box in the config have no prefix |
 | `gui/control_tab.py` | Control Center tab: one `Form` per type, options, live preview, batch. Work runs in threads through `gui/jobs.py`; one that uses ImageMagick must not be a daemon |
 | `gui/batch_tab.py` | `BatchTab` — base of the Mix and the Gamepad tab: list, preview, batch, output options, config |

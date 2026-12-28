@@ -8,7 +8,9 @@ skipped without them.  On a server: ``xvfb-run -a pytest tests/test_gui.py``.
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -1406,6 +1408,108 @@ class TestControl:
         config.save_config({"window_size": "broken"})
         app._restore_size()
         assert asked == ["1200x700", "1920x1080", "1360x820"]
+
+    def test_a_failed_write_keeps_the_settings(self, monkeypatch):
+        import gui.config as config
+        config.save_config({"window_size": "1200x700"})
+        monkeypatch.setattr(Path, "replace", lambda self, target: (_ for _ in ()).throw(OSError("disk full")))
+        config.save_config({"window_size": "1x1"})
+        assert config.load_config() == {"window_size": "1200x700"}
+
+
+class TestIconAndMenu:
+
+    @pytest.fixture
+    def program(self, app, tmp_path, monkeypatch):
+        """box3d as one file on Linux, in a folder with characters that the menu must not misread."""
+        import gui.config as config
+        old = config.load_config()
+        config.save_config({k: v for k, v in old.items() if k != "menu_entry"})
+        file = tmp_path / 'my "games" $1 100%' / "box3d-gui-linux-x64"
+        file.parent.mkdir()
+        file.write_text("#!/bin/sh\n")
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "executable", str(file))
+        yield file
+        config.save_config(old)
+
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        import gui.app as module
+        box = SimpleNamespace(value=True, asked=0)
+
+        def ask(parent):
+            box.asked += 1
+            return SimpleNamespace(answer=lambda: box.value)
+        monkeypatch.setattr(module, "MenuQuestion", ask)
+        return box
+
+    def test_the_window_has_the_icon_and_the_class_of_the_menu_entry(self, app):
+        from gui.menu_entry import WM_CLASS
+        assert app.winfo_class() == WM_CLASS
+
+    def test_the_icon_has_all_sizes_for_windows(self):
+        from PIL import Image
+        with Image.open(ROOT / "gui" / "icon.ico") as icon:
+            assert {16, 24, 32, 48, 256} <= {w for w, _h in icon.ico.sizes()}
+
+    def test_yes_writes_the_entry_and_asks_only_once(self, app, program, answer):
+        from gui import menu_entry
+        app.offer_menu_entry()
+        app.offer_menu_entry()
+        assert answer.asked == 1
+        text = menu_entry.entry_file().read_text()
+        assert "StartupWMClass=Box3d" in text
+        assert r'\\"games\\" \\$1 100%%/box3d-gui-linux-x64"' in text   # Exec
+        assert Path(re.search("^Icon=(.+)$", text, re.M)[1]).read_bytes() == menu_entry.ICON.read_bytes()
+        if shutil.which("desktop-file-validate"):
+            subprocess.run(["desktop-file-validate", menu_entry.entry_file()], check=True)
+
+    def test_no_writes_nothing_and_escape_asks_again(self, app, program, answer):
+        from gui import menu_entry
+        answer.value = None
+        app.offer_menu_entry()
+        answer.value = False
+        app.offer_menu_entry()
+        app.offer_menu_entry()
+        assert answer.asked == 2
+        assert not menu_entry.entry_file().exists()
+
+    def test_the_entry_follows_the_program(self, app, program, answer):
+        from gui import menu_entry
+        app.offer_menu_entry()
+        new = program.with_name("moved")
+        program.rename(new)
+        sys.executable = str(new)
+        app.offer_menu_entry()
+        assert "/moved" in menu_entry.entry_file().read_text()
+        menu_entry.entry_file().unlink()        # the user removed it: it stays removed
+        app.offer_menu_entry()
+        assert answer.asked == 1 and not menu_entry.entry_file().exists()
+
+    def test_only_the_linux_program_asks(self, app, program, answer, monkeypatch):
+        monkeypatch.setattr(sys, "platform", "win32")
+        app.offer_menu_entry()
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.delattr(sys, "frozen")
+        app.offer_menu_entry()
+        assert not answer.asked
+
+    def test_an_error_is_shown(self, app, program, answer, dialogs, tmp_path):
+        (tmp_path / "share").write_text("a file, not a folder")
+        app.offer_menu_entry()
+        assert "box3d.desktop" in dialogs[0]
+        app.offer_menu_entry()
+        assert answer.asked == 2   # it did not work: ask again
+
+    def test_the_question_has_two_answers(self, app):
+        from gui.widgets import MenuQuestion
+        for text, value in (("Add", True), ("No", False)):
+            question = MenuQuestion(app)
+            app.after(50, question.buttons[text].invoke)
+            assert question.answer() is value
 
 
 class TestMix:

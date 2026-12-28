@@ -48,12 +48,13 @@ from gui.config import load_config, save_config             # noqa: E402
 from gui.constants import (                                 # noqa: E402
     _VERSION, _BG, _PANEL, _PANEL2, _ACCENT, _ACCENT2, _OK, _DIM,
 )
-from gui import fonts                                       # noqa: E402
+from gui import fonts, menu_entry                           # noqa: E402
 from gui.fonts import F                                     # noqa: E402
 from gui.control_tab  import ControlTab                     # noqa: E402
 from gui.designer_tab import DesignerTab                    # noqa: E402
 from gui.mix_tab      import MixTab                         # noqa: E402
 from gui.gamepad_tab  import GamepadTab                     # noqa: E402
+from gui.widgets      import MenuQuestion, set_icon         # noqa: E402
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -63,8 +64,9 @@ class App(ctk.CTk):
     """Main application window — header with inline tab switcher, no CTkTabview."""
 
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(className=menu_entry.WM_CLASS)
 
+        set_icon(self)
         self.title(f"BOX3D v{_VERSION} — Desktop")
         self._restore_size()
         self.minsize(1120, 640)
@@ -78,6 +80,18 @@ class App(ctk.CTk):
         self._build_content()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._fix_text_keys()
+
+    def offer_menu_entry(self) -> None:
+        """Linux, first start: ask before box3d writes in the menu of the desktop."""
+        if not menu_entry.must_ask(load_config().get("menu_entry") is not None):
+            return
+        answer = MenuQuestion(self).answer()
+        if answer is None:   # Escape: ask again on the next start
+            return
+        if answer and not menu_entry.write_entry(Path(sys.executable)):
+            messagebox.showerror("Menu", f"box3d cannot write this file:\n{menu_entry.entry_file()}")
+            return
+        save_config(load_config() | {"menu_entry": answer})
 
     def _fix_text_keys(self) -> None:
         """On Linux, Tk keeps old habits: Ctrl+A goes to the line start and a paste keeps the selected text."""
@@ -334,6 +348,7 @@ def main() -> None:
     except (ValueError, TypeError):
         fonts.init_scale(1.0)
     app = App()
+    app.after(500, app.offer_menu_entry)
     app.mainloop()
 
 

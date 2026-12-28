@@ -53,6 +53,8 @@ chmod +x box3d-gui-linux-x64
 ./box3d-gui-linux-x64
 ```
 
+The window asks if you want box3d in the application menu. Click **Add** to start it from there, with its icon.
+
 On the first start, box3d makes the folders `data/` and `profiles/` next to the program.
 
 ---
@@ -163,6 +165,10 @@ You need Python 3.11 or newer, and ImageMagick 6.9 or 7.
    cd box3d
    pip install -e ".[gui]"
    ```
+
+   The window needs Tk, which is not a pip package. On Linux, install `python3-tk` (Debian, Ubuntu) or
+   `python3-tkinter` (Fedora). On Fedora Atomic systems such as Bazzite, use the program from the
+   [Releases page](https://github.com/RtaSistemas/box3d/releases): it includes everything.
 
 3. Start the program:
 

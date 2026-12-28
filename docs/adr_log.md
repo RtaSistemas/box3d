@@ -27,6 +27,7 @@ Each record tells you the problem, the decision and the result.
 | [020](#adr-020-a-setup-belongs-to-the-position-of-a-button) | A setup belongs to the position of a button | In use |
 | [021](#adr-021-the-engine-gives-colors-as-numbers) | The engine gives colors as numbers | In use |
 | [022](#adr-022-ask-before-a-picture-replaces-a-file-of-the-user) | Ask before a picture replaces a file of the user | In use |
+| [023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question) | box3d adds itself to the Linux menu, after a question | In use |
 
 ---
 
@@ -453,3 +454,21 @@ folder was one of their folders, the new pictures replaced these files without a
 
 - `_Batch.replaces()` gives the names of the folders. The window and the command line decide what to do.
 - box3d does not compare each file name. A different extension also gets the question.
+
+---
+
+## ADR-023: box3d adds itself to the Linux menu, after a question
+
+**Date:** 2026-12
+
+**Problem.** A Windows program contains its icon. A Linux program cannot. The menu, the taskbar and the file manager take
+the icon from a `.desktop` file, which must be in a folder of the user, outside the folder of box3d.
+
+**Decision.**
+
+- The window asks on the first start. Without a "yes", box3d writes nothing outside its folder.
+- Only the Linux program from the Releases page asks. The source version has no fixed program to start.
+- If the user moves the program, the next start corrects the entry without a question.
+- If the user deletes the entry, box3d does not make it again.
+
+**Result.** `gui/menu_entry.py` writes two files: the entry and the icon. An installer or a package is not necessary.
