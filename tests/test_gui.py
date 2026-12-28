@@ -1294,7 +1294,7 @@ class TestControl:
         tab._start_render()
         assert not tab._rendering and dialogs == ["Output directory cannot be empty."]
 
-    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path):
+    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path, monkeypatch):
         marquee = tmp_path / "marquees" / "a.webp"
         shutil.copy(ASSETS / "marquee.webp", marquee)
         before = marquee.read_bytes()
@@ -1310,7 +1310,8 @@ class TestControl:
         assert len(replace.asked) == 2 and marquee.read_bytes() != before
         # Also a folder that this type does not use
         replace.value = None
-        tab._form.output.set(tab._art_vars["disc"].get())
+        monkeypatch.setitem(tab.inputs, "discs", tkinter.StringVar(value=str(tmp_path / "discs")))
+        tab._form.output.set(str(tmp_path / "discs"))
         tab._start_render()
         assert not tab._rendering and replace.asked[-1] == "discs"
 
