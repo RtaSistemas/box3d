@@ -393,6 +393,12 @@ def _marquees_dir(args: argparse.Namespace) -> Path:
     return Path(args.marquees_dir) if args.marquees_dir else _DATA / "inputs" / "marquees"
 
 
+def _input_folders(args: argparse.Namespace) -> dict[str, Path]:
+    """All folders with files of the user, also those that the command does not read."""
+    return {name: Path(getattr(args, f"{name}_dir", None) or _DATA / "inputs" / name)
+            for name in ("marquees", "spines", "labels", "discs", "screenshots")}
+
+
 def cmd_render(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     try:
         profile = registry.get(args.profile)
@@ -555,9 +561,13 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
 
 def _run(args: argparse.Namespace, pipeline: RenderPipeline | MixPipeline | GamepadPipeline) -> int:
     """Render one cover (--test) or all of them.  Returns the exit code."""
-    from core.pipeline import write_atomic
+    from core.pipeline import inputs_at, write_atomic
 
     output_dir = pipeline.output_dir
+    if names := inputs_at(output_dir, _input_folders(args)):
+        log.error("The output directory is the directory of the %s: the new pictures would replace these files. "
+                  "Choose a different --output: %s", " and ".join(names), output_dir)
+        return 1
     if args.test is not None:
         target = output_dir / f"box3d-test.{args.output_format}"
         try:

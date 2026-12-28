@@ -249,11 +249,9 @@ class TestMixPipeline:
         report = pipeline(folders, registry, names=names).run()
         assert not report.total and "needs a box" in report.errors[0]
 
-    @pytest.mark.parametrize("out, text", [
-        ("covers/new", "outside the covers"), ("marquees", "replace the marquees"), ("screens", "replace the screenshots")])
-    def test_the_output_never_replaces_the_inputs(self, folders, registry, out, text):
-        report = pipeline(folders, registry, out=out).run()
-        assert not report.total and len(report.errors) == 1 and text in report.errors[0]
+    def test_the_output_is_never_in_the_covers(self, folders, registry):
+        report = pipeline(folders, registry, out="covers/new").run()
+        assert not report.total and len(report.errors) == 1 and "outside the covers" in report.errors[0]
 
     def test_a_missing_folder_is_only_a_warning(self, folders, registry, caplog):
         report = pipeline(folders, registry, names=["snes"], screens="nowhere").run()

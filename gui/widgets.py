@@ -575,9 +575,14 @@ class Question(ctk.CTkFrame):
         self.buttons: dict[str, ctk.CTkButton] = {}
         ctk.CTkLabel(self, text=title, font=F(15, "bold"), text_color=_TEXT,
                      wraplength=440).pack(anchor="w", padx=28, pady=(24, 4))
-        ctk.CTkLabel(self, text=text, font=F(13), text_color=_DIM).pack(anchor="w", padx=28)
-        self.bind("<Escape>", lambda _e: self._close(None))
+        ctk.CTkLabel(self, text=text, font=F(13), text_color=_DIM, justify="left",
+                     wraplength=520).pack(anchor="w", padx=28)
+        self._key("<Escape>", None)
         self.place(relx=.5, rely=.5, anchor="center")
+
+    def _key(self, key: str, answer: bool | None) -> None:
+        # CTkFrame.bind() takes only the events of its canvas; the keys go to the frame, which has the focus.
+        tk.Misc.bind(self, key, lambda _e: self._close(answer))
 
     def _close(self, answer: bool | str | None) -> None:
         self._answer = answer
@@ -603,7 +608,25 @@ class SaveQuestion(Question):
             look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
             self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
             self.buttons[text].pack(side="left", padx=(8, 0))
-        self.bind("<Return>", lambda _e: self._close(True))
+        self._key("<Return>", True)
+
+
+class ReplaceQuestion(Question):
+    """Write the pictures over files of the user?  ``True``: replace them."""
+
+    def __init__(self, parent: tk.Misc, name: str, folder: Path) -> None:
+        super().__init__(parent, f"Replace your {name}?",
+                         f"The output folder is also the folder of your {name}:\n{folder}\n\n"
+                         "The new pictures have the same names as these files. You cannot get the files back.")
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(24, 22))
+        self.buttons["Replace"] = button(line, "Replace the files", lambda: self._close(True), height=30,
+                                         text_color=_ERROR)
+        self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
+                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+        for choice in self.buttons.values():
+            choice.pack(side="left", padx=(8, 0))
+        self._key("<Return>", None)
 
 
 class TypeQuestion(Question):

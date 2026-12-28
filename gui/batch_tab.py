@@ -324,6 +324,8 @@ class BatchTab:
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
+        if not self._dry_var.get() and not self._control.may_write([pipeline.output_dir]):
+            return
 
         self._rendering   = True
         self._last_output = pipeline.output_dir

@@ -14,7 +14,7 @@ import os
 import queue
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -33,7 +33,7 @@ from core.models import (                            # noqa: E402
     WARP_KERNELS, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
-    RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
+    RenderPipeline, check_covers, inputs_at, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
 )
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
@@ -48,8 +48,8 @@ from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
-    Choice, ColorField, CoverList, PreviewPane, ValueSlider, browse_folder, button, count_covers, dropdown, fitted,
-    path_row, row, section, set_active, show_file, switch, switches,
+    Choice, ColorField, CoverList, PreviewPane, ReplaceQuestion, ValueSlider, browse_folder, button, count_covers,
+    dropdown, fitted, path_row, row, section, set_active, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
@@ -147,6 +147,9 @@ class ControlTab:
         self._art_vars     = {"box":       text(value=str(_DATA / "inputs" / "spines")),
                               "cartridge": text(value=str(_DATA / "inputs" / "labels")),
                               "disc":      text(value=str(_DATA / "inputs" / "discs"))}
+        # All folders with files of the user; the Mix tab adds the one with the screenshots.
+        self.inputs        = {"marquees": self._marquees_var, "spines": self._art_vars["box"],
+                              "labels":   self._art_vars["cartridge"], "discs": self._art_vars["disc"]}
         self._names_var    = text()
 
         self._format_var      = text(value="webp")
@@ -414,6 +417,15 @@ class ControlTab:
     def folders(self) -> tuple[str, str]:
         """The folders of the covers and of the marquees, as typed."""
         return self._covers_var.get().strip(), self._marquees_var.get().strip()
+
+    def may_write(self, outputs: Iterable[Path]) -> bool:
+        """Ask the user before a batch replaces files in one of the ``inputs``."""
+        folders = {name: Path(text) for name, var in self.inputs.items() if (text := var.get().strip())}
+        for output in outputs:
+            if (names := inputs_at(output, folders)) and not ReplaceQuestion(
+                    self._parent, " and ".join(names), output).answer():
+                return False
+        return True
 
     def form(self, kind: str) -> Form:
         return self._forms[kind]
@@ -895,6 +907,8 @@ class ControlTab:
                                  "Choose a different output folder for each type.")
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
+            return
+        if not self._dry_var.get() and not self.may_write([p.output_dir for p in pipelines.values()]):
             return
 
         self._making         = list(pipelines)

@@ -287,6 +287,17 @@ def _is_current(output: Path, cover: Path) -> bool:
         return False
 
 
+def inputs_at(output_dir: Path, folders: dict[str, Path]) -> list[str]:
+    """
+    Names of the *folders* with files of the user that are *output_dir*.
+
+    A finished picture has the name of its cover, as a marquee or a label has: there it
+    replaces the file of the user.  The caller refuses the folder, or asks first.
+    """
+    output = output_dir.resolve()
+    return [name for name, folder in folders.items() if folder.resolve() == output]
+
+
 def _stem(cover: Path, covers_dir: Path) -> str:
     """Name of a cover in the results: its path in *covers_dir* without the extension."""
     return str(cover.relative_to(covers_dir).with_suffix(""))
@@ -973,11 +984,7 @@ class MixPipeline(_Batch):
         if not kinds or len(set(kinds)) < len(kinds):
             problems.append("A mix needs a box, or a cartridge or a disc, or a box with one of the two")
         for name, folder in (("marquees", self.marquees_dir), ("screenshots", self.screenshots_dir)):
-            if folder is None:
-                continue
-            if folder.resolve() == self.output_dir.resolve():
-                problems.append(f"The mixes would replace the {name}: choose a different output directory")
-            elif not folder.is_dir():
+            if folder is not None and not folder.is_dir():
                 log.warning("The folder for the %s was not found: %s", name, folder)
         for piece in self.pieces:
             problems += piece._validate()
@@ -1054,11 +1061,8 @@ class GamepadPipeline(_Batch):
 
     def _validate(self) -> list[str]:
         problems = super()._validate()
-        if self.marquees_dir is not None:
-            if self.marquees_dir.resolve() == self.output_dir.resolve():
-                problems.append("The pictures would replace the marquees: choose a different output directory")
-            elif not self.marquees_dir.is_dir():
-                log.warning("Marquees directory not found: %s — the titles are used", self.marquees_dir)
+        if self.marquees_dir is not None and not self.marquees_dir.is_dir():
+            log.warning("Marquees directory not found: %s — the titles are used", self.marquees_dir)
         font = self.options.title_font
         if font is not None and not _is_font(font):
             problems.append(f"--title-font: not a TTF or OTF font file: {font}")

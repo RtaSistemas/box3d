@@ -2759,6 +2759,41 @@ class TestFilesInSubfolders:
         assert (again.succeeded, again.skipped) == (1, 3)
 
 
+class TestOutputOverTheInputs:
+    """A finished picture has the name of its cover: in the folder of the marquees it replaced the marquee."""
+
+    COMMANDS = {"render": ("render", "-p", "dvd"), "mix": ("mix", "--box", "dvd"),
+                "gamepad": ("gamepad", "-p", "ps4", "--system", "X", "--no-marquee")}
+
+    @pytest.fixture
+    def run(self, tmp_path, monkeypatch):
+        import shutil
+        from cli import main as cli
+        inputs = tmp_path / "inputs"
+        for name in ("covers", "marquees", "spines", "labels", "discs", "screenshots", "mine"):
+            (inputs / name).mkdir(parents=True)
+            shutil.copy(ASSETS / "cover.webp", inputs / name / "Game.webp")
+        (inputs / "setups.csv").write_text("system,dpad\nX,Move\n")
+        monkeypatch.setattr(cli, "_DATA", tmp_path)
+        registry = ProfileRegistry(PROFILES).load()
+
+        def run(command, folder, *more):
+            args = cli.build_parser().parse_args([*self.COMMANDS[command], "-o", str(inputs / folder), *more])
+            code = getattr(cli, f"cmd_{command}")(args, registry)
+            return code, (inputs / folder / "Game.webp").read_bytes() == (ASSETS / "cover.webp").read_bytes()
+        return run
+
+    @pytest.mark.parametrize("command", list(COMMANDS))
+    @pytest.mark.parametrize("folder", ["marquees", "spines", "labels", "discs", "screenshots"])
+    def test_the_command_line_refuses_it(self, run, caplog, command, folder):
+        assert run(command, folder) == (1, True)
+        assert f"the directory of the {folder}" in caplog.text
+
+    def test_the_folders_of_the_options(self, run, tmp_path):
+        assert run("render", "mine", "--marquees-dir", str(tmp_path / "inputs" / "covers" / ".." / "mine")) == (1, True)
+        assert run("render", "mine") == (0, False)   # a folder that is no input
+
+
 class TestRealSpines:
     """A picture of the complete spine takes the place of the blurred cover and of the logos."""
 

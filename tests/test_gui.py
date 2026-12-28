@@ -56,6 +56,16 @@ def dialogs(monkeypatch):
     return shown
 
 
+@pytest.fixture
+def replace(monkeypatch):
+    """What the user answers to "Replace your marquees?"."""
+    import gui.control_tab as control
+    box = SimpleNamespace(value=None, asked=[])
+    monkeypatch.setattr(control, "ReplaceQuestion", lambda parent, name, folder: SimpleNamespace(
+        answer=lambda: box.asked.append(name) or box.value))
+    return box
+
+
 def wait(app, done, seconds=30):
     end = time.monotonic() + seconds
     while not done():
@@ -1261,6 +1271,42 @@ class TestControl:
         tab._start_render()
         assert not tab._rendering and dialogs == ["Output directory cannot be empty."]
 
+    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path):
+        marquee = tmp_path / "marquees" / "a.webp"
+        shutil.copy(ASSETS / "marquee.webp", marquee)
+        before = marquee.read_bytes()
+        tab._form.output.set(str(tmp_path / "marquees"))
+        tab._start_render()
+        assert not tab._rendering and replace.asked == ["marquees"] and marquee.read_bytes() == before
+        tab._dry_var.set(True)   # writes nothing: no question
+        self.render(app, tab)
+        assert len(replace.asked) == 1 and marquee.read_bytes() == before
+        tab._dry_var.set(False)
+        replace.value = True
+        self.render(app, tab)
+        assert len(replace.asked) == 2 and marquee.read_bytes() != before
+        # Also a folder that this type does not use
+        replace.value = None
+        tab._form.output.set(tab._art_vars["disc"].get())
+        tab._start_render()
+        assert not tab._rendering and replace.asked[-1] == "discs"
+
+    def test_the_question_cancels_by_default(self, app, tab, tmp_path):
+        from gui.widgets import ReplaceQuestion
+
+        def answer(act):
+            question = ReplaceQuestion(tab._parent, "marquees", tmp_path)
+            app.after(100, lambda: act(question))
+            late = app.after(5000, lambda: question._close("late"))
+            try:
+                return question.answer()
+            finally:
+                app.after_cancel(late)
+        assert answer(lambda q: q.event_generate("<Return>")) is None
+        assert answer(lambda q: q.event_generate("<Escape>")) is None
+        assert answer(lambda q: q.buttons["Cancel"].invoke()) is None
+        assert answer(lambda q: q.buttons["Replace"].invoke()) is True
+
     def test_closing_during_a_render_asks_and_stops_it(self, app, tab, monkeypatch):
         """The batch went on to the end without a window."""
         from tkinter import messagebox
@@ -1444,6 +1490,15 @@ class TestMix:
         change(app, tab)
         tab._start_render()
         assert not tab.busy and text in dialogs[-1]
+
+    @pytest.mark.parametrize("folder", ["marquees", "screens"])
+    def test_a_question_before_files_of_the_user_are_replaced(self, app, tab, replace, tmp_path, folder):
+        tab._output_var.set(str(tmp_path / folder))
+        tab._start_render()
+        assert not tab.busy and replace.asked == [{"screens": "screenshots"}.get(folder, folder)]
+        replace.value = True
+        self.render(app, tab)
+        assert tab._bar.head.cget("text") == "2 ready"
 
     def test_failed_covers_and_retry(self, app, tab, tmp_path):
         good = (tmp_path / "covers" / "b.webp").read_bytes()

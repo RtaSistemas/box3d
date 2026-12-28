@@ -7,6 +7,13 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Corrected
+
+- **box3d could replace your own files.** If the output folder was also the folder of your marquees, spines, labels, discs
+  or screenshots, the new pictures replaced these files without a message. Now the window asks first, and the command line
+  refuses the folder.
+- The Enter key and the Escape key did not operate in the questions of the window.
+
 ---
 
 ## [3.1.0] — 2026-12

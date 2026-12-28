@@ -368,8 +368,6 @@ class TestGamepadPipeline:
         found = pipeline(folders, registry, options=GamepadOptions(title_font=folders / "setups.csv")).run()
         assert "--title-font" in found.errors[0] and not found.total
         made = pipeline(folders, registry)
-        made.output_dir = folders / "marquees"
-        assert "replace the marquees" in made.run().errors[0]
         made.output_dir = folders / "covers"
         assert made.run().errors
 

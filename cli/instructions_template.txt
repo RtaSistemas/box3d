@@ -103,7 +103,8 @@ OPTIONS OF "RENDER"
     -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
     -o, --output <dir>         Folder for the pictures (default: data/output/converted,
                                data/output/cartridges for a cartridge,
-                               or data/output/discs for a disc)
+                               or data/output/discs for a disc). It cannot be the
+                               folder of your covers, marquees or other pictures
         --marquees-dir <dir>   Folder with the game logos (default: data/inputs/marquees)
         --spines-dir <dir>     Folder with pictures of complete spines, for boxes only.
                                A spine has the file name of its cover

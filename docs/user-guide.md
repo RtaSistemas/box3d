@@ -82,6 +82,11 @@ box3d reads WebP, PNG, JPG, BMP and TIFF files. It examines the contents of a fi
 You can also use different folders. Select them in the window, or use `--input`, `--marquees-dir` and `--output`.
 The output folder must be outside the folder with the covers. Thus box3d cannot replace a cover.
 
+Do not use the folder of your marquees, spines, labels, discs or screenshots as the output folder. The new pictures have
+the same names as your files, and replace them. The window asks before it does this. The command line refuses the folder.
+
+![The window asks before it replaces your marquees](images/gui-replace.webp)
+
 ---
 
 ## 3. Use the window
@@ -880,6 +885,7 @@ These options are the same as for `box3d render`. Most of them apply to the piec
 | "Profile … not found" | Enter `box3d profiles list`. Use a name from this list |
 | A profile is not in the list | Enter `box3d profiles validate`. The message shows the cause |
 | "The output directory must be outside the covers directory" | Select a different output folder |
+| "The output directory is the directory of the marquees" | The new pictures would replace your files. Use a different `--output` |
 | The game logo is not on the spine | The file names are different. The logo and the cover must have the same name |
 | The title is not on the spine | The game has a logo, or the font does not have the characters. Use `--title-font` |
 | The cover looks too wide or too narrow | Use `--cover-fit crop` |
