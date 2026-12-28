@@ -10,7 +10,7 @@ The entries for version 3.0.7RC and older keep their initial text.
 ### Added
 
 - **Pictures of the controls.** The new **Gamepad** tab and `box3d gamepad` make one picture for each game with the
-  action of each button. You select the controller: Xbox 360, PS4, 8BitDo Pro 3, or an arcade
+  action of each button. You select the controller: Xbox 360, PS4, 8BitDo Pro 3, 8BitDo M30, or an arcade
   stick with a lever and direction buttons. The marquee is at the top, and the
   bottom can show the cartridge, the disc or the 3D box.
 - The actions are in one file, `data/inputs/setups.csv`: a setup for the system, and own setups for the games that need

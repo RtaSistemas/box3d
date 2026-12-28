@@ -192,8 +192,8 @@ OPTIONS OF "MIX"
 OPTIONS OF "GAMEPAD"
 --------------------
 
-    -p, --controller <name>    xbox360, ps4, 8bitdo-pro3 or
-                               arcade-stick (necessary)
+    -p, --controller <name>    xbox360, ps4, 8bitdo-pro3,
+                               8bitdo-m30 or arcade-stick (necessary)
         --system <name>        System of the games, for example "Super Nintendo"
         --setups <file>        CSV file with the action of each button
                                (default: data/inputs/setups.csv)

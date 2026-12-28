@@ -583,13 +583,14 @@ box3d gamepad --controller 8bitdo-pro3 --system "Super Nintendo"
 box3d gamepad --controller arcade-stick --system "Neo Geo" --box mvs
 ```
 
-![Four pictures: Xbox 360, PS4, 8BitDo Pro 3 and an arcade stick that uses only some buttons](images/gamepad.webp)
+![Six pictures: Xbox 360, PS4, 8BitDo Pro 3, 8BitDo M30, an arcade stick, and a game that uses only some buttons](images/gamepad.webp)
 
 - Each picture is 1920 × 1080 pixels with a **Size** of 100 %, and its background is dark.
 - `--cartridge`, `--disc` and `--box` put one piece at the bottom. You can use only one of the three.
 - Without a marquee, the picture shows the title of the game. `--no-marquee` leaves the two out.
 - A long text becomes smaller. Short texts are easier to read.
 - The font has the letters of the European languages. For other letters, use `--title-font`.
+- The 8BitDo M30 has six buttons at the front. Z uses the text of `l1`, C the text of `r1`, L the text of `l2` and R the text of `r2`.
 - The arcade stick has a lever and four direction buttons. Write a text only for the one that you use. The other stays gray.
 - To add a different controller, refer to the [profile guide](profiles.md#7-add-a-gamepad).
 
@@ -793,7 +794,7 @@ Give a maximum of one of `--box`, `--cartridge` and `--disc`.
 
 | Option | Function | Default |
 |---|---|---|
-| `-p`, `--controller <name>` | Drawing of the gamepad: `xbox360`, `ps4`, `8bitdo-pro3` or `arcade-stick` (necessary) | |
+| `-p`, `--controller <name>` | Drawing of the gamepad: `xbox360`, `ps4`, `8bitdo-pro3`, `8bitdo-m30` or `arcade-stick` (necessary) | |
 | `--system <name>` | System of the games. It selects the lines of the setups file, and the picture shows it | |
 | `--setups <file>` | CSV file with the action of each button | `data/inputs/setups.csv` |
 | `-o`, `--output <dir>` | Folder for the pictures | `data/output/gamepads` |

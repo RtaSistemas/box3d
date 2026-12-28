@@ -213,6 +213,7 @@ def gamepad() -> Image:
 system,game,dpad,left_stick,l3,right_stick,r3,button_bottom,button_right,button_left,button_top,l1,r1,l2,r2,l4,r4,select,start
 Super Nintendo,,Move,Move,Crouch,Look around,Center view,Jump,Special power,Attack,Throw,Previous weapon,Next weapon,Aim,Fire,Quick save,Quick load,Map,Pause
 Neo Geo,,,Move,,,,Jump,Run,Attack,,,,,,,,,Pause
+Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch,Heavy kick,Throw,Taunt,,,Mode,Pause
 """)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -237,7 +238,9 @@ Neo Geo,,,Move,,,,Jump,Run,Attack,,,,,,,,,Pause
             ("Xbox 360", "--controller xbox360 --cartridge snes-cart", draw("xbox360", "Super Nintendo", "snes-cart")),
             ("PS4", "--controller ps4 --box snes", draw("ps4", "Super Nintendo", "snes")),
             ("8BitDo Pro 3", "--controller 8bitdo-pro3 --disc cd-disc", draw("8bitdo-pro3", "Super Nintendo", "cd-disc")),
-            ("Arcade Stick", "Only some buttons, no marquee: --controller arcade-stick", draw("arcade-stick", "Neo Geo", marquee=False)),
+            ("8BitDo M30", "--controller 8bitdo-m30 --cartridge mega-cart", draw("8bitdo-m30", "Mega Drive", "mega-cart")),
+            ("Arcade Stick", "--controller arcade-stick --box mvs", draw("arcade-stick", "Neo Geo", "mvs")),
+            ("Only some buttons", "The others stay gray. No marquee: the title", draw("xbox360", "Neo Geo", marquee=False)),
         ], width=800, height=450, columns=2)
 
 

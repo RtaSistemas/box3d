@@ -217,7 +217,8 @@ The program with windows is box3d-gui. It also has the profile editor.
         "gamepad", parents=[shared, pieces],
         help="Make one picture for each game with what each button of a gamepad does")
     gamepad_p.add_argument("--controller", "-p", required=True, metavar="NAME",
-                           help="Drawing of the gamepad: xbox360, ps4, 8bitdo-pro3 or arcade-stick (see: box3d profiles list)")
+                           help="Drawing of the gamepad: xbox360, ps4, 8bitdo-pro3, 8bitdo-m30 or arcade-stick "
+                                "(see: box3d profiles list)")
     gamepad_p.add_argument("--system", default="", metavar="NAME",
                            help="Name of the system, for example \"Super Nintendo\". It selects the lines of the "
                                 "setups file and is in the corner of the picture")

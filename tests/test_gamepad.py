@@ -97,10 +97,10 @@ class TestSetups:
 class TestGamepadFolders:
 
     def test_the_included_gamepads(self, registry):
-        assert set(registry.gamepads) == {"xbox360", "ps4", "8bitdo-pro3", "arcade-stick"} and not registry.skipped
+        assert set(registry.gamepads) == {"xbox360", "ps4", "8bitdo-pro3", "8bitdo-m30", "arcade-stick"} and not registry.skipped
         assert not set(registry.gamepads) & set(registry.names())
         for gamepad in registry.gamepads.values():
-            assert set(BUTTONS) - set(gamepad.buttons) <= {"l4", "r4", "l3", "r3", "right_stick"}
+            assert set(BUTTONS) - set(gamepad.buttons) <= {"l4", "r4", "l3", "r3", "left_stick", "right_stick"}
             base, sides = load(gamepad.picture()), {-1: [], 1: []}
             for name, button in gamepad.buttons.items():
                 light = load(gamepad.picture(name))
@@ -129,7 +129,7 @@ class TestGamepadFolders:
         change(data)
         path.write_text(json.dumps(data))
         found = ProfileRegistry(tmp_path).load()
-        assert set(found.gamepads) == {"xbox360", "8bitdo-pro3", "arcade-stick"} and text in found.skipped["ps4"]
+        assert set(found.gamepads) == {"xbox360", "8bitdo-pro3", "8bitdo-m30", "arcade-stick"} and text in found.skipped["ps4"]
 
     def test_profiles_list_shows_them(self, registry, capsys):
         cmd_profiles_list(registry)
@@ -264,7 +264,7 @@ class TestGamepadPipeline:
         assert {p.name for p in (folders / "out").iterdir()} == {"own.webp", "other.webp"}
         assert load(folders / "out" / "own.webp").size == (1920, 1080)
 
-    @pytest.mark.parametrize("gamepad", ["xbox360", "ps4", "8bitdo-pro3", "arcade-stick"])
+    @pytest.mark.parametrize("gamepad", ["xbox360", "ps4", "8bitdo-pro3", "8bitdo-m30", "arcade-stick"])
     def test_only_the_used_buttons_are_on(self, folders, registry, gamepad):
         a     = draw(folders, registry, gamepad)                       # one button: "Fire"
         empty = draw(folders, registry, gamepad, setups=Setups("system,dpad\nother,x\n"))

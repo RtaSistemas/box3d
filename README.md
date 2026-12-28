@@ -105,7 +105,7 @@ Make it in the **Mix** tab, or with `box3d mix`. The [user guide](docs/user-guid
 A picture of the controls shows what each button does in a game. Select your controller and write the actions in the
 **Gamepad** tab, or in a spreadsheet program. The [user guide](docs/user-guide.md#make-a-picture-of-the-controls) tells you how.
 
-![Pictures of the controls with an Xbox 360, a PS4 and an 8BitDo controller, and an arcade stick](docs/images/gamepad.webp)
+![Pictures of the controls with an Xbox 360, a PS4 and two 8BitDo controllers, and an arcade stick](docs/images/gamepad.webp)
 
 ---
 
