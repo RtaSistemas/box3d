@@ -139,7 +139,7 @@ The program with windows is box3d-gui. It also has the profile editor.
                              "(default: 100)")
     shared.add_argument("--skip-existing", "-s", action="store_true",
                         help="Skip each cover that already has a picture in the output folder, "
-                             "unless the cover is newer")
+                             "unless the cover, the marquee, the art, the screenshot or the setups file is newer")
     shared.add_argument("--workers", "-w", type=_workers_type, default=4,
                         help="Number of covers to render at the same time, or 'auto' for one per CPU core (default: 4)")
     shared.add_argument("--dry-run", action="store_true",
@@ -556,6 +556,7 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         piece        = pieces[0] if pieces else None,
         marquees_dir = None if args.no_marquee else _marquees_dir(args),
         hotkeys      = hotkeys,
+        setups_file  = setups,
     ))
 
 

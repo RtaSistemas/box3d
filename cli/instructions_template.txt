@@ -116,8 +116,9 @@ OPTIONS OF "RENDER"
     -f, --output-format <fmt>  webp or png (default: webp)
         --size <percent>       100, 75, 50 or 25: width and height of the pictures
                                (default: 100). 50 makes a file of about one third
-    -s, --skip-existing        Skip each cover that already has a box. A cover that
-                               is newer than its box is not skipped
+    -s, --skip-existing        Skip each cover that already has a box. It makes
+                               a box again if its cover, marquee, spine, label
+                               or disc art is newer than the box
 
   Cover and box
     -c, --cover-fit <mode>     stretch, fit or crop (default: set by the profile)

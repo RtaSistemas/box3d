@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -353,6 +354,16 @@ class TestGamepadPipeline:
         report = pipeline(folders, registry, options=options).run()
         assert (report.succeeded, report.skipped) == (1, 1)
         assert pipeline(folders, registry, options=GamepadOptions(dry_run=True)).run().dry == 2
+
+    @pytest.mark.parametrize("file", ["setups.csv", "hotkeys.csv"])
+    def test_skip_existing_sees_new_texts(self, folders, registry, file):
+        def run():
+            return pipeline(folders, registry, options=GamepadOptions(system="SNES", output_size=25, skip_existing=True),
+                            setups_file=folders / "setups.csv").run()
+        assert run().succeeded == 2 and run().skipped == 2
+        (folders / file).touch()
+        os.utime(folders / file, ((folders / "out" / "own.webp").stat().st_mtime + 5,) * 2)
+        assert run().succeeded == 2
 
     def test_covers_without_a_setup_are_a_warning(self, folders, registry, caplog):
         with caplog.at_level(logging.WARNING):

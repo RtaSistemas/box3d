@@ -7,6 +7,12 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Changed
+
+- **Skip existing** and `--skip-existing` make a picture again if its marquee, spine, label, disc art or screenshot is
+  newer. Before, box3d looked only at the cover. A change in the setups or in the hotkeys makes the pictures of the
+  controls again.
+
 ### Corrected
 
 - **box3d could replace your own files.** If the output folder was also the folder of your marquees, spines, labels, discs

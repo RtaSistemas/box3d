@@ -6,6 +6,7 @@ tests/test_mix.py — One picture with all the pieces of a game
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import sys
 from dataclasses import replace
@@ -248,6 +249,15 @@ class TestMixPipeline:
     def test_wrong_pieces(self, folders, registry, names):
         report = pipeline(folders, registry, names=names).run()
         assert not report.total and "needs a box" in report.errors[0]
+
+    @pytest.mark.parametrize("folder, file", [
+        ("screens", "GAME.png"), ("marquees", "game.webp"), ("covers", "Game.webp")])
+    def test_skip_existing_sees_a_new_file(self, folders, registry, folder, file):
+        def run():
+            return pipeline(folders, registry, skip_existing=True).run()
+        assert run().succeeded == 1 and run().skipped == 1
+        os.utime(folders / folder / file, ((folders / "out" / "Game.png").stat().st_mtime + 5,) * 2)
+        assert run().succeeded == 1
 
     def test_the_output_is_never_in_the_covers(self, folders, registry):
         report = pipeline(folders, registry, out="covers/new").run()

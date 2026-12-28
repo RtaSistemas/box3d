@@ -353,7 +353,7 @@ box3d render --profile <name>
   --discs-dir <dir>       Real art that replaces the cover on discs (default: data/inputs/discs)
   --output-format <fmt>   webp | png (default: webp)
   --size <percent>        100 | 75 | 50 | 25: width and height of the finished picture (default: 100)
-  --skip-existing         Skip already-rendered files, except when the cover is newer than its picture
+  --skip-existing         Skip already-rendered files, except when a file of the user in the picture (`_sources()`) is newer
   --dry-run               Validate inputs without rendering
   --test [GAME]           Render one cover to box3d-test.* in the output directory and stop
   --no-rotate             Disable logo rotation on spine

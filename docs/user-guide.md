@@ -279,10 +279,12 @@ is one logo for all these games, for example the logo of the console. box3d keep
 | **Workers** | Covers that box3d renders at the same time. **auto** uses all cores of the processor |
 | **Fit** | For covers with a different shape. **stretch** fills the front, **fit** shows the full cover with bars, **crop** cuts the edges. **auto**: the value of the profile |
 | **Filter** | Method for the perspective. **robidoux** is the most faithful, and **catrom** is the sharpest |
-| **Skip existing** | Keeps the finished pictures. If you replaced a cover, box3d makes its picture again |
+| **Skip existing** | Keeps the finished pictures. If a cover, a marquee, a spine, a label, a disc or a screenshot is newer than the picture, box3d makes this picture again |
 | **Dry run** | Shows the list of covers, but makes no pictures |
 
-After you change the size, an option, a logo, a spine or a label, turn off **Skip existing**. If not, the old pictures stay.
+After you change the size, an option or a profile, turn off **Skip existing**. If not, the old pictures stay.
+box3d looks at the date of each file. Some programs keep an old date when they copy or extract a file: then box3d does not
+see that the file is new. If you remove a file, box3d also keeps the old picture.
 
 **Format**, **Size**, **Workers**, **Filter**, **Skip existing** and **Dry run** are the same for the three types.
 
@@ -382,7 +384,7 @@ action of the bottom button is **A** on the Xbox 360, **✕** on the PS4 and **B
 | **Show in the picture** | Shows the hotkeys at the lower right |
 | **Format**, **Size**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for these pictures |
 
-**Skip existing** does not see a change in a setup or in a hotkey. After a change, set it to off.
+All texts are in one file. After a change in a setup or in a hotkey, **Skip existing** makes all pictures again.
 
 ---
 
@@ -415,8 +417,8 @@ flowchart TD
 - `--test` renders one cover to `box3d-test.webp` in the output folder, then stops.
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
-- `--skip-existing` keeps each box that is in the output folder. If you replace a cover, box3d makes its box again.
-  If you change an option, a logo, a spine or a label, do not use it.
+- `--skip-existing` keeps each box that is in the output folder. If the cover, the marquee, the spine, the
+  label or the disc art is newer than the box, box3d makes the box again. If you change an option or a profile, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -477,7 +479,7 @@ In the window, select **My picture**.
 - The picture can be upright or on its side. box3d turns a picture on its side: the left end goes to the top.
 - `--art logo` does not use your pictures. `--no-spine` shows no artwork. `--blur-radius` and `--darken` do not change it.
 - `--spines-dir` uses a different folder for the spines.
-- If you add spines to finished boxes, do not use `--skip-existing`: it looks only for new covers.
+- If you add spines to finished boxes, `--skip-existing` makes only these boxes again.
 
 ### Game title
 
@@ -761,7 +763,7 @@ Example: `box3d --verbose render -p mvs`.
 | `--plastic-color <RRGGBB>` | Color of the plastic, for cases, cartridges and the ring of a disc | Set by the profile |
 | `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
 | `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
-| `-s`, `--skip-existing` | Skip the covers that have a box | Off |
+| `-s`, `--skip-existing` | Skip the covers that have a box, if no file in it is newer | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no boxes | Off |
 | `--test [GAME]` | Render one cover, then stop | Off |
@@ -810,7 +812,7 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `--size <percent>` | Width and height of the pictures: `100`, `75`, `50` or `25` percent | 100 |
-| `-s`, `--skip-existing` | Skip the covers that have a mix | Off |
+| `-s`, `--skip-existing` | Skip the covers that have a mix, if no file in it is newer | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no mixes | Off |
 | `--test [GAME]` | Render one cover, then stop | Off |
@@ -861,7 +863,7 @@ These options are the same as for `box3d render`. Most of them apply to the piec
 | `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
 | `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
 | `--size <percent>` | Width and height of the pictures: `100`, `75`, `50` or `25` percent | 100 |
-| `-s`, `--skip-existing` | Skip the covers that have a picture. It does not look at the setups | Off |
+| `-s`, `--skip-existing` | Skip the covers that have a picture, if no file in it is newer. A change in the setups file makes all pictures again | Off |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--dry-run` | Show the list, make no pictures | Off |
 | `--test [GAME]` | Render one cover, then stop | Off |

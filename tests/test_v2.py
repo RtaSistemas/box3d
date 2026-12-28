@@ -2758,6 +2758,33 @@ class TestFilesInSubfolders:
         again = run()
         assert (again.succeeded, again.skipped) == (1, 3)
 
+    @pytest.mark.parametrize("name, options, folder, made", [
+        ("dvd",       {},                      "marquees", 1),
+        ("dvd",       {},                      "art",      1),
+        ("dvd",       {"art": "logo"},         "art",      0),   # the picture does not use it
+        ("snes-cart", {},                      "art",      1),
+        ("snes-cart", {"art": "cover"},        "marquees", 0),
+        ("cd-disc",   {},                      "art",      1)])
+    def test_skip_existing_sees_a_new_marquee_and_new_art(self, tmp_path, name, options, folder, made):
+        import os, shutil
+        from core.pipeline import RenderPipeline
+        profile = ProfileRegistry(PROFILES).load().get(name)
+        for sub in ("covers", "marquees", "art"):
+            (tmp_path / sub).mkdir()
+        for game in ("one", "two"):
+            shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{game}.webp")
+
+        def run():
+            return RenderPipeline(profile, tmp_path / "covers", tmp_path / "out",
+                                  RenderOptions(skip_existing=True, output_size=25, **options),
+                                  marquees_dir=tmp_path / "marquees", art_dir=tmp_path / "art").run()
+        assert run().succeeded == 2 and run().skipped == 2
+        new = tmp_path / folder / "one.webp"
+        shutil.copy(ASSETS / "marquee.webp", new)
+        os.utime(new, ((tmp_path / "out" / "one.webp").stat().st_mtime + 5,) * 2)
+        again = run()
+        assert (again.succeeded, again.skipped) == (made, 2 - made)
+
 
 class TestOutputOverTheInputs:
     """A finished picture has the name of its cover: in the folder of the marquees it replaced the marquee."""

@@ -279,10 +279,11 @@ def _find_covers(directory: Path) -> list[Path]:
     )
 
 
-def _is_current(output: Path, cover: Path) -> bool:
-    """True when *output* exists and *cover* was not replaced after it."""
+def _is_current(output: Path, sources: list[Path | None]) -> bool:
+    """True when *output* exists and none of the *sources* was changed after it."""
     try:
-        return output.stat().st_mtime_ns >= cover.stat().st_mtime_ns
+        made = output.stat().st_mtime_ns
+        return all(made >= path.stat().st_mtime_ns for path in sources if path is not None)
     except OSError:
         return False
 
@@ -535,6 +536,10 @@ class _Batch:
     def _draw(self, cover_path: Path) -> Image:
         raise NotImplementedError
 
+    def _sources(self, cover_path: Path) -> list[Path | None]:
+        """The files of the user in the picture of one cover: a newer one makes the picture old."""
+        raise NotImplementedError
+
     def _validate(self) -> list[str]:
         """Return the reasons why the batch cannot start; empty when it can."""
         problems = []
@@ -736,8 +741,8 @@ class _Batch:
             log.info("[DRY-RUN] %s", rel)
             return CoverResult(stem=stem, status="dry", elapsed=0.0)
 
-        if self.options.skip_existing and _is_current(output_path, cover_path):
-            log.info("[SKIP]    %s — already exists", rel)
+        if self.options.skip_existing and _is_current(output_path, self._sources(cover_path)):
+            log.info("[SKIP]    %s — is up to date", rel)
             return CoverResult(stem=stem, status="skip", elapsed=0.0)
 
         try:
@@ -890,6 +895,16 @@ class RenderPipeline(_Batch):
         self._bottom_logo = None if self._skip_fixed_logos else self._load_logo("bottom")
         self._mask   # read once, before the threads need it
 
+    def _shows_logo(self, art: Path | None) -> bool:
+        """True when the marquee or the title is on the piece.  *art*: the real art, which has it already."""
+        return (art is None and not self._skip_game_logo
+                and (self.profile.kind == "box" or self.options.art != "cover"))
+
+    def _sources(self, cover_path: Path) -> list[Path | None]:
+        rel = cover_path.relative_to(self.covers_dir)
+        art = _asset_of(self._art, rel)
+        return [cover_path, art, _asset_of(self._marquees, rel) if self._shows_logo(art) else None]
+
     def _draw(self, cover_path: Path) -> Image:
         """Read one cover with its game logo or title and build the box."""
         from engine.compositor import compose_cover
@@ -898,8 +913,7 @@ class RenderPipeline(_Batch):
         rel           = cover_path.relative_to(self.covers_dir)
         art           = _asset_of(self._art, rel)
         is_spine      = self.profile.kind == "box"   # the art of a box is its spine; other art is in place of the cover
-        with_logo     = (art is None and not self._skip_game_logo   # the real art has it already
-                         and (is_spine or self.options.art != "cover"))
+        with_logo     = self._shows_logo(art)
         try:
             art_img   = _safe_open(art) if art else None
         except Exception as exc:
@@ -999,6 +1013,11 @@ class MixPipeline(_Batch):
         if self.screenshots_dir and without:
             log.warning("%d cover(s) without a screenshot: their pieces go to the center", without)
 
+    def _sources(self, cover_path: Path) -> list[Path | None]:
+        rel = cover_path.relative_to(self.covers_dir)
+        return [*(path for piece in self.pieces for path in piece._sources(cover_path)),
+                _asset_of(self._marquees, rel), _asset_of(self._screenshots, rel)]
+
     def _draw(self, cover_path: Path) -> Image:
         from engine.mix import compose_mix
 
@@ -1029,7 +1048,8 @@ class GamepadPipeline(_Batch):
     ``options.system``.  *piece* is the pipeline of a box, a cartridge or a disc, which is
     drawn below the gamepad with its own options.  Without *marquees_dir* there is no
     marquee; a game that has no marquee there shows its title.  *hotkeys* are the same in
-    all pictures.
+    all pictures.  *setups_file* is where the texts come from: ``skip_existing`` looks at
+    its date and at the one of the hotkeys beside it.
     """
 
     def __init__(
@@ -1043,12 +1063,14 @@ class GamepadPipeline(_Batch):
         marquees_dir: Path | None = None,
         only:         set[str] | None = None,
         hotkeys:      list[Hotkey] | None = None,
+        setups_file:  Path | None = None,
     ) -> None:
         super().__init__(covers_dir, output_dir, options, only)
         self.gamepad      = gamepad
         self.setups       = setups
         self.piece        = piece
         self.marquees_dir = marquees_dir
+        self.setups_file  = setups_file
         # One with a button that this gamepad does not have is not in the picture.
         self.hotkeys      = [hotkey for hotkey in hotkeys or [] if set(hotkey.buttons) <= set(gamepad.buttons)]
         if piece is not None:
@@ -1102,6 +1124,13 @@ class GamepadPipeline(_Batch):
                 light = _safe_open(self.gamepad.picture(button))
                 light.trim()
                 self._lights[button] = light
+
+    def _sources(self, cover_path: Path) -> list[Path | None]:
+        # One file has the texts of all games: after a change in it, all pictures are old.
+        files = (self.setups_file, self.setups_file.with_name(HOTKEYS_FILE)) if self.setups_file else ()
+        return [cover_path, *(self.piece._sources(cover_path) if self.piece else ()),
+                _asset_of(self._marquees, cover_path.relative_to(self.covers_dir)),
+                *(path for path in files if path.is_file())]
 
     def _mark(self, button: str) -> Mark:
         """The small drawing of *button* beside a text."""

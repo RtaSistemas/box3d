@@ -249,7 +249,7 @@ flowchart TD
     B -- Yes --> SKIP([skip])
     B -- No --> C{--dry-run?}
     C -- Yes --> DRY([dry])
-    C -- No --> D{"--skip-existing and<br/>the box exists?"}
+    C -- No --> D{"--skip-existing and the box<br/>is newer than its files?"}
     D -- Yes --> SKIP
     D -- No --> E["Open the cover<br/>_safe_open()"]
     E --> F["Find the game logo or the title"]
