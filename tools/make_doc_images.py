@@ -13,7 +13,9 @@ The screenshots (``gui-*.webp``) are not made here.
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,9 +26,10 @@ from wand.color import Color
 from wand.drawing import Drawing
 from wand.image import Image
 
-from core.models import RenderOptions
-from core.pipeline import _load_mask, load_template
+from core.models import GamepadOptions, RenderOptions
+from core.pipeline import GamepadPipeline, RenderPipeline, _load_mask, load_template
 from core.registry import ProfileRegistry
+from core.setups import Setups
 from engine.compositor import compose_cover
 from engine.mix import compose_mix
 from engine.spine_builder import build_spine
@@ -203,6 +206,39 @@ def mix() -> Image:
             media_scale=scale("switch", "switch-cart"), box=box("switch", logos=(), title="Iron Lion"), media=box("switch-cart", logos=(), cover_fit=None),
             screenshot=shot)),
     ], width=640, height=480, columns=2)
+
+
+def gamepad() -> Image:
+    setups = Setups("""\
+system,game,dpad,left_stick,l3,right_stick,r3,button_bottom,button_right,button_left,button_top,l1,r1,l2,r2,l4,r4,select,start
+Super Nintendo,,Move,Move,Crouch,Look around,Center view,Jump,Special power,Attack,Throw,Previous weapon,Next weapon,Aim,Fire,Quick save,Quick load,Map,Pause
+Super NES,,Move,,,,,Jump,Run,Attack,,,,,,,,,Pause
+""")
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for name, asset in (("covers", "cover.webp"), ("marquees", "marquee.webp")):
+            (root / name).mkdir()
+            shutil.copy(ASSETS / asset, root / name / "Iron Lion.webp")
+
+        def draw(name: str, system: str, piece: str | None = None, marquee: bool = True) -> Image:
+            folders  = root / "covers", root / "out"
+            marquees = root / "marquees"
+            made = GamepadPipeline(
+                REGISTRY.gamepads[name], setups, *folders, GamepadOptions(system=system),
+                piece=RenderPipeline(REGISTRY.get(piece), *folders, RenderOptions(cover_fit="crop"),
+                                     marquees_dir=marquees) if piece else None,
+                marquees_dir=marquees if marquee else root / "covers" / "none")
+            (w, h), data = made.render_preview("Iron Lion.webp")
+            img = Image(width=w, height=h, background=Color("#000000"))
+            img.import_pixels(width=w, height=h, channel_map="RGBA", storage="char", data=data)
+            return img
+
+        return sheet([
+            ("Xbox 360", "--controller xbox360 --cartridge snes-cart", draw("xbox360", "Super Nintendo", "snes-cart")),
+            ("PS4", "--controller ps4 --box snes", draw("ps4", "Super Nintendo", "snes")),
+            ("8BitDo Pro 3", "--controller 8bitdo-pro3 --disc cd-disc", draw("8bitdo-pro3", "Super Nintendo", "cd-disc")),
+            ("Only some buttons, no marquee", "The others stay gray", draw("xbox360", "Super NES", marquee=False)),
+        ], width=800, height=450, columns=2)
 
 
 def options_blur() -> Image:
@@ -419,7 +455,7 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix,
+    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix, "gamepad": gamepad,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "spines": options_spines, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,

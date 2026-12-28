@@ -10,6 +10,7 @@ A profile is the drawing of a box, a cartridge or a disc. This guide tells you h
 4. [Position of the logos](#4-position-of-the-logos)
 5. [Reference for profile.json](#5-reference-for-profilejson)
 6. [Find the cause of a problem](#6-find-the-cause-of-a-problem)
+7. [Add a gamepad](#7-add-a-gamepad)
 
 ---
 
@@ -286,3 +287,50 @@ Enter `box3d profiles validate`. This command shows each profile that box3d cann
 If `template_size` is not the size of `template.png`, box3d also shows a message.
 
 To make a rough template smooth without the window, use `python tools/fix_template_alpha.py <template.png>`.
+
+---
+
+## 7. Add a gamepad
+
+The drawings of the controllers are not profiles, but box3d finds them in the same way. `xbox360`, `ps4` and
+`8bitdo-pro3` are included. To add one, make a folder in `profiles/gamepads/`. No code is necessary:
+
+```
+profiles/gamepads/my-gamepad/
+├── gamepad.json        position, labels and lines of the buttons
+├── base.png            the controller with all buttons gray, with a transparent background
+├── dpad.png            the lit D-pad
+├── button_bottom.png   the lit bottom button
+└── …                   one picture for each button in gamepad.json
+```
+
+All pictures of a folder have the same size. The picture of a button is transparent, but not where the lit button is.
+box3d puts it on `base.png` when a setup uses the button.
+
+```
+{
+  "name": "my-gamepad",
+  "title": "My Gamepad",
+  "position": [480, 240],
+  "buttons": {
+    "dpad": { "line": [[653, 556], [643, 556]] },
+    "button_bottom": { "label": "B", "color": "#e8b93a", "line": [[1228, 613], [1244, 618]] },
+    "l1": { "label": "L1", "line": [[604, 458], [545, 399]] }
+  }
+}
+```
+
+| Field | Function |
+|---|---|
+| `name` | Name on the command line: letters, digits, `-` and `_` |
+| `title` | Name in the window and in the corner of the picture |
+| `position` | Upper left corner of the drawing in the picture of 1920 × 1080 pixels |
+| `buttons` | The buttons of this controller. Use the names from [the setups file](user-guide.md#the-setups-file) |
+| `label` | The text on the button. `triangle`, `circle`, `cross` and `square` are symbols. The D-pad and the sticks need no label |
+| `color` | Color of a round button and of its line |
+| `line` | Points from the button to its text, in pixels of the finished picture |
+
+The last point of `line` sets the height of the text and its side. Left of the center, the text is on the left side.
+From there, box3d draws a horizontal line to the text. Each text needs a height of 50 pixels.
+
+`box3d profiles list` shows the gamepads. `box3d profiles validate` shows the cause of a problem in a folder.

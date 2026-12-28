@@ -1,6 +1,6 @@
 # User manual
 
-This manual tells you how to make 3D boxes, cartridges, discs and mixes with the window and with the command line.
+This manual tells you how to make 3D boxes, cartridges, discs, mixes and pictures of the controls with the window and with the command line.
 It describes each button and each option.
 
 [![Video: the complete guide to box3d](images/video-guide.webp)](videos/box3d-user-guide.mp4)
@@ -33,6 +33,8 @@ It describes each button and each option.
 | Disc art | The real picture that is printed on a disc |
 | Screenshot | A picture of the game while it runs |
 | Mix | One picture with the box, the cartridge or the disc, the marquee and a screenshot of a game |
+| Gamepad | The drawing of a controller, for example `xbox360` |
+| Setup | The action of each button in one game, or in all games of a system |
 | Profile | A drawing of a box, a cartridge or a disc, for example `dvd`, `snes-cart` or `cd-disc` |
 | Template | The picture of the empty box, cartridge or disc in a profile |
 | Render | To make the pictures |
@@ -51,12 +53,14 @@ data/
 │   ├── spines/       your pictures of complete spines (optional)
 │   ├── labels/       your cartridge labels (optional)
 │   ├── discs/        your disc art (optional)
-│   └── screenshots/  your screenshots, for mixes (optional)
+│   ├── screenshots/  your screenshots, for mixes (optional)
+│   └── setups.csv    the actions of the buttons, for the pictures of the controls (optional)
 └── output/
     ├── converted/    the finished boxes
     ├── cartridges/   the finished cartridges
     ├── discs/        the finished discs
     ├── mixes/        the finished mixes
+    ├── gamepads/     the finished pictures of the controls
     └── logs/         reports
 ```
 
@@ -81,11 +85,13 @@ The output folder must be outside the folder with the covers. Thus box3d cannot 
 
 ## 3. Use the window
 
-Start `box3d-gui`. The window has three tabs:
+Start `box3d-gui`. The window has four tabs:
 
 - **Control** makes the boxes, the cartridges and the discs.
 - **Designer** changes and makes profiles. Refer to the [Designer manual](designer-guide.md).
 - **Mix** makes one picture with all the pieces of a game. Refer to [Make a mix](#make-a-mix).
+- **Gamepad** makes one picture with the controls of a game. Refer to
+  [Make a picture of the controls](#make-a-picture-of-the-controls).
 
 ![The Control tab with six numbered areas](images/gui-control.webp)
 
@@ -333,6 +339,42 @@ If a game has no screenshot, its pieces go to the center and become larger.
 
 ![A mix without a screenshot](images/gui-mix-pieces.webp)
 
+### Make a picture of the controls
+
+The **Gamepad** tab makes one picture for each game. It shows a controller and the action of each button.
+
+![The Gamepad tab with the setup of one game](images/gui-gamepad.webp)
+
+1. In the **Control** tab, select the folders for the covers and the marquees. The Gamepad tab uses the same folders.
+2. In the **Gamepad** tab, select a controller.
+3. In **Pieces**, select what the bottom of the picture shows: **Nothing**, **Cartridge**, **Disc** or **3D box**.
+4. In **Setup**, write the name of the system, for example `Super Nintendo`.
+5. Select **All games**. Write the action of each button. This setup is for all games of the system.
+6. If a game is different, click its cover and select **This game**. The fields show the setup of the system.
+   Change them. The game now has its own setup, and the setup of the system does not change.
+7. Click **Start render**. The pictures go to `data/output/gamepads/`.
+
+box3d saves the texts while you write. A button without a text is not used: it stays gray in the picture.
+To remove the setup of a game, make all its fields empty. The game then uses the setup of the system.
+
+You can change the controller at any time. The texts belong to the position of a button and not to its name. Thus the
+action of the bottom button is **A** on the Xbox 360, **✕** on the PS4 and **B** on the 8BitDo.
+
+| Item | Function |
+|---|---|
+| **Setups** | The file with the texts. You can also open it in a spreadsheet program. Refer to [The setups file](#the-setups-file) |
+| **Output** | The folder for the pictures |
+| **All**, **Own setup**, **System setup**, **Failed** | Filters of the list. **own setup** beside a cover shows that the game has its own texts |
+| **Controller** | The drawing |
+| **Marquee** | The logo of the game at the top. A game without a marquee shows its title |
+| **Nothing** / **Cartridge** / **Disc** / **3D box** | The piece at the bottom. It uses its options of the **Control** tab |
+| **Change** | Selects a different profile |
+| **System** | The name of the system. The list shows the systems in the file. The picture shows the name in its corner |
+| **All games** / **This game** | The setup that you see and change |
+| **Format**, **Size**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for these pictures |
+
+**Skip existing** does not see a change in a setup. After a change, set it to off.
+
 ---
 
 ## 4. Use the command line
@@ -340,6 +382,7 @@ If a game has no screenshot, its pieces go to the center and become larger.
 ```bash
 box3d render --profile <name>    # make the boxes, the cartridges or the discs
 box3d mix --box <name>           # make one picture with all the pieces of a game
+box3d gamepad --controller <name> # make one picture with the controls of a game
 box3d check --profile <name>     # examine the covers
 box3d profiles list              # show the profiles
 box3d profiles validate          # find the profiles that have a problem
@@ -529,6 +572,55 @@ box3d mix --box cd --disc cd-disc
 - `--no-marquee` and `--no-screenshot` leave a piece out. `--no-shadow` and `--no-frame` remove the effects.
 - The shadow and the frame are parts of the mix. Thus `--shadow` and `--reflection` are only for `box3d render`.
 
+### Gamepad
+
+This command makes one picture for each game, with the action of each button:
+
+```bash
+box3d gamepad --controller xbox360 --system "Super Nintendo" --cartridge snes-cart
+box3d gamepad --controller ps4 --system "Super Nintendo" --box snes
+box3d gamepad --controller 8bitdo-pro3 --system "Super Nintendo"
+```
+
+![Four pictures: three controllers, and a game that uses only some buttons](images/gamepad.webp)
+
+- Each picture is 1920 × 1080 pixels with a **Size** of 100 %, and its background is dark.
+- `--cartridge`, `--disc` and `--box` put one piece at the bottom. You can use only one of the three.
+- Without a marquee, the picture shows the title of the game. `--no-marquee` leaves the two out.
+- A long text becomes smaller. Short texts are easier to read.
+- The font has the letters of the European languages. For other letters, use `--title-font`.
+- To add a different controller, refer to the [profile guide](profiles.md#7-add-a-gamepad).
+
+### The setups file
+
+The actions of the buttons are in `data/inputs/setups.csv`. The window writes this file, but you can also use a
+spreadsheet program, for example LibreOffice Calc or Excel. The file has one line for each setup:
+
+| system | game | dpad | button_bottom | button_right | start |
+|---|---|---|---|---|---|
+| Super Nintendo | | Move | Jump | Run | Pause |
+| Super Nintendo | Iron Lion (World) | Move | Jump | Special power | Pause |
+
+- `game` is the file name of the cover, without the extension. A line with an empty `game` is for all other games
+  of the system.
+- box3d uses the full line of a game. It does not fill the empty cells with the texts of the system.
+- An empty cell shows that the game does not use the button.
+- One file can contain many systems. `--system`, or the field **System**, selects the lines.
+- The separator can be a comma, a semicolon or a tab. box3d keeps it, and it keeps your own columns.
+- Save the file as CSV, and close it in the other program before you change texts in the window.
+
+These are the names of the columns:
+
+| Column | Button |
+|---|---|
+| `dpad` | D-pad |
+| `left_stick`, `right_stick` | Movement of the sticks |
+| `l3`, `r3` | Press on the sticks |
+| `button_bottom`, `button_right`, `button_left`, `button_top` | The four round buttons, by their position |
+| `l1`, `r1`, `l2`, `r2` | Upper buttons: LB, RB, LT and RT on the Xbox 360 |
+| `l4`, `r4` | Two more upper buttons, only on the 8BitDo |
+| `select`, `start` | The small buttons in the center: BACK and START, or SHARE and OPTIONS |
+
 ### Shadow and reflection
 
 **`--shadow`** and **`--reflection`** make the picture larger. All boxes of one profile keep the same size.
@@ -693,6 +785,56 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | `--dry-run` | Show the list, make no mixes | Off |
 | `--test [GAME]` | Render one cover, then stop | Off |
 
+### `box3d gamepad`
+
+Give a maximum of one of `--box`, `--cartridge` and `--disc`.
+
+| Option | Function | Default |
+|---|---|---|
+| `-p`, `--controller <name>` | Drawing of the gamepad: `xbox360`, `ps4` or `8bitdo-pro3` (necessary) | |
+| `--system <name>` | System of the games. It selects the lines of the setups file, and the picture shows it | |
+| `--setups <file>` | CSV file with the action of each button | `data/inputs/setups.csv` |
+| `-o`, `--output <dir>` | Folder for the pictures | `data/output/gamepads` |
+| `--no-marquee` | No marquee and no title | Off |
+| `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
+| `--spines-dir <dir>` | Folder with pictures of complete spines, for the box | `data/inputs/spines` |
+| `--labels-dir <dir>` | Folder with real labels, for the cartridge | `data/inputs/labels` |
+| `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
+| `--box <profile>` | Box | |
+| `--cartridge <profile>` | Cartridge | |
+| `--disc <profile>` | Disc | |
+| `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
+| `--box-color <RRGGBB>` | Color of the plastic of the box | Set by the profile |
+| `--box-rgb <R,G,B>` | Color of a box without plastic. 0 to 5 for each value | `1,1,1` |
+| `--cartridge-color <RRGGBB>` | Color of the plastic of the cartridge | Set by the profile |
+| `--disc-color <RRGGBB>` | Color of the ring of the disc | Set by the profile |
+
+These options are the same as for `box3d render`. Most of them apply to the piece at the bottom.
+`--title-names`, `--title-font` and `--size` also apply to the picture of the controls:
+
+| Option | Function | Default |
+|---|---|---|
+| `-c`, `--cover-fit <mode>` | `stretch`, `fit` or `crop` | Set by the profile |
+| `-b`, `--blur-radius <n>` | Blur of the background of the spine or label, 0 to 100 | 20 |
+| `-d`, `--darken <n>` | Dark layer on this background, 0 to 255 | Set by the profile, usually 180 |
+| `-l`, `--no-logos` | No logos on the pieces | Off |
+| `--no-game-logo` | No game logo and no title on the pieces | Off |
+| `--no-fixed-logos` | No top and bottom logos on the pieces | Off |
+| `--art <mode>` | `picture`: your picture, or `logo` for a game without one. `logo`: the blurred cover with the logo. `cover`: the cover, for cartridges and discs only | `picture` |
+| `--missing-logo <mode>` | What a game without a marquee shows: `title`, `fallback` or `nothing` | The fallback logo of the profile. The title on a cartridge without one |
+| `--spine-title` | The same as `--missing-logo title` | Off |
+| `--title-names <file>` | `gamelist.xml` or MAME DAT file. Also sets `--missing-logo title` | File names |
+| `--title-font <file>` | TTF or OTF font. Also sets `--missing-logo title` | Barlow Condensed Bold |
+| `--template-opacity <n>` | Strength of the template, 0.0 to 1.0 | 1.0 |
+| `--warp-kernel <name>` | `robidoux` or `catrom` | `robidoux` |
+| `-f`, `--output-format <fmt>` | `webp` or `png` | `webp` |
+| `--size <percent>` | Width and height of the pictures: `100`, `75`, `50` or `25` percent | 100 |
+| `-s`, `--skip-existing` | Skip the covers that have a picture. It does not look at the setups | Off |
+| `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
+| `--dry-run` | Show the list, make no pictures | Off |
+| `--test [GAME]` | Render one cover, then stop | Off |
+
 ### `box3d check`
 
 | Option | Function | Default |
@@ -716,6 +858,8 @@ These options are the same as for `box3d render`. They apply to the box, the car
 | The title is not on the spine | The game has a logo, or the font does not have the characters. Use `--title-font` |
 | The cover looks too wide or too narrow | Use `--cover-fit crop` |
 | The screenshot is not in the mix | The file names are different. The screenshot and the cover must have the same name |
+| The buttons are gray in the picture of the controls | The file has no line for the system. The name in **System** or `--system` and in the file must be the same |
+| "The setups are not saved" | The file is open in a different program. Close it there, and change a text again |
 | The boxes did not change after a new option | Remove `--skip-existing`, or set **Skip existing** to off |
 | "Too many errors: the batch was stopped" | Many covers have an error. Read the log and correct the first one |
 

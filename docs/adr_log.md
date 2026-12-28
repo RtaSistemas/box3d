@@ -24,6 +24,8 @@ Each record tells you the problem, the decision and the result.
 | [017](#adr-017-a-mix-uses-the-finished-pieces) | A mix uses the finished pieces | In use |
 | [018](#adr-018-a-box-can-have-a-real-spine) | A box can have a real spine | In use |
 | [019](#adr-019-one-selection-for-each-part-of-the-picture) | One selection for each part of the picture | In use |
+| [020](#adr-020-a-setup-belongs-to-the-position-of-a-button) | A setup belongs to the position of a button | In use |
+| [021](#adr-021-the-engine-gives-colors-as-numbers) | The engine gives colors as numbers | In use |
 
 ---
 
@@ -386,3 +388,43 @@ itself. Users could not see which option had priority.
 - Cartridges with a high label, for example `switch-cart`, show the cover only after the selection of **Cover**.
 - The old options of the command line continue to operate. `--art` and `--missing-logo` are the same selections.
 - The window reads the switches of older configuration files and changes them to the new selections.
+
+---
+
+## ADR-020: A setup belongs to the position of a button
+
+**Date:** 2026-12
+
+**Problem.** The picture of the controls shows the action of each button. The same collection must work with different
+controllers, and the name of a button changes: the bottom button is A, ✕ or B. Most games of a system have almost the
+same controls, but some are different.
+
+**Decision.**
+
+- The texts use the position of a button (`button_bottom`), and not its name.
+- There are two levels: one setup for the system, and a full setup for a game that needs it. box3d does not mix the two.
+- All setups are in one CSV file, because a spreadsheet program is the fastest way to write many of them.
+- A controller is a folder with a gray drawing, one lit layer for each button, and the lines. Thus a new controller needs
+  no code. The gamepads are not profiles: they have no cover and no options.
+- The piece at the bottom is a finished piece, as in a mix (ADR-017).
+
+**Result.**
+
+- A change of the controller changes no texts.
+- The window and a spreadsheet program can use the same file. box3d keeps the separator and the other columns.
+- The drawings are fixed in size. A setup with buttons that the controller does not have loses nothing.
+
+---
+
+## ADR-021: The engine gives colors as numbers
+
+**Date:** 2026-12
+
+**Problem.** Some pictures of a batch failed with `Unrecognized color string "transparent"`. ImageMagick 6 keeps the
+names of the colors in a list that it changes during a search. A search in another thread can then miss a name.
+
+**Decision.** The engine never gives ImageMagick the name of a color, only values such as `#000000`. It also gives
+`Image()` and `rotate()` a background, because Wand uses the name "transparent" without one.
+
+**Result.** A test records all colors during the render of a box, a cartridge, a disc, a mix and a picture of the
+controls. It fails if one is a name.

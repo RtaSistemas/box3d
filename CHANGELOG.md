@@ -9,6 +9,12 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ### Added
 
+- **Pictures of the controls.** The new **Gamepad** tab and `box3d gamepad` make one picture for each game with the
+  action of each button. You select the controller: Xbox 360, PS4 or 8BitDo Pro 3. The marquee is at the top, and the
+  bottom can show the cartridge, the disc or the 3D box.
+- The actions are in one file, `data/inputs/setups.csv`: a setup for the system, and own setups for the games that need
+  one. You can write them in the window or in a spreadsheet program.
+- You can add the drawing of a different controller to `profiles/gamepads/`, without code.
 - **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
 - **A new disc: `umd-disc`**, for the PSP. The disc is in its plastic shell, with a cap in the center.
 - `real_height` in `profile.json`, and **Real height (mm)** in the **Designer** tab: the height of the real box, cartridge
@@ -19,6 +25,11 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Real proportions in a mix.** The box and its cartridge or disc have their real proportion. Only the very small cards
   are larger, because you must see the label. Your own profiles without `real_height` do not change.
 - The guide shows the boxes, the cartridges and the discs at their real sizes.
+
+### Corrected
+
+- A picture of a large batch could fail with `Unrecognized color string`. This occurred only with ImageMagick 6 and more
+  than one worker.
 
 ---
 
