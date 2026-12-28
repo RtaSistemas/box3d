@@ -22,9 +22,15 @@ import re
 import sys
 from functools import partial
 from pathlib import Path
-from tkinter import messagebox
 
-import customtkinter as ctk
+try:
+    from tkinter import messagebox
+
+    import customtkinter as ctk
+except ImportError as exc:
+    sys.exit(f"The window of box3d cannot start: {exc}.\n"
+             "It needs Tk (package python3-tk or python3-tkinter) and CustomTkinter (pip install \".[gui]\").\n"
+             "The programs on the Releases page include everything: https://github.com/RtaSistemas/box3d/releases")
 
 # ── Path bootstrap (works from both installed package and `python -m`) ────────
 _ROOT = Path(__file__).parent.parent

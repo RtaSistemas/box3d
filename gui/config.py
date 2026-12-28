@@ -25,6 +25,9 @@ def load_config() -> dict:
 def save_config(data: dict) -> None:
     """Write GUI settings to disk; logs but does not raise on failure."""
     try:
-        _CONFIG_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        # A full disk or a crash while writing must not delete the settings.
+        part = _CONFIG_PATH.with_name(_CONFIG_PATH.name + ".tmp")
+        part.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        part.replace(_CONFIG_PATH)
     except Exception as exc:
         log.warning("Config save failed (%s): %s", _CONFIG_PATH, exc)
