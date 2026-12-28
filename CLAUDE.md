@@ -196,7 +196,7 @@ python tests/run_visual_tests.py --covers <dir>   # own covers: <dir>/<profile>/
 | `docs/user-guide.md` | The window, all commands and options, with pictures |
 | `docs/designer-guide.md` | Manual of the Designer tab: steps, all buttons and fields |
 | `docs/profiles.md` | Included profiles, files of a profile, `profile.json` reference |
-| `docs/videos/` | The two videos of the manuals with their subtitles. Each new version of a video adds its full size to the repository |
+| `docs/videos/` | Four videos, one for each tab, with their subtitles. Each new version of a video adds its full size to the repository |
 | `ARCHITECTURE.md` | Layers, flows and mermaid diagrams |
 | `CONTRIBUTING.md` | Tests, rules, how to make a release |
 | `docs/adr_log.md`, `docs/dev_diary.md`, `docs/sprint_log.md`, `docs/ideas.md` | Decisions, lessons, history, ideas |

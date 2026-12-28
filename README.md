@@ -25,9 +25,9 @@ You can use a desktop window or the command line.
 
 ![The Control tab of the desktop window](docs/images/gui-control.webp)
 
-**Videos:** [the complete guide](docs/videos/box3d-user-guide.mp4) and
-[make your own profile](docs/videos/box3d-designer.mp4). They have voice and subtitles in English.
-They show version 3.0.10, thus without the pictures of the controls. The manuals describe the current version.
+**Videos**, one for each tab of the window, with voice and subtitles in English:
+[Control](docs/videos/box3d-1-control.mp4), [Designer](docs/videos/box3d-2-designer.mp4),
+[Mix](docs/videos/box3d-3-mix.mp4) and [Gamepad](docs/videos/box3d-4-gamepad.mp4).
 
 ---
 
@@ -186,8 +186,8 @@ But it also needs the Wand package: `pip install Wand`.
 
 | Document | Contents |
 |---|---|
-| [User manual](docs/user-guide.md) | The window, the commands, all options, solutions to problems. With a [video](docs/videos/box3d-user-guide.mp4) |
-| [Designer manual](docs/designer-guide.md) | How to make your own box, cartridge or disc. With a [video](docs/videos/box3d-designer.mp4) |
+| [User manual](docs/user-guide.md) | The window, the commands, all options, solutions to problems. With three videos |
+| [Designer manual](docs/designer-guide.md) | How to make your own box, cartridge or disc. With a [video](docs/videos/box3d-2-designer.mp4) |
 | [Profile guide](docs/profiles.md) | Included profiles, files of a profile, `profile.json` reference |
 | [Architecture](ARCHITECTURE.md) | How the code operates, with diagrams |
 | [Contributing](CONTRIBUTING.md) | Tests, rules for the code, how to make a release |

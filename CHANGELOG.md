@@ -19,6 +19,7 @@ The entries for version 3.0.7RC and older keep their initial text.
   taskbar have it.
 - **box3d in the application menu of Linux.** On the first start, the window asks if you want this. The entry follows the
   program if you move it.
+- **Four new videos**, one for each tab: Control, Designer, Mix and Gamepad. They replace the two older ones.
 
 ### Changed
 

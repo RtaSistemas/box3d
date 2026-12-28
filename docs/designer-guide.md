@@ -3,10 +3,9 @@
 This manual tells you how to make your own box, cartridge or disc with the **Designer** tab.
 It describes each button and each field.
 
-[![Video: make your own profile with the Designer](images/video-designer.webp)](videos/box3d-designer.mp4)
+[![Video: make your own profile with the Designer](images/video-designer.webp)](videos/box3d-2-designer.mp4)
 
-**[Watch the video](videos/box3d-designer.mp4)** — it shows the steps of this manual, with voice and [subtitles](videos/box3d-designer.srt).
-The video shows version 3.0.10. Only the field **Real height (mm)** and the **Gamepad** tab are not in it.
+**[Watch the video](videos/box3d-2-designer.mp4)** — it shows the steps of this manual, with voice and [subtitles](videos/box3d-2-designer.srt).
 
 **Contents**
 
