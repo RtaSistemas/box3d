@@ -12,7 +12,7 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **16 box types, 12 cartridges and 3 discs.** Each one is a profile. You can make your own profiles.
+- **16 box types, 12 cartridges and 4 discs.** Each one is a profile. You can make your own profiles.
 - **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
 - **Live preview.** The window shows the finished box while you change the options.
@@ -109,7 +109,7 @@ These 12 cartridges are also included. The label shows your picture, the game lo
 
 ![Cartridges for SNES, Super Famicom, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo and TurboGrafx-16](docs/images/cartridges.webp)
 
-These 3 discs are also included: CD, DVD or Blu-ray, and the disc of 80 mm:
+These 4 discs are also included: CD, DVD or Blu-ray, the disc of 80 mm and the UMD:
 
 ![A CD, a DVD and a small disc](docs/images/discs.webp)
 

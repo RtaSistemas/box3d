@@ -170,8 +170,9 @@ def discs() -> Image:
         ("cd-disc", "Cover and marquee", dict(profile="cd-disc", logos=("game",), cover_fit=None)),
         ("dvd-disc", "No marquee: cover", dict(profile="dvd-disc", logos=(), cover_fit=None)),
         ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
+        ("umd-disc", "Cover and marquee", dict(profile="umd-disc", logos=("game",), cover_fit=None)),
         ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
-    ], width=330, height=330)
+    ], width=260, height=260, columns=5)
 
 
 def mix() -> Image:

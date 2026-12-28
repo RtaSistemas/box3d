@@ -10,6 +10,7 @@ The entries for version 3.0.7RC and older keep their initial text.
 ### Added
 
 - **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
+- **A new disc: `umd-disc`**, for the PSP. The disc is in its plastic shell, with a cap in the center.
 
 ---
 

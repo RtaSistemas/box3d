@@ -2996,7 +2996,7 @@ class TestProfileTypes:
     def test_each_type_has_its_folder(self):
         reg = ProfileRegistry(PROFILES).load()
         assert set(reg.names("cartridge")) == set(CARTRIDGES)
-        assert reg.names("disc") == ["cd-disc", "dvd-disc", "mini-disc"]
+        assert reg.names("disc") == TestDiscs.NAMES
         assert sorted(reg.names("box") + reg.names("cartridge") + reg.names("disc")) == reg.names()
         assert all(p.root.parent.name == {"box": "boxes", "cartridge": "cartridges", "disc": "discs"}[p.kind] for p in reg.all())
 
@@ -3085,7 +3085,7 @@ class TestDiscs:
     """A round face with a hole: the marquee, or the cover, or the real art."""
 
     RED, BLUE = (200, 30, 30, 255), (30, 30, 200, 255)
-    NAMES = ["cd-disc", "dvd-disc", "mini-disc"]
+    NAMES = ["cd-disc", "dvd-disc", "mini-disc", "umd-disc"]
 
     def render(self, tmp_path, name="cd-disc", size=(700, 1000), **kwargs):
         from core.pipeline import RenderPipeline, _decode
@@ -3096,7 +3096,7 @@ class TestDiscs:
                               options, marquees_dir=tmp_path / "marquees", **kwargs)
         return pixels(_decode(pipe.render_test()[1], "test")).astype(int)
 
-    @pytest.mark.parametrize("name", NAMES)
+    @pytest.mark.parametrize("name", ["cd-disc", "dvd-disc", "mini-disc"])
     def test_the_disc_is_round_and_has_a_hole(self, tmp_path, name):
         out = self.render(tmp_path, name)
         h, w = out.shape[:2]
@@ -3107,6 +3107,23 @@ class TestDiscs:
         assert 100 < ring[3] < 255 and np.ptp(ring[:3]) < 30            # clear plastic
         # Without the light, the picture is the same on both sides.
         assert abs(out[..., 3] - out[:, ::-1, 3]).max() <= 3 and abs(out[..., 3] - out[::-1, :, 3]).max() <= 3
+
+    def test_the_umd_is_in_a_shell_with_a_cap(self, tmp_path):
+        """The cap has the color of the plastic, and its letters keep their own color."""
+        q     = ProfileRegistry(PROFILES).load().get("umd-disc").geometry.cover_quad
+        x, y  = (q.tl[0] + q.br[0]) // 2, (q.tl[1] + q.br[1]) // 2
+        white = self.render(tmp_path, "umd-disc")
+        green = self.render(tmp_path, "umd-disc", options=RenderOptions(output_format="png", plastic_color="#208030"))
+        assert white[30, 30, 3] == 0 and white[y, x, 3] == 255              # round shell, no hole
+        art = white[y, q.br[0] - 200]
+        assert art[0] > 180 and art[1] < 90                                # the sharp cover
+        cap = y + 200, x
+        assert white[cap][:3].min() > 200 and green[cap][1] > green[cap][0] + 60
+        blue = [img[y - 100:y + 100, x - 250:x + 250] for img in (white, green)]
+        ink  = blue[0][..., 2] > blue[0][..., 0] + 80
+        assert ink.sum() > 5000 and abs(blue[0] - blue[1])[ink].max() <= 40
+        # The cover does not change with the color of the plastic.
+        assert (white[y, q.br[0] - 300:q.br[0] - 100] == green[y, q.br[0] - 300:q.br[0] - 100]).all()
 
     def test_the_marquee_goes_over_every_cover(self, tmp_path):
         """A square cover fits a label, but the hole of a disc would cut its title."""
@@ -3371,7 +3388,7 @@ class TestCartridges:
         ys, xs = np.nonzero((out[..., channel] > 140) & (out[..., rest].max(axis=2) < 90) & (out[..., 3] > 250))
         return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
 
-    @pytest.mark.parametrize("name", ["snes-cart", "n64-cart", "cd-disc", "dvd-disc", "mini-disc"])
+    @pytest.mark.parametrize("name", ["snes-cart", "n64-cart", "cd-disc", "dvd-disc", "mini-disc", "umd-disc"])
     def test_the_fixed_logos_are_in_their_spaces(self, tmp_path, name):
         """Small logos grow to fill the space; the cover behind can be sharp or blurred."""
         pipe = self.pipeline(tmp_path, name, (700, 1000), logo_paths=self.fixed(tmp_path))

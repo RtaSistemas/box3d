@@ -109,8 +109,9 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | `cd-disc` | CD, with a wide clear ring. For example: PlayStation, Saturn, Dreamcast |
 | `dvd-disc` | DVD or Blu-ray, with a small clear ring. For example: PlayStation 2, Wii, Xbox |
 | `mini-disc` | Disc of 80 mm. For example: GameCube |
+| `umd-disc` | UMD in its plastic shell, for the PSP. The cap hides the center of the picture |
 
-![The three discs](images/discs.webp)
+![The four discs](images/discs.webp)
 
 If you change an included profile, box3d does not replace it. A new version of box3d updates only the profiles
 that you did not change.
