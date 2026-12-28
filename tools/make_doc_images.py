@@ -157,6 +157,7 @@ def cartridges() -> Image:
         ("3ds-cart", "--art cover", dict(profile="3ds-cart", art="cover", logos=(), cover=square)),
         ("switch-cart", "--art cover", dict(profile="switch-cart", art="cover", logos=(), cover_fit=None)),
         ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
+        ("tg16-cart", "--art cover", dict(profile="tg16-cart", art="cover", logos=(), cover=square)),
         ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
     ], width=330, height=300, columns=4)
 

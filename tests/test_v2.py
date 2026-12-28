@@ -37,7 +37,7 @@ from engine.spine_builder import build_spine
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
 CARTRIDGES = ("snes-cart", "n64-cart", "nes-cart", "mega-cart", "gb-cart", "gba-cart", "ds-cart", "3ds-cart",
-              "switch-cart", "neogeo-cart")   # profiles without a spine
+              "switch-cart", "neogeo-cart", "tg16-cart")   # profiles without a spine
 
 
 # ===========================================================================
@@ -3210,7 +3210,7 @@ class TestCartridges:
         p = self.profile(name)
         own, red = (pixels(load_template(p, c)).astype(int) for c in (None, "#c02020"))
         mask  = pixels(load(p.mask_path))[..., 0]
-        plain = (mask == 0) & (own[..., 3] == 255)
+        plain = (mask == 0) & (own[..., 3] == 255) & (pixels(load(p.template_path))[..., 0] > 0)   # not the black parts
         for img, color in ((own, p.geometry.plastic_color), (red, "#c02020")):
             asked = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
             assert abs(np.median(img[plain][:, :3], axis=0) - asked).max() < 20
