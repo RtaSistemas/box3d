@@ -35,6 +35,8 @@ The entries for version 3.0.7RC and older keep their initial text.
   or screenshots, the new pictures replaced these files without a message. Now the window asks first, and the command line
   refuses the folder.
 - The Enter key and the Escape key did not operate in the questions of the window.
+- After a successful **Retry failed**, the list stayed on the filter **Failed**, and showed no way back to all covers.
+- The log of the **Gamepad** tab repeated its warning after each change of a text.
 - A full disk while box3d saved its settings could delete all settings of the window.
 - If Tk or CustomTkinter is not installed, the source version of the window now tells you what is missing.
 

@@ -411,7 +411,10 @@ class CoverList(ctk.CTkFrame):
         if self.tree.exists(iid := cover.as_posix()):
             self.tree.item(iid, values=self._texts(cover), tags=self._tag(cover))
         if "error" in (status, before):
+            shown = self._filter
             self._show_filters()
+            if self._filter != shown:   # no cover is left in it: back to all of them
+                self._fill()
 
     def _matches(self, cover: Path, which: str) -> bool:
         return {

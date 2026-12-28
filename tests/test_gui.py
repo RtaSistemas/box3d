@@ -1258,6 +1258,15 @@ class TestControl:
         assert set(self.rows(tab).values()) == {"✓"} and not tab._bar.btn_retry.winfo_manager()
         assert not [label for label in tab._covers._labels if "Failed" in label]
 
+    def test_the_list_shows_all_covers_when_the_last_failed_one_is_ready(self, app, tab):
+        covers = list(tab._covers.marquees)
+        tab._covers.set_result(covers[0], "error")
+        tab._covers._choose_filter("Failed 1")
+        assert len(tab._covers.tree.get_children()) == 1
+        tab._covers.set_result(covers[0], "success")
+        assert len(tab._covers.tree.get_children()) == len(covers) > 1
+        tab._covers.clear_results()
+
     def test_render_this_cover(self, app, tab, tmp_path):
         """Only the chosen cover, for each type that is on, also when "Skip existing" would keep it."""
         out  = tmp_path / "out"
@@ -1755,6 +1764,27 @@ class TestGamepad:
         assert tab._bar.head.cget("text") == "3 covers: 3 pictures" and tab._bar.note.cget("text") == "1920 × 1080 px"
         tab._system_var.set("Saturn")
         assert {tree.set(i, "note") for i in tree.get_children()} == {"no setup"}
+
+    def test_the_log_repeats_no_warning_while_the_user_types(self, app, tab):
+        tab._bar.begin()
+        tab._bar.show_start()
+        tab._warned = ""
+        for text in ("Jump", "Jump high", "Jump higher"):
+            tab._actions["button_top"].set(text)
+            self.settle(app, tab)
+        assert tab._bar.log_box.get("1.0", "end").count("no setup of their own") <= 1
+
+    def test_the_size_can_be_empty_for_a_moment(self, app, tab, monkeypatch):
+        """A list deletes the old text before it writes the new one."""
+        errors = []
+        monkeypatch.setattr(app, "report_callback_exception", lambda *error: errors.append(error))
+        parts = [tab._right]
+        while not (hasattr(parts[0], "_dropdown_callback") and "50 %" in parts[0].cget("values")):
+            parts = parts[1:] + parts[0].winfo_children()
+        box = parts[0]
+        box._dropdown_callback("50 %")
+        self.settle(app, tab)
+        assert not errors and tab._bar.note.cget("text") == "960 × 540 px"
 
     def test_a_setup_for_one_game(self, app, tab, tmp_path):
         from core.pipeline import read_setups
