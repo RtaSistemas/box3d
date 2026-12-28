@@ -15,6 +15,11 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 - **Render this cover**, below the preview of the **Control**, the **Mix** and the **Gamepad** tab: makes only the picture
   of the selected cover again.
+- **A new icon**: the box from the header of the pictures of the controls. The two Windows programs, the window and the
+  taskbar have it.
+- **box3d in the application menu of Linux.** On the first start, the window asks if you want this. The entry follows the
+  program if you move it.
+- **Four new videos**, 43 minutes in total, one for each tab: Control, Designer, Mix and Gamepad. They replace the two older ones.
 
 ### Changed
 
@@ -31,6 +36,10 @@ The entries for version 3.0.7RC and older keep their initial text.
   or screenshots, the new pictures replaced these files without a message. Now the window asks first, and the command line
   refuses the folder.
 - The Enter key and the Escape key did not operate in the questions of the window.
+- After a successful **Retry failed**, the list stayed on the filter **Failed**, and showed no way back to all covers.
+- The log of the **Gamepad** tab repeated its warning after each change of a text.
+- A full disk while box3d saved its settings could delete all settings of the window.
+- If Tk or CustomTkinter is not installed, the source version of the window now tells you what is missing.
 
 ---
 

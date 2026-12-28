@@ -3,16 +3,17 @@
 This manual tells you how to make 3D boxes, cartridges, discs, mixes and pictures of the controls with the window and with the command line.
 It describes each button and each option.
 
-[![Video: the complete guide to box3d](images/video-guide.webp)](videos/box3d-user-guide.mp4)
+There are four videos, one for each tab of the window. They show version 3.1.1, with voice and subtitles.
 
-**[Watch the video](videos/box3d-user-guide.mp4)** — it shows how to use box3d, with voice and
-[subtitles](videos/box3d-user-guide.srt). To make your own box, refer to the [Designer manual](designer-guide.md).
+| | |
+|---|---|
+| [![Video 1: the Control tab](images/video-control.webp)](videos/box3d-1-control.mp4) | [![Video 2: the Designer tab](images/video-designer.webp)](videos/box3d-2-designer.mp4) |
+| **1. [Control](videos/box3d-1-control.mp4)**: from the first start to the finished boxes, cartridges and discs ([subtitles](videos/box3d-1-control.srt)) | **2. [Designer](videos/box3d-2-designer.mp4)**: make your own box, cartridge or disc ([subtitles](videos/box3d-2-designer.srt)) |
+| [![Video 3: the Mix tab](images/video-mix.webp)](videos/box3d-3-mix.mp4) | [![Video 4: the Gamepad tab](images/video-gamepad.webp)](videos/box3d-4-gamepad.mp4) |
+| **3. [Mix](videos/box3d-3-mix.mp4)**: all the pieces of a game in one picture ([subtitles](videos/box3d-3-mix.srt)) | **4. [Gamepad](videos/box3d-4-gamepad.mp4)**: what each button does, in one picture ([subtitles](videos/box3d-4-gamepad.srt)) |
 
-The video shows version 3.0.10. These items are different now:
-
-- The **Gamepad** tab and the button **Render this cover** are new.
-- The folder for the boxes has the name `3dboxes`, and not `converted`.
-- The pieces of a mix have their real proportion.
+The first, the third and the fourth video also show the commands. To make your own box, refer to the
+[Designer manual](designer-guide.md).
 
 **Contents**
 
@@ -128,6 +129,20 @@ Start `box3d-gui`. The window has four tabs:
 At the top of the window, **A-** and **A+** change the size of the text, from 80 % to 150 %. The text beside them
 shows the status, for example **READY** or **DONE (ERRORS)**.
 box3d keeps your folders and your options for the next start.
+
+### The application menu on Linux
+
+A Linux program is one file, and it cannot contain an icon. Thus the file manager shows a general icon for it.
+On the first start, the window asks if you want box3d in the application menu:
+
+- **Add** writes the file `~/.local/share/applications/box3d.desktop` and its icon. The menu and the taskbar then show
+  the icon of box3d.
+- **No** writes nothing. box3d does not ask again.
+
+If you move the program, start it one time from its new folder. box3d then corrects the menu.
+To remove box3d from the menu, delete the file `box3d.desktop`. box3d does not make it again.
+To get the question again, close box3d and change `"menu_entry": false` to `"menu_entry": null` in
+`data/gui_config.json`.
 
 ### Boxes, cartridges and discs
 

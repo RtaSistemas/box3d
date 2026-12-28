@@ -24,6 +24,11 @@ QUICK START
      the cartridges in data/output/cartridges/
      and the discs in data/output/discs/.
 
+  Linux: on the first start, the window asks if you want box3d in the
+  application menu. If you move the program, start it one time from its new
+  folder. To remove it from the menu, delete this file:
+  ~/.local/share/applications/box3d.desktop
+
   To make one picture with all the pieces of a game, use the Mix tab, or:
   box3d mix --box snes --cartridge snes-cart
   Put the screenshots in data/inputs/screenshots/, with the file names of the

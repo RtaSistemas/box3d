@@ -170,7 +170,7 @@ class MixTab(BatchTab):
         missing = sum(path is None for path in self._covers.screenshots.values())
         if missing and self._use["screenshot"].get():
             has, its = ("has", "its") if missing == 1 else ("have", "their")
-            self._bar.log(f"⚠  {count_covers(missing)} {has} no screenshot: {its} pieces go to the center", "warn")
+            self._warn_once(f"⚠  {count_covers(missing)} {has} no screenshot: {its} pieces go to the center")
 
     # =========================================================================
     # Render

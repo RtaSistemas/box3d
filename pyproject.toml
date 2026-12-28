@@ -46,7 +46,7 @@ include = ["core*", "engine*", "cli*", "gui*"]
 
 [tool.setuptools.package-data]
 engine = ["fonts/*"]
-gui    = ["*.webp"]
+gui    = ["*.webp", "icon.*"]
 
 [tool.pytest.ini_options]
 testpaths        = ["tests"]

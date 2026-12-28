@@ -103,6 +103,7 @@ class BatchTab:
         self._timers: dict[str, str] = {}
         self._scan_number     = 0                 # an older scan of the folders is ignored
         self._last_scan: tuple | None = None
+        self._warned          = ""                # last warning about the files
         self._preview_running = False
         self._preview_stale   = False             # something changed while it could not be drawn
 
@@ -254,8 +255,14 @@ class BatchTab:
 
         in_background(self._parent, checked, done, daemon=True)   # a network folder may not answer
 
+    def _warn_once(self, text: str) -> None:
+        """Log *text*, but not again after each new scan of the folders."""
+        if text != self._warned:
+            self._warned = text
+            self._bar.log(text, "warn")
+
     def _show_size(self, *_) -> None:
-        if not self._rendering:
+        if not self._rendering and self._size_var.get():   # the list empties the field before it writes the new value
             w, h = (side * size_percent(self._size_var.get()) // 100 for side in self.CANVAS)
             self._bar.note.configure(text=f"{w} × {h} px")
 
@@ -342,6 +349,7 @@ class BatchTab:
             self._covers.clear_results()
         self._on_status("● RENDERING", _WARN)
         self._bar.begin()
+        self._warned = ""   # the log is empty
         self._bar.offer_retry(0)
         self._bar.log(f"▶  {self._title(pipeline)}  →  {pipeline.output_dir}")
         if only is None:

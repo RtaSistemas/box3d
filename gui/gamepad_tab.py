@@ -424,8 +424,8 @@ class GamepadTab(BatchTab):
         missing = len(self._covers.marquees) - len(self._covers.own)
         if missing:
             has, use = ("has", "it uses") if missing == 1 else ("have", "they use")
-            self._bar.log(f"⚠  {count_covers(missing)} {has} no setup of {'its' if missing == 1 else 'their'} own: " + (
-                f"{use} the one of the system" if self._covers.system_setup else "all buttons are gray"), "warn")
+            self._warn_once(f"⚠  {count_covers(missing)} {has} no setup of {'its' if missing == 1 else 'their'} own: " + (
+                f"{use} the one of the system" if self._covers.system_setup else "all buttons are gray"))
 
     # =========================================================================
     # Render
