@@ -37,7 +37,7 @@ from engine.spine_builder import build_spine
 ASSETS   = ROOT / "tests" / "assets"
 PROFILES = ROOT / "profiles"
 CARTRIDGES = ("snes-cart", "n64-cart", "nes-cart", "mega-cart", "gb-cart", "gba-cart", "ds-cart", "3ds-cart",
-              "switch-cart", "neogeo-cart", "tg16-cart")   # profiles without a spine
+              "switch-cart", "neogeo-cart", "tg16-cart", "sfc-cart")   # profiles without a spine
 
 
 # ===========================================================================

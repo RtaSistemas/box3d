@@ -90,6 +90,7 @@ box3d finds a new folder on the next start. In the window, click **Change**, the
 | Profile | Cartridge |
 |---|---|
 | `snes-cart` | SNES cartridge |
+| `sfc-cart` | Super Famicom cartridge, also for the European SNES |
 | `n64-cart` | Nintendo 64 cartridge |
 | `nes-cart` | NES cartridge |
 | `mega-cart` | Mega Drive cartridge |

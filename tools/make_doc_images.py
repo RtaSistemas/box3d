@@ -147,6 +147,7 @@ def cartridges() -> Image:
         ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
         ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
+        ("sfc-cart", "Cover and marquee", dict(profile="sfc-cart", logos=("game",))),
         ("n64-cart", "--art cover", dict(profile="n64-cart", art="cover", logos=())),
         ("n64-cart", "Cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
         ("nes-cart", "--art cover", dict(profile="nes-cart", art="cover", logos=(), cover_fit=None)),

@@ -5,6 +5,14 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
+
+---
+
 ## [3.0.10] — 2026-12
 
 This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
