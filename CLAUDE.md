@@ -33,7 +33,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/models.py` | Domain dataclasses (`Profile`, `ProfileGeometry`, `SpineLayout` frozen; `RenderOptions` mutable with `__post_init__` validation) |
 | `core/registry.py` | Profile discovery & lazy loading from filesystem |
 | `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
-| `core/setups.py` | `Setups` — actions of the buttons per system and game, as CSV text; pure, `read_setups()` and `save_setup()` in `pipeline.py` touch the file (ADR-020) |
+| `core/setups.py` | `Setups` — actions of the buttons per system and game, as CSV text; pure, `read_setups()` and `save_setup()` in `pipeline.py` touch the file (ADR-020). Also `parse_hotkeys()` for `hotkeys.csv` beside it: maximum four, the same for all games |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
 | `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
@@ -218,7 +218,8 @@ data/
 │   ├── labels/     ← Optional real labels, for cartridges
 │   ├── discs/      ← Optional real art, for discs
 │   ├── screenshots/ ← Optional screenshots, for mixes
-│   └── setups.csv  ← Actions of the buttons, written by the Gamepad tab
+│   ├── setups.csv  ← Actions of the buttons, written by the Gamepad tab
+│   └── hotkeys.csv ← Hotkeys of the emulator, the same for all games
 └── output/
     ├── converted/  ← Rendered 3D box output
     ├── cartridges/ ← Rendered cartridge output
@@ -386,6 +387,7 @@ box3d gamepad --controller <name>   One picture per game with the action of each
   --setups <file>         CSV file (default: data/inputs/setups.csv)
   --output <dir>          Output directory (default: data/output/gamepads)
   --no-marquee            No marquee and no title
+  --no-hotkeys            No hotkeys (hotkeys.csv, beside the setups file)
   Also one of --box, --cartridge, --disc with the color options of mix, and the `shared` options.
 
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers

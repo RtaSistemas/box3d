@@ -79,6 +79,7 @@ def _bootstrap_data_dir() -> None:
             discs/       <- optional per-cover art, for discs
             screenshots/ <- optional per-cover screenshots, for mixes
             setups.csv   <- written by the Gamepad tab
+            hotkeys.csv  <- written by the Gamepad tab
           output/
             converted/   <- rendered 3-D box art written here
             cartridges/  <- rendered cartridges written here

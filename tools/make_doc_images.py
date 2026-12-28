@@ -29,7 +29,7 @@ from wand.image import Image
 from core.models import GamepadOptions, RenderOptions
 from core.pipeline import GamepadPipeline, RenderPipeline, _load_mask, load_template
 from core.registry import ProfileRegistry
-from core.setups import Setups
+from core.setups import Setups, parse_hotkeys
 from engine.compositor import compose_cover
 from engine.mix import compose_mix
 from engine.spine_builder import build_spine
@@ -221,6 +221,8 @@ Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch
             (root / name).mkdir()
             shutil.copy(ASSETS / asset, root / name / "Iron Lion.webp")
 
+        hotkeys = parse_hotkeys("buttons,action\nselect+r1,Save state\nselect+l1,Load state\nselect+start,Exit game\n")
+
         def draw(name: str, system: str, piece: str | None = None, marquee: bool = True) -> Image:
             folders  = root / "covers", root / "out"
             marquees = root / "marquees"
@@ -228,7 +230,7 @@ Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch
                 REGISTRY.gamepads[name], setups, *folders, GamepadOptions(system=system),
                 piece=RenderPipeline(REGISTRY.get(piece), *folders, RenderOptions(cover_fit="crop"),
                                      marquees_dir=marquees) if piece else None,
-                marquees_dir=marquees if marquee else root / "covers" / "none")
+                marquees_dir=marquees if marquee else root / "covers" / "none", hotkeys=hotkeys if marquee else None)
             (w, h), data = made.render_preview("Iron Lion.webp")
             img = Image(width=w, height=h, background=Color("#000000"))
             img.import_pixels(width=w, height=h, channel_map="RGBA", storage="char", data=data)

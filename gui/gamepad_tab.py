@@ -17,9 +17,9 @@ import customtkinter as ctk
 from PIL import Image
 
 from cli.bootstrap import _DATA
-from core.models import BUTTONS, GAMEPAD_CANVAS, GamepadOptions, SYMBOLS
-from core.pipeline import GamepadPipeline, read_setups, save_setup, scan_covers
-from core.setups import Setups
+from core.models import BUTTONS, GAMEPAD_CANVAS, GamepadButton, GamepadOptions, SYMBOLS
+from core.pipeline import GamepadPipeline, read_hotkeys, read_setups, save_hotkeys, save_setup, scan_covers
+from core.setups import HOTKEY_BUTTONS, Hotkey, MAX_HOTKEYS, Setups
 
 from .batch_tab import BatchTab
 from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT
@@ -66,6 +66,78 @@ class GamepadCovers(CoverList):
             self._fill()
 
 
+def _label(name: str, spec: GamepadButton) -> str:
+    """The name of a button in the window."""
+    return _NAMES.get(name) or (spec.label.capitalize() if spec.label in SYMBOLS else spec.label)
+
+
+class HotkeyFields(ctk.CTkFrame):
+    """One line for each hotkey: a button, a second button or nothing, and the text."""
+
+    _ALONE = "–"
+
+    def __init__(self, parent: ctk.CTkFrame, on_change: Callable[[], None]) -> None:
+        super().__init__(parent, fg_color="transparent")
+        self._on_change = on_change
+        self._filling   = False                                   # the program changes the fields, not the user
+        self._labels    = {name: name.upper() for name in HOTKEY_BUTTONS}
+        self._buttons   = [["select", ""] for _ in range(MAX_HOTKEYS)]   # "": no second button
+        self._texts     = [ctk.StringVar() for _ in range(MAX_HOTKEYS)]
+        self._boxes: list[list[ctk.CTkComboBox]] = []
+        for i, text in enumerate(self._texts):
+            text.trace_add("write", self._changed)
+            line  = row(self)
+            boxes = []
+            for side in (0, 1):
+                if side:
+                    ctk.CTkLabel(line, text="+", width=14, font=F(12), text_color=_DIM).pack(side="left")
+                box = ctk.CTkComboBox(
+                    line, values=[], width=84, height=26, state="readonly", fg_color=_BG, button_color=_BORDER,
+                    border_color=_BORDER, border_width=1, text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
+                    command=lambda label, i=i, side=side: self._choose(i, side, label))
+                box.pack(side="left")
+                boxes.append(box)
+            ctk.CTkEntry(line, textvariable=text, height=26, fg_color=_BG, border_color=_BORDER, border_width=1,
+                         text_color=_TEXT, font=F(12)).pack(side="left", fill="x", expand=True, padx=(6, 0))
+            self._boxes.append(boxes)
+
+    @property
+    def hotkeys(self) -> list[Hotkey]:
+        """The lines with a text."""
+        return [Hotkey(tuple(name for name in names if name), " ".join(text.get().split()))
+                for names, text in zip(self._buttons, self._texts) if text.get().strip()]
+
+    def show(self, hotkeys: list[Hotkey]) -> None:
+        if hotkeys == self.hotkeys:
+            return   # a button that is chosen before its text is written stays
+        self._filling = True
+        for i, text in enumerate(self._texts):
+            hotkey = hotkeys[i] if i < len(hotkeys) else Hotkey(("select",), "")
+            self._buttons[i] = [*hotkey.buttons, ""][:2]
+            text.set(hotkey.action)
+        self._filling = False
+        self._show_labels()
+
+    def set_gamepad(self, buttons: dict[str, GamepadButton]) -> None:
+        """Use the names that the buttons have on this gamepad."""
+        self._labels = {name: _label(name, buttons[name]) for name in HOTKEY_BUTTONS if name in buttons}
+        self._show_labels()
+
+    def _show_labels(self) -> None:
+        for names, boxes in zip(self._buttons, self._boxes):
+            for side, (name, box) in enumerate(zip(names, boxes)):
+                box.configure(values=[self._ALONE] * side + list(self._labels.values()))
+                box.set(self._labels.get(name, name.upper()) if name else self._ALONE)
+
+    def _choose(self, i: int, side: int, label: str) -> None:
+        self._buttons[i][side] = next((name for name, text in self._labels.items() if text == label), "")
+        self._changed()
+
+    def _changed(self, *_) -> None:
+        if not self._filling:
+            self._on_change()
+
+
 class GamepadTab(BatchTab):
 
     PREFIX = "gamepad"
@@ -76,6 +148,7 @@ class GamepadTab(BatchTab):
     def __init__(self, *args, **options) -> None:
         self._setups  = Setups()
         self._unsaved: dict[tuple[str, str], dict[str, str]] = {}   # (system, game) → actions
+        self._hotkeys_unsaved = False
         self._edited  = "", ""          # the system and the game of the texts on the right
         self._cover: Path | None = None   # the last one that was chosen
         self._filling = False           # the program changes the texts, not the user
@@ -85,10 +158,12 @@ class GamepadTab(BatchTab):
         self._setups_var.trace_add("write", self._other_file)
         self._system_var.trace_add("write", self._show_setup)
         self._scope_var.trace_add("write", self._show_setup)
-        for var in (self._marquee_var, self._piece_var, self._gamepad_var, self._system_var):
+        for var in (self._marquee_var, self._piece_var, self._gamepad_var, self._system_var, self._hotkeys_var):
             var.trace_add("write", self._request_preview)
         self._piece_var.trace_add("write", self._show_piece)
         self._gamepad_var.trace_add("write", self._show_gamepad)
+        self._hotkeys_var.trace_add("write", self._show_hotkeys)
+        self._show_hotkeys()
 
     def _make_variables(self) -> dict[str, ctk.Variable]:
         text = ctk.StringVar
@@ -97,13 +172,14 @@ class GamepadTab(BatchTab):
         self._gamepad_var = text(value="xbox360")
         self._marquee_var = ctk.BooleanVar(value=True)
         self._piece_var   = text(value="cartridge")
+        self._hotkeys_var = ctk.BooleanVar(value=True)
         self._system_var  = text()
         self._scope_var   = text(value="system")
         self._actions     = {name: text() for name in BUTTONS}
         for var in self._actions.values():
             var.trace_add("write", self._typed)
         return {"setups_file": self._setups_var, "controller": self._gamepad_var, "marquee": self._marquee_var,
-                "piece": self._piece_var, "system": self._system_var}
+                "piece": self._piece_var, "system": self._system_var, "hotkeys": self._hotkeys_var}
 
     # =========================================================================
     # Widgets
@@ -157,6 +233,13 @@ class GamepadTab(BatchTab):
         ctk.CTkLabel(card, text="A button without a text is not used:\nit stays gray in the picture.",
                      justify="left", font=F(11), text_color=_DIM).pack(anchor="w", padx=12, pady=(2, 8))
 
+        card = section(right, "Hotkeys")
+        switch(row(card), "Show in the picture", self._hotkeys_var).pack(side="left")
+        self._hotkeys = HotkeyFields(card, self._typed_hotkey)
+        self._hotkeys.pack(fill="x")
+        ctk.CTkLabel(card, text="The same for all games and all systems.\nExample: SELECT + START, Exit game",
+                     justify="left", font=F(11), text_color=_DIM).pack(anchor="w", padx=12, pady=(2, 8))
+
     # =========================================================================
     # Gamepad and piece
     # =========================================================================
@@ -201,9 +284,10 @@ class GamepadTab(BatchTab):
             line, picture, label = self._rows[name]
             with Image.open(gamepad.picture(name)) as img:
                 picture.configure(image=fitted(img.crop(img.getbbox()), 48, 26))
-            text = spec.label.capitalize() if spec.label in SYMBOLS else spec.label
-            label.configure(text=_NAMES.get(name) or (f"Button {text}" if len(text) == 1 else text))
+            text = _label(name, spec)
+            label.configure(text=f"Button {text}" if len(text) == 1 else text)
             line.pack(fill="x", padx=12, pady=2)
+        self._hotkeys.set_gamepad(gamepad.buttons)
 
     def _show_piece(self, *_) -> None:
         kind = self._piece_var.get()
@@ -212,6 +296,9 @@ class GamepadTab(BatchTab):
         image = self._control.picture(name)
         self._piece_picture.configure(image=fitted(image, 56, 44) if image else "")
         self._piece_name.configure(text=name)
+
+    def _show_hotkeys(self, *_) -> None:
+        set_active(self._hotkeys, self._hotkeys_var.get())
 
     # =========================================================================
     # Setups
@@ -228,6 +315,8 @@ class GamepadTab(BatchTab):
     def _other_file(self, *_) -> None:
         self._setups = Setups()
         self._unsaved.clear()      # they were for the other file
+        self._hotkeys_unsaved = False
+        self._hotkeys.show([])
         self._cover  = None
         self._show_setup()
         self._later("scan", 400, self._start_scan)
@@ -275,13 +364,21 @@ class GamepadTab(BatchTab):
         self._later("save", 600, self._save_setups)
         self._request_preview()
 
+    def _typed_hotkey(self) -> None:
+        self._hotkeys_unsaved = True
+        self._later("save", 600, self._save_setups)
+        self._request_preview()
+
     def _save_setups(self) -> bool:
-        """Write the changed setups.  After a problem they stay in the window, for the next time."""
+        """Write the changed setups and hotkeys.  After a problem they stay in the window, for the next time."""
         path = Path(self._setups_var.get().strip())
         try:
             for key, actions in list(self._unsaved.items()):
                 self._setups = save_setup(path, *key, actions)
                 del self._unsaved[key]
+            if self._hotkeys_unsaved:
+                save_hotkeys(path, self._hotkeys.hotkeys)
+                self._hotkeys_unsaved = False
         except (OSError, ValueError) as exc:
             self._bar.log(f"✘  The setups are not saved: {exc}. Is the file open in another program?", "error")
             self._on_status("● SETUPS NOT SAVED", _ERROR)
@@ -300,10 +397,13 @@ class GamepadTab(BatchTab):
         covers, marquees = self._control.folders
         setups = self._setups_var.get().strip()
         return (covers, marquees, setups), lambda: (
-            *scan_covers(Path(covers), Path(marquees) if marquees else None), read_setups(Path(setups)))
+            *scan_covers(Path(covers), Path(marquees) if marquees else None), read_setups(Path(setups)),
+            read_hotkeys(Path(setups)))
 
-    def _scanned(self, answer: tuple[dict, Setups] | None) -> dict[Path, Path | None]:
-        with_marquee, self._setups = answer or ({}, Setups())
+    def _scanned(self, answer: tuple[dict, Setups, list[Hotkey]] | None) -> dict[Path, Path | None]:
+        with_marquee, self._setups, hotkeys = answer or ({}, Setups(), self._hotkeys.hotkeys)
+        if not self._hotkeys_unsaved:
+            self._hotkeys.show(hotkeys)
         for key, actions in self._unsaved.items():
             self._setups.put(*key, actions)
         if not self._system_var.get().strip() and len(self._setups.systems) == 1:
@@ -360,6 +460,7 @@ class GamepadTab(BatchTab):
             piece        = self._control.pipeline(kind, output) if kind != "none" else None,
             marquees_dir = Path(marquees) if marquees and self._marquee_var.get() else None,
             only         = only,
+            hotkeys      = self._hotkeys.hotkeys if self._hotkeys_var.get() else None,
         )
 
     def _title(self, pipeline: GamepadPipeline) -> str:
@@ -375,6 +476,6 @@ class GamepadTab(BatchTab):
             self._piece_var.set("none")
 
     def save_config(self) -> None:
-        if self._unsaved:
+        if self._unsaved or self._hotkeys_unsaved:
             self._save_setups()
         super().save_config()

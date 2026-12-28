@@ -1627,6 +1627,35 @@ class TestGamepad:
         tab._tiles["arcade-stick"].invoke()
         assert names()[0] == "Button A" and not tab._rows["right_stick"][0].winfo_manager()
 
+    def test_hotkeys(self, app, tab, tmp_path):
+        from core.pipeline import read_hotkeys
+        fields, first = tab._hotkeys, tab._preview.image
+        boxes  = fields._boxes[0]
+        assert [box.get() for box in boxes] == ["BACK", "–"] and fields.hotkeys == []
+        assert "D-pad" not in boxes[0].cget("values") and "L4" not in boxes[0].cget("values")
+        fields._choose(0, 1, "RB")
+        tab._start_scan()                                   # the file has nothing yet: the choice stays
+        self.settle(app, tab)
+        assert fields._buttons[0] == ["select", "r1"]
+        fields._texts[0].set("Save state")
+        self.settle(app, tab)
+        assert read_hotkeys(tmp_path / "setups.csv") == [(("select", "r1"), "Save state")]
+        with_panel = tab._preview.image.tobytes()
+        assert with_panel != first.tobytes()
+        tab._gamepad_var.set("ps4")
+        assert [box.get() for box in boxes] == ["SHARE", "R1"]
+        tab._gamepad_var.set("xbox360")
+        tab._hotkeys_var.set(False)
+        assert boxes[0].cget("state") == "disabled"
+        self.settle(app, tab)
+        assert tab._preview.image.tobytes() == first.tobytes()
+        tab._hotkeys_var.set(True)
+        (tmp_path / "hotkeys.csv").write_text("buttons,action\nl3,Menu\n")
+        tab._start_scan()
+        wait(app, lambda: fields._texts[0].get() == "Menu")
+        assert [box.get() for box in boxes] == ["L3", "–"]
+        self.settle(app, tab)
+
     def test_preview_is_what_the_batch_makes(self, app, tab, tmp_path):
         from PIL import Image
         self.choose(app, tab, "a.webp")

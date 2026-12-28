@@ -32,6 +32,7 @@ QUICK START
   To make one picture with the action of each button, use the Gamepad tab.
   The pictures are in data/output/gamepads/. The texts are in
   data/inputs/setups.csv, which a spreadsheet program can also open.
+  The hotkeys, for example SELECT + R1 = Save state, are in hotkeys.csv.
 
 FOLDERS
 -------
@@ -59,7 +60,8 @@ FOLDERS
       │   ├── labels/       your cartridge labels
       │   ├── discs/        your disc art
       │   ├── screenshots/  your screenshots, for mixes
-      │   └── setups.csv    the actions of the buttons
+      │   ├── setups.csv    the actions of the buttons
+      │   └── hotkeys.csv   the hotkeys, the same for all games
       └── output/
           ├── converted/    the boxes
           ├── cartridges/   the cartridges
@@ -199,6 +201,7 @@ OPTIONS OF "GAMEPAD"
                                (default: data/inputs/setups.csv)
     -o, --output <dir>         Folder for the pictures (default: data/output/gamepads)
         --no-marquee           No marquee and no title
+        --no-hotkeys           No hotkeys
 
   One piece at the bottom, with its color:
     --box, --cartridge, --disc, --box-color, --box-rgb, --cartridge-color, --disc-color
@@ -210,6 +213,10 @@ OPTIONS OF "GAMEPAD"
     button_right, button_left, button_top, l1, r1, l2, r2, l4, r4, select, start
   "game" is the file name of the cover, without the extension. A line with an
   empty "game" is for all other games of the system.
+
+  The hotkeys are in hotkeys.csv, beside the setups file. Maximum: four lines.
+    buttons,action
+    select+r1,Save state
 
 OPTIONS OF "CHECK"
 ------------------

@@ -407,6 +407,8 @@ same controls, but some are different.
 - A controller is a folder with a gray drawing, one lit layer for each button, and the lines. Thus a new controller needs
   no code. The gamepads are not profiles: they have no cover and no options.
 - The piece at the bottom is a finished piece, as in a mix (ADR-017).
+- The hotkeys belong to the emulator, and not to a game or a system. Thus they have their own small file, `hotkeys.csv`,
+  beside the setups. They use the same names for the buttons. The picture has space for four of them.
 
 **Result.**
 

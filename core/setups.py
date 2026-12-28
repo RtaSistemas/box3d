@@ -5,6 +5,9 @@ The texts are in one CSV file, which a spreadsheet program can open: one line fo
 each game and one column for each button.  A line without a game is the setup of
 the system, for all its games without a line of their own.  Pure logic;
 ``core.pipeline`` reads and writes the file.
+
+A second, small file has the hotkeys: buttons that do the same in all games, such as
+"save state".
 """
 
 from __future__ import annotations
@@ -12,15 +15,66 @@ from __future__ import annotations
 import csv
 import io
 import unicodedata
+from typing import NamedTuple
 
 from .models import BUTTONS
 
 _FIRST = ("system", "game")
 
+HOTKEYS_FILE = "hotkeys.csv"   # beside the file with the setups
+MAX_HOTKEYS  = 4               # that the picture has space for
+HOTKEY_BUTTONS = tuple(name for name in BUTTONS if name != "dpad" and not name.endswith("_stick"))
+
 
 def _key(text: str) -> str:
     # macOS stores accents as separate characters
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def _delimiter_of(line: str) -> str:
+    # A spreadsheet program can write ";" or a tab: that depends on the language of the computer.
+    return max(",;\t", key=line.count)
+
+
+class Hotkey(NamedTuple):
+    """What one button, or two buttons together, do in all games."""
+    buttons: tuple[str, ...]
+    action:  str
+
+
+def parse_hotkeys(text: str) -> list[Hotkey]:
+    """The hotkeys in the text of a CSV file.  Raises ``ValueError`` with the reason."""
+    lines = [line for line in text.removeprefix("\ufeff").splitlines() if line.strip(" ,;\t")]
+    if not lines:
+        return []
+    try:
+        rows = list(csv.reader(lines, delimiter=_delimiter_of(lines[0])))
+    except csv.Error as exc:
+        raise ValueError(f"not a CSV file ({exc})") from exc
+    if [_key(name) for name in rows[0][:2]] != ["buttons", "action"]:
+        raise ValueError("the first line must be: buttons,action")
+    hotkeys = []
+    for row in rows[1:]:
+        names  = tuple(_key(name).replace(" ", "_") for name in row[0].split("+"))
+        action = " ".join(row[1].split()) if len(row) > 1 else ""
+        if wrong := [name for name in names if name not in HOTKEY_BUTTONS]:
+            raise ValueError(f"{wrong[0]!r} is not a button. Use one or two of: {', '.join(HOTKEY_BUTTONS)}")
+        if len(names) > 2:
+            raise ValueError(f"{row[0]!r} has more than two buttons")
+        if action:
+            hotkeys.append(Hotkey(names, action))
+    if len(hotkeys) > MAX_HOTKEYS:
+        raise ValueError(f"the picture has space for {MAX_HOTKEYS} hotkeys, not for {len(hotkeys)}")
+    return hotkeys
+
+
+def hotkeys_text(hotkeys: list[Hotkey]) -> str:
+    """The contents of the file with *hotkeys*."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(("buttons", "action"))
+    writer.writerows(("+".join(hotkey.buttons), hotkey.action) for hotkey in hotkeys)
+    return out.getvalue()
 
 
 class Setups:
@@ -34,8 +88,7 @@ class Setups:
         lines = text.removeprefix("\ufeff").splitlines(keepends=True)
         if not any(line.strip() for line in lines):
             return
-        # A spreadsheet program can write ";" or a tab: that depends on the language of the computer.
-        self._delimiter = max(",;\t", key=lines[0].count)
+        self._delimiter = _delimiter_of(lines[0])
         try:
             reader = csv.reader(lines, delimiter=self._delimiter)
             header = [_key(name).replace(" ", "_") for name in next(reader)]

@@ -118,7 +118,7 @@ flowchart LR
 | `core/registry.py` | Finds the profiles and the gamepads, and examines each `profile.json` and `gamepad.json` |
 | `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, and all reads and writes of images |
 | `core/titles.py` | Makes titles from file names and from names lists |
-| `core/setups.py` | The actions of the buttons: reads and writes the text of `setups.csv` |
+| `core/setups.py` | The actions of the buttons: reads and writes the text of `setups.csv` and `hotkeys.csv` |
 | `core/triage.py` | Contains the limits of the cover check |
 | `engine/compositor.py` | `compose_cover()` puts the parts of one box together |
 | `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge or the face of a disc |
@@ -196,6 +196,7 @@ flowchart LR
     BASE[/"base.png and one<br/>picture for each button"/] --> LIT["Used buttons on"]
     ACT --> LIT --> PAD["compose_gamepad()<br/>lines, texts, corners"]
     MARQUEE[/Marquee or title/] --> PAD
+    HOT[/hotkeys.csv/] --> PAD
     COVER[/Cover/] --> P["RenderPipeline<br/>one piece (optional)"] --> PAD
     PAD --> OUT[/"Picture, 1920 × 1080"/]
 ```

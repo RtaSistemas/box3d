@@ -20,11 +20,11 @@ sys.path.insert(0, str(ROOT))
 from cli.main import build_parser, cmd_gamepad, cmd_profiles_list            # noqa: E402
 from core.models import BUTTONS, GamepadOptions, MixOptions, RenderOptions   # noqa: E402
 from core.pipeline import (                                                  # noqa: E402
-    GamepadPipeline, MixPipeline, RenderPipeline, read_setups, save_setup,
+    GamepadPipeline, MixPipeline, RenderPipeline, read_hotkeys, read_setups, save_hotkeys, save_setup,
 )
 from core.registry import ProfileRegistry                                    # noqa: E402
-from core.setups import Setups                                               # noqa: E402
-from engine.gamepad import SIZE, Callout, compose_gamepad                    # noqa: E402
+from core.setups import Hotkey, Setups, hotkeys_text, parse_hotkeys                                       # noqa: E402
+from engine.gamepad import SIZE, Callout, Mark, compose_gamepad, Hotkey as Combination                    # noqa: E402
 from tests.helpers import load, pixels, px, solid                            # noqa: E402
 
 ASSETS = ROOT / "tests" / "assets"
@@ -94,6 +94,31 @@ class TestSetups:
         assert path.read_text() == "name,price\nx,1\n"
 
 
+class TestHotkeys:
+
+    def test_the_file(self, tmp_path):
+        setups = tmp_path / "in" / "setups.csv"
+        assert read_hotkeys(setups) == []
+        hotkeys = [Hotkey(("select", "r1"), "Save, então"), Hotkey(("l3",), "Menu")]
+        save_hotkeys(setups, hotkeys)
+        assert read_hotkeys(setups) == hotkeys and [p.name for p in setups.parent.iterdir()] == ["hotkeys.csv"]
+        assert parse_hotkeys("Buttons;Action\n Select + Button left ; Fast  forward\nl1;\n;\n") == [
+            Hotkey(("select", "button_left"), "Fast forward")]
+        assert parse_hotkeys(hotkeys_text([])) == []
+
+    @pytest.mark.parametrize("text, reason", [
+        ("name,price\n", "first line"),
+        ("buttons,action\nselect+turbo,x\n", "'turbo' is not a button"),
+        ("buttons,action\ndpad,x\n", "'dpad' is not a button"),
+        ("buttons,action\nl1+r1+start,x\n", "more than two"),
+        ("buttons,action\n" + "l1,x\n" * 5, "space for 4"),
+    ])
+    def test_a_wrong_file(self, tmp_path, text, reason):
+        (tmp_path / "hotkeys.csv").write_text(text)
+        with pytest.raises(ValueError, match="hotkeys.csv.*" + reason):
+            read_hotkeys(tmp_path / "setups.csv")
+
+
 class TestGamepadFolders:
 
     def test_the_included_gamepads(self, registry):
@@ -107,6 +132,7 @@ class TestGamepadFolders:
                 assert light.size == base.size and 0 < (pixels(light)[..., 3] > 0).mean() < 0.1
                 x, y = button.line[-1]
                 sides[1 if x > 960 else -1].append(y)
+            assert max(sides[1]) <= 780                                     # the hotkeys are below
             for rows in sides.values():
                 rows.sort()
                 assert min(b - a for a, b in zip(rows, rows[1:])) >= 50     # the height of a text
@@ -187,6 +213,15 @@ class TestComposeGamepad:
     def test_the_corners(self):
         changed = differs(self.compose(), self.compose(notes=("Super Nintendo", "Xbox 360")))
         assert changed[1000:, :300].any() and changed[1000:, 1700:].any() and not changed[:1000].any()
+
+    @pytest.mark.parametrize("count", [1, 4])
+    def test_the_hotkeys_are_in_a_panel_at_the_lower_right(self, count):
+        marks = Mark("key", "SELECT"), Mark("round", "triangle", "#00ff00")
+        with compose_gamepad(solid((10, 10), RED), (0, 0), []) as empty, \
+             compose_gamepad(solid((10, 10), RED), (0, 0), [], hotkeys=[Combination("W" * 60, marks)] * count) as out:
+            rows, columns = differs(out, empty).nonzero()
+        assert columns.min() >= 1481 and columns.max() <= 1861
+        assert rows.min() == pytest.approx(990 - 34 - 38 * count, abs=1) and rows.max() <= 991
 
     def test_only_rgba(self):
         with pytest.raises(AssertionError, match="marquee must be RGBA"):
@@ -301,6 +336,16 @@ class TestGamepadPipeline:
         assert changed[0].min() > 750 and 600 < changed[1].min() and changed[1].max() < 1320
         assert b.piece is None
 
+    def test_hotkeys(self, folders, registry):
+        hotkeys = [Hotkey(("select", "r1"), "Save state"), Hotkey(("l3",), "Menu")]
+        def make(name, hotkeys):
+            made = pipeline(folders, registry, name, hotkeys=hotkeys)
+            return made, made.render_preview("other.webp")[1]
+        made, with_both = make("ps4", hotkeys)
+        assert made.hotkeys == hotkeys and with_both != make("ps4", None)[1]
+        made, without_l3 = make("8bitdo-m30", hotkeys)       # it has no sticks
+        assert made.hotkeys == hotkeys[:1] and without_l3 == make("8bitdo-m30", hotkeys[:1])[1]
+
     def test_size_skip_and_dry_run(self, folders, registry):
         options = GamepadOptions(system="SNES", output_size=50, output_format="png", skip_existing=True)
         assert pipeline(folders, registry, options=options, only={"own"}).run().succeeded == 1
@@ -359,6 +404,16 @@ class TestGamepadCommand:
     def test_wrong_options(self, folders, registry, caplog, args, text):
         assert self.run(folders, registry, *args) == 1
         assert text in caplog.text and not (folders / "out").exists()
+
+    def test_hotkeys(self, folders, registry, caplog):
+        picture = folders / "out" / "own.webp"
+        assert self.run(folders, registry) == 0
+        without = picture.read_bytes()
+        (folders / "hotkeys.csv").write_text("buttons,action\nselect+r1,Save state\n")
+        assert self.run(folders, registry, "--no-hotkeys") == 0 and picture.read_bytes() == without
+        assert self.run(folders, registry) == 0 and picture.read_bytes() != without
+        (folders / "hotkeys.csv").write_text("buttons,action\nturbo,x\n")
+        assert self.run(folders, registry) == 1 and "'turbo' is not a button" in caplog.text
 
     def test_wrong_controller(self, folders, registry, caplog):
         assert self.run(folders, registry, controller="wii") == 1

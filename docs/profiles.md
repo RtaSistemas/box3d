@@ -332,5 +332,6 @@ box3d puts it on `base.png` when a setup uses the button.
 
 The last point of `line` sets the height of the text and its side. Left of the center, the text is on the left side.
 From there, box3d draws a horizontal line to the text. Each text needs a height of 50 pixels.
+On the right side, keep the texts above 780 pixels: the panel with the hotkeys is below them.
 
 `box3d profiles list` shows the gamepads. `box3d profiles validate` shows the cause of a problem in a folder.

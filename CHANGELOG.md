@@ -15,6 +15,8 @@ The entries for version 3.0.7RC and older keep their initial text.
   bottom can show the cartridge, the disc or the 3D box.
 - The actions are in one file, `data/inputs/setups.csv`: a setup for the system, and own setups for the games that need
   one. You can write them in the window or in a spreadsheet program.
+- **Hotkeys**: a panel in these pictures with a maximum of four hotkeys of your emulator, for example SELECT + R1 for
+  "Save state". They are the same for all games. `--no-hotkeys` leaves them out.
 - You can add the drawing of a different controller to `profiles/gamepads/`, without code.
 - **A new cartridge: `sfc-cart`**, for the Super Famicom and the European SNES. It has round corners and a wide label.
 - **A new disc: `umd-disc`**, for the PSP. The disc is in its plastic shell, with a cap in the center.

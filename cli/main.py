@@ -229,6 +229,8 @@ The program with windows is box3d-gui. It also has the profile editor.
                            help="Output folder (default: data/output/gamepads)")
     gamepad_p.add_argument("--no-marquee", action="store_true",
                            help="Leave out the marquee and the title")
+    gamepad_p.add_argument("--no-hotkeys", action="store_true",
+                           help="Leave out the hotkeys. They are in hotkeys.csv, beside the setups file")
 
     # --- Check ---
     check_p = subparsers.add_parser(
@@ -512,7 +514,7 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     output_dir = Path(args.output) if args.output else _DATA / "output" / "gamepads"
     setups     = Path(args.setups) if args.setups else _DATA / "inputs" / "setups.csv"
 
-    from core.pipeline import GamepadPipeline, read_setups
+    from core.pipeline import GamepadPipeline, read_hotkeys, read_setups
     try:
         if args.controller not in registry.gamepads:
             raise ValueError(f"Gamepad {args.controller!r} not found.  Available: {sorted(registry.gamepads)}")
@@ -524,7 +526,8 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         pieces = _pieces(args, registry, covers_dir, output_dir)
         if len(pieces) > 1:
             raise ValueError("The picture has space for one piece: --box, --cartridge or --disc.")
-        found = read_setups(setups)
+        found   = read_setups(setups)
+        hotkeys = [] if args.no_hotkeys else read_hotkeys(setups)
     except (KeyError, OSError, ValueError) as exc:
         log.error("%s", exc.args[0] if isinstance(exc, KeyError) else exc)
         return 1
@@ -546,6 +549,7 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         ),
         piece        = pieces[0] if pieces else None,
         marquees_dir = None if args.no_marquee else _marquees_dir(args),
+        hotkeys      = hotkeys,
     ))
 
 

@@ -39,6 +39,21 @@ _STRIP                  = 8                        # width of one step of the fa
 _MARQUEE, _MARQUEE_TOP  = (600, 140), 34
 _PIECE, _FLOOR          = (520, 226), 1050
 _MARGIN, _NOTE_LINE     = 60, 1043
+_HOTKEYS_BOTTOM         = 990                      # of the panel, which grows to the top
+_HOTKEY_ROW, _HOTKEY_TITLE, _HOTKEY_TEXT = 38, 34, 27
+
+
+class Mark(NamedTuple):
+    """A button as a small drawing beside a text."""
+    kind:  Literal["round", "key", "stick", "dpad"] = "key"
+    label: str = ""                                        # can be the name of a symbol
+    color: str | None = None                               # of a round mark
+
+
+class Hotkey(NamedTuple):
+    """Buttons that do something together, in all games."""
+    text:  str
+    marks: tuple[Mark, ...]
 
 
 class Callout(NamedTuple):
@@ -58,6 +73,7 @@ def compose_gamepad(
     marquee:  Image | None = None,
     piece:    Image | None = None,
     notes:    tuple[str, str] = ("", ""),
+    hotkeys:  list[Hotkey] | None = None,
     font:     Path | None = None,
 ) -> Image:
     """
@@ -65,7 +81,8 @@ def compose_gamepad(
 
     *gamepad* is the drawing, with the used buttons on, and *position* its place.
     *piece* is the box, the cartridge or the disc.  *notes* are the texts in the two
-    lower corners.  A text is on the side where its line goes.
+    lower corners.  A text is on the side where its line goes.  *hotkeys* are in a panel
+    above the right corner.
     """
     for name, img in (("gamepad", gamepad), ("marquee", marquee), ("piece", piece)):
         assert img is None or is_rgba(img), f"{name} must be RGBA, got {describe(img)}"
@@ -78,6 +95,8 @@ def compose_gamepad(
         draw.font = path
         for callout in callouts:
             _draw_callout(draw, callout, path)
+        if hotkeys:
+            _draw_hotkeys(draw, hotkeys, path)
         for note, color, side in zip(notes, _CORNERS, (-1, 1)):
             if note:
                 x = _MARGIN if side < 0 else SIZE[0] - _MARGIN
@@ -136,47 +155,69 @@ def _draw_callout(draw: Drawing, callout: Callout, font: str) -> None:
     _box(draw, edge - 2, y - 19, edge + 2, y + 19, 2, color)
 
     start = edge + side * 16
-    width = _draw_mark(draw, callout, start, y, side, font)
+    width = _draw_mark(draw, Mark(callout.mark, callout.label, callout.color), start, y, side, font)
     start += side * (width + 14)
-    space = _TAG_WIDTH - 16 - width - 14
-    size  = min(_TEXT_SIZE, 100 * space / max(1.0, text_width(callout.text, font, 100)))
+    size   = _size_for(callout.text, _TEXT_SIZE, _TAG_WIDTH - 16 - width - 14, font)
     _write(draw, start, y + 0.35 * size, callout.text, size, _TEXT, "left" if side > 0 else "right")
 
 
-def _draw_mark(draw: Drawing, callout: Callout, x: float, y: float, side: int, font: str) -> float:
+def _draw_hotkeys(draw: Drawing, hotkeys: list[Hotkey], font: str) -> None:
+    """A panel with one line for each hotkey: its buttons with "+" between them, and the text."""
+    right = _TAG_RIGHT + _TAG_WIDTH
+    top   = _HOTKEYS_BOTTOM - _HOTKEY_TITLE - _HOTKEY_ROW * len(hotkeys)
+    _box(draw, _TAG_RIGHT, top, right, _HOTKEYS_BOTTOM, 10, "rgba(255, 255, 255, 0.045)")
+    _box(draw, _TAG_RIGHT - 2, top, _TAG_RIGHT + 2, _HOTKEYS_BOTTOM, 2, _LEFT)
+    _write(draw, _TAG_RIGHT + 16, top + 25, "HOTKEYS", 20, _NOTE, "left")
+    for i, hotkey in enumerate(hotkeys):
+        x, y = _TAG_RIGHT + 16.0, top + _HOTKEY_TITLE + _HOTKEY_ROW * i + 17
+        for n, mark in enumerate(hotkey.marks):
+            if n:
+                _write(draw, x + 12, y + 8, "+", 24, _NOTE)
+                x += 24
+            x += _draw_mark(draw, mark, x, y, 1, font)
+        size = _size_for(hotkey.text, _HOTKEY_TEXT, right - 12 - x - 14, font)
+        _write(draw, x + 14, y + 0.35 * size, hotkey.text, size, _TEXT, "left")
+
+
+def _size_for(text: str, size: float, space: float, font: str) -> float:
+    """*size*, or a smaller one with which *text* has the width *space*."""
+    return min(size, 100 * space / max(1.0, text_width(text, font, 100)))
+
+
+def _draw_mark(draw: Drawing, mark: Mark, x: float, y: float, side: int, font: str) -> float:
     """Draw the button as a small mark that starts at *x*.  Returns its width."""
-    if callout.mark == "key":
-        width = max(44, 16 + text_width(callout.label, font, 23))
+    if mark.kind == "key":
+        width = max(44, 16 + text_width(mark.label, font, 23))
         _box(draw, x, y - 16, x + side * width, y + 16, 7, _CAP)
-        _write(draw, x + side * width / 2, y + 8, callout.label, 23, _INK)
+        _write(draw, x + side * width / 2, y + 8, mark.label, 23, _INK)
         return width
 
     cx, r = x + side * 18, 18
-    if callout.mark == "dpad":
+    if mark.kind == "dpad":
         _box(draw, cx - 6, y - r, cx + 6, y + r, 2, _CAP)
         _box(draw, cx - r, y - 6, cx + r, y + 6, 2, _CAP)
-    elif callout.mark == "stick":
+    elif mark.kind == "stick":
         _pen(draw, "#1a1e26", _CAP, 2.4)
         _circle(draw, cx, y, 17)
         _pen(draw, _CAP)
         _circle(draw, cx, y, 11.5)
-        _write(draw, cx, y + 7, callout.label, 19, _INK)
+        _write(draw, cx, y + 7, mark.label, 19, _INK)
     else:
-        _pen(draw, callout.color or _CAP)
+        _pen(draw, mark.color or _CAP)
         _circle(draw, cx, y, r)
         _pen(draw, _NONE, _INK, 2.6)
         q = r * 0.48
-        if callout.label == "triangle":
+        if mark.label == "triangle":
             draw.polygon([(cx, y - 1.05 * q), (cx + q, y + 0.7 * q), (cx - q, y + 0.7 * q)])
-        elif callout.label == "circle":
+        elif mark.label == "circle":
             _circle(draw, cx, y, q)
-        elif callout.label == "square":
+        elif mark.label == "square":
             draw.polygon([(cx + a * q, y + b * q) for a, b in ((-.8, -.8), (.8, -.8), (.8, .8), (-.8, .8))])
-        elif callout.label == "cross":
+        elif mark.label == "cross":
             for b in (-.8, .8):
                 draw.line((cx - .8 * q, y - b * q), (cx + .8 * q, y + b * q))
         else:
-            _write(draw, cx, y + 7.5, callout.label, 21, _INK)
+            _write(draw, cx, y + 7.5, mark.label, 21, _INK)
     return 2 * r
 
 

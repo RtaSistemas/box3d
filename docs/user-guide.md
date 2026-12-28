@@ -54,7 +54,8 @@ data/
 │   ├── labels/       your cartridge labels (optional)
 │   ├── discs/        your disc art (optional)
 │   ├── screenshots/  your screenshots, for mixes (optional)
-│   └── setups.csv    the actions of the buttons, for the pictures of the controls (optional)
+│   ├── setups.csv    the actions of the buttons, for the pictures of the controls (optional)
+│   └── hotkeys.csv   the buttons that do the same in all games (optional)
 └── output/
     ├── converted/    the finished boxes
     ├── cartridges/   the finished cartridges
@@ -352,7 +353,8 @@ The **Gamepad** tab makes one picture for each game. It shows a controller and t
 5. Select **All games**. Write the action of each button. This setup is for all games of the system.
 6. If a game is different, click its cover and select **This game**. The fields show the setup of the system.
    Change them. The game now has its own setup, and the setup of the system does not change.
-7. Click **Start render**. The pictures go to `data/output/gamepads/`.
+7. If your emulator has hotkeys, write them in **Hotkeys**. An example is **SELECT** + **R1**, `Save state`.
+8. Click **Start render**. The pictures go to `data/output/gamepads/`.
 
 box3d saves the texts while you write. A button without a text is not used: it stays gray in the picture.
 To remove the setup of a game, make all its fields empty. The game then uses the setup of the system.
@@ -371,9 +373,11 @@ action of the bottom button is **A** on the Xbox 360, **✕** on the PS4 and **B
 | **Change** | Selects a different profile |
 | **System** | The name of the system. The list shows the systems in the file. The picture shows the name in its corner |
 | **All games** / **This game** | The setup that you see and change |
+| **Hotkeys** | A maximum of four. Select one button or two buttons, and write what they do. They are the same for all games and all systems |
+| **Show in the picture** | Shows the hotkeys at the lower right |
 | **Format**, **Size**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for these pictures |
 
-**Skip existing** does not see a change in a setup. After a change, set it to off.
+**Skip existing** does not see a change in a setup or in a hotkey. After a change, set it to off.
 
 ---
 
@@ -590,6 +594,7 @@ box3d gamepad --controller arcade-stick --system "Neo Geo" --box mvs
 - Without a marquee, the picture shows the title of the game. `--no-marquee` leaves the two out.
 - A long text becomes smaller. Short texts are easier to read.
 - The font has the letters of the European languages. For other letters, use `--title-font`.
+- The hotkeys are in all pictures. `--no-hotkeys` leaves them out.
 - The 8BitDo M30 has six buttons at the front. Z uses the text of `l1`, C the text of `r1`, L the text of `l2` and R the text of `r2`.
 - The arcade stick has a lever and four direction buttons. Write a text only for the one that you use. The other stays gray.
 - To add a different controller, refer to the [profile guide](profiles.md#7-add-a-gamepad).
@@ -623,6 +628,23 @@ These are the names of the columns:
 | `l1`, `r1`, `l2`, `r2` | Upper buttons: LB, RB, LT and RT on the Xbox 360 |
 | `l4`, `r4` | Two more upper buttons, only on the 8BitDo |
 | `select`, `start` | The small buttons in the center: BACK and START, or SHARE and OPTIONS |
+
+### The hotkeys file
+
+The hotkeys are in `hotkeys.csv`, in the same folder as the setups file. The window writes this file. It has no system
+and no game, because the hotkeys of an emulator are the same in all games:
+
+| buttons | action |
+|---|---|
+| select+r1 | Save state |
+| select+l1 | Load state |
+| select+start | Exit game |
+
+- `buttons` has one button, or two buttons with `+` between them. Use the names of the columns of the setups file, but
+  not `dpad`, `left_stick` and `right_stick`.
+- The picture has space for four hotkeys. Without the file, or with an empty one, there is no panel.
+- The picture shows the names of the buttons on the selected controller. It does not show a hotkey with a button that
+  the controller does not have.
 
 ### Shadow and reflection
 
@@ -799,6 +821,7 @@ Give a maximum of one of `--box`, `--cartridge` and `--disc`.
 | `--setups <file>` | CSV file with the action of each button | `data/inputs/setups.csv` |
 | `-o`, `--output <dir>` | Folder for the pictures | `data/output/gamepads` |
 | `--no-marquee` | No marquee and no title | Off |
+| `--no-hotkeys` | No [hotkeys](#the-hotkeys-file) | Off |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--spines-dir <dir>` | Folder with pictures of complete spines, for the box | `data/inputs/spines` |
