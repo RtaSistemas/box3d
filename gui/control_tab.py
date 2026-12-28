@@ -15,6 +15,7 @@ import queue
 import sys
 import threading
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -247,7 +248,7 @@ class ControlTab:
         centre.grid_rowconfigure(0, weight=1)
         centre.grid_columnconfigure(0, weight=1)
 
-        self._preview = PreviewPane(centre)
+        self._preview = PreviewPane(centre, on_render=self._render_this)
         self._preview.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
 
         self._bar = BatchPanel(centre, self._start_render, self._cancel_render, self._retry_failed,
@@ -893,8 +894,12 @@ class ControlTab:
             only         = only,
         )
 
-    def _start_render(self, only: dict[str, set[str]] | None = None) -> None:
-        """Make each type that is on; or, for the types in *only*, the covers with these names."""
+    def _start_render(self, only: dict[str, set[str]] | None = None, again: bool = False) -> None:
+        """
+        Make each type that is on; or, for the types in *only*, the covers with these names.
+
+        *again*: also the pictures that "Skip existing" would keep.
+        """
         if self._rendering:
             return
         forms = [form for form in self._forms.values() if (form.kind in only if only else form.make.get())]
@@ -908,6 +913,9 @@ class ControlTab:
         except ValueError as exc:
             messagebox.showerror("Error", str(exc))
             return
+        if again:
+            for pipeline in pipelines.values():
+                pipeline.options = replace(pipeline.options, skip_existing=False)
         if not self._dry_var.get() and not self.may_write([p.output_dir for p in pipelines.values()]):
             return
 
@@ -917,7 +925,8 @@ class ControlTab:
         self._set_busy("● RENDERING")
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
-        self._failed = {}
+        self._failed = {(kind, stem): why for (kind, stem), why in self._failed.items()   # still to be retried
+                        if only and stem not in only.get(kind, ()) and stem in self._stems}
         self._bar.offer_retry(0)
         self._log(f"▶  Covers: {self._covers_var.get().strip()}")
         for kind, pipeline in pipelines.items():
@@ -927,6 +936,12 @@ class ControlTab:
         expected = {kind: len(only[kind]) for kind in pipelines} if only else {}
         threading.Thread(target=self._run_pipelines, args=(pipelines, expected)).start()
         self._parent.after(100, self._poll_queue)
+
+    def _render_this(self) -> None:
+        """Make only the cover in the preview, for each type that is on."""
+        if (cover := self._covers.selected) is not None:
+            stem = str(cover.with_suffix(""))
+            self._start_render({form.kind: {stem} for form in self._forms.values() if form.make.get()}, again=True)
 
     def _retry_failed(self) -> None:
         only: dict[str, set[str]] = {}
@@ -961,6 +976,7 @@ class ControlTab:
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
         self._btn_copy.configure(state="disabled")
+        self._preview.allow_render(False)
         self._on_status(status, _WARN)
         self._bar.begin()
 
@@ -968,6 +984,7 @@ class ControlTab:
         self._rendering = False
         self._btn_check.configure(state="normal")
         self._btn_copy.configure(state="normal")
+        self._preview.allow_render(True)
         self._bar.show_start()
         if self._preview_stale:
             self._request_preview()

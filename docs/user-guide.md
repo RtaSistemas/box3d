@@ -139,6 +139,9 @@ A disc has the options of its art and the color of its clear ring.
 5. Click **Start render**. box3d makes the boxes first, then the cartridges, then the discs.
 6. When the render is complete, click **Open output**.
 
+To make only one picture again, click its cover and then **Render this cover**, below the preview. box3d makes it for each
+type that is on in **Make**, also when **Skip existing** is on.
+
 If a cover has a problem, box3d continues with the other covers. The log shows the cause.
 Correct the file, then click **Retry failed**. box3d then renders only these covers.
 
@@ -194,6 +197,7 @@ The preview is the real result for the selected cover. It changes immediately wh
 
 - **Background** has three colors: gray, white and black. It is only for the preview. The background of the output is
   always transparent.
+- **Render this cover** makes only the picture of the selected cover. The **Mix** and the **Gamepad** tab have it too.
 - **Enlarge** shows the picture in a large window. A click on the preview does the same. To close it, click the picture
   or press the Escape key.
 
@@ -385,6 +389,7 @@ action of the bottom button is **A** on the Xbox 360, **✕** on the PS4 and **B
 | **Format**, **Size**, **Workers**, **Skip existing**, **Dry run** | The same as in the **Control** tab, but only for these pictures |
 
 All texts are in one file. After a change in a setup or in a hotkey, **Skip existing** makes all pictures again.
+If you changed only one game, click its cover and then **Render this cover**.
 
 ---
 

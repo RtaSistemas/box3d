@@ -469,8 +469,8 @@ class PreviewPane(ctk.CTkFrame):
 
     BACKGROUNDS = ("#c9ced6", "#ffffff", "#000000")
 
-    def __init__(self, parent: tk.Misc, margin: int = 8) -> None:
-        """*margin* is the space above and below the picture."""
+    def __init__(self, parent: tk.Misc, margin: int = 8, on_render: Callable[[], None] | None = None) -> None:
+        """*margin* is the space above and below the picture.  *on_render*: for the button "Render this cover"."""
         super().__init__(parent, fg_color=self.BACKGROUNDS[0], corner_radius=10)
         self.image: Image.Image | None = None
         self._title = ""
@@ -495,7 +495,11 @@ class PreviewPane(ctk.CTkFrame):
                 tools, text="", width=18, height=18, corner_radius=4, border_width=2,
                 fg_color=color, hover_color=color, command=lambda c=color: self.set_background(c))
             self._swatches[color].pack(side="left", padx=(0, 6))
-        self._enlarge = button(self, "Enlarge", self.enlarge, fg_color=_PANEL, border_width=0)
+        self._corner = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=6)
+        self.btn_render = button(self._corner, "Render this cover", on_render)
+        if on_render:
+            self.btn_render.pack(side="left", padx=(4, 0), pady=4)
+        button(self._corner, "Enlarge", self.enlarge).pack(side="left", padx=4, pady=4)
         self.set_background(self.BACKGROUNDS[0])
 
     @property
@@ -513,8 +517,11 @@ class PreviewPane(ctk.CTkFrame):
         self.image, self._title = image, title
         self._message.place_forget()
         self._name_lbl.configure(text=title)
-        self._enlarge.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
+        self._corner.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
         self._paint()
+
+    def allow_render(self, allowed: bool) -> None:
+        self.btn_render.configure(state="normal" if allowed else "disabled")
 
     def say(self, text: str, keep: bool = False) -> None:
         """Show a message, over the picture when *keep* is set and in its place otherwise."""
@@ -522,7 +529,7 @@ class PreviewPane(ctk.CTkFrame):
             self.image = None
             self._view.delete("all")
             self._name_lbl.place_forget()
-            self._enlarge.place_forget()
+            self._corner.place_forget()
         self._message.configure(text=text)
         self._message.place(relx=.5, rely=1 if keep else .5, y=-14 if keep else 0,
                             anchor="s" if keep else "center")

@@ -1256,6 +1256,29 @@ class TestControl:
         assert set(self.rows(tab).values()) == {"✓"} and not tab._bar.btn_retry.winfo_manager()
         assert not [label for label in tab._covers._labels if "Failed" in label]
 
+    def test_render_this_cover(self, app, tab, tmp_path):
+        """Only the chosen cover, for each type that is on, also when "Skip existing" would keep it."""
+        out  = tmp_path / "out"
+        good = (tmp_path / "covers" / "b.webp").read_bytes()
+        (tmp_path / "covers" / "b.webp").write_bytes(b"not an image")
+        self.render(app, tab)
+        self.settle(app, tab)
+        (out / "a.webp").write_bytes(b"old")
+        tab._skip_var.set(True)
+        assert tab._covers.selected == Path("a.webp")
+        tab._preview.btn_render.invoke()
+        assert tab._rendering and tab._preview.btn_render.cget("state") == "disabled"
+        wait(app, lambda: not tab._rendering)
+        assert tab._preview.btn_render.cget("state") == "normal"
+        assert (out / "a.webp").read_bytes() != b"old" and tab._bar.head.cget("text") == "1 ready"
+        assert self.rows(tab) == {"a.webp": "✓", "b.webp": "failed"}
+        # The cover that failed before can still be retried
+        (tmp_path / "covers" / "b.webp").write_bytes(good)
+        assert tab._bar.btn_retry.winfo_manager()
+        tab._bar.btn_retry.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert (out / "b.webp").is_file() and not tab._bar.btn_retry.winfo_manager()
+
     def test_cancel(self, app, tab):
         tab._workers_var.set("1")
         tab._start_render()
@@ -1527,6 +1550,15 @@ class TestMix:
         tab._skip_var.set(True)
         self.render(app, tab)
         assert tab._bar.head.cget("text") == "2 skipped"
+
+    def test_render_this_cover(self, app, tab, tmp_path):
+        tab._skip_var.set(True)
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out" / "a.webp").write_bytes(b"old")
+        tab._preview.btn_render.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert (tmp_path / "out" / "a.webp").read_bytes() != b"old"
+        assert tab._bar.head.cget("text") == "1 ready" and not (tmp_path / "out" / "b.webp").exists()
 
     def test_settings_are_kept(self, app, tab, tmp_path):
         import gui.config as config

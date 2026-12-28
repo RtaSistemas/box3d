@@ -1,6 +1,6 @@
 name: Release
 
-# A tag that starts with "v" makes a release (for example v3.1.0_box3d).
+# A tag that starts with "v" makes a release (for example v3.1.1_box3d).
 on:
   push:
     tags:

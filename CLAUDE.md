@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.1.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.1.1) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -63,7 +63,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control, the Mix and the Gamepad tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 

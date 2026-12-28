@@ -7,6 +7,15 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.1.1] — 2026-12
+
+### Added
+
+- **Render this cover**, below the preview of the **Control**, the **Mix** and the **Gamepad** tab: makes only the picture
+  of the selected cover again.
+
 ### Changed
 
 - **Skip existing** and `--skip-existing` make a picture again if its marquee, spine, label, disc art or screenshot is
@@ -55,7 +64,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [3.0.10] — 2026-12
 
-This is the stable version of 3.0.10RC. If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
+This is the stable version of 3.0.10RC. It has no download of its own: version 3.1.0 contains it.
+If you come from version 3.0.9RC, also read the entry of 3.0.10RC.
 
 ### Added
 
@@ -742,9 +752,10 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...HEAD
-[3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...v3.1.0_box3d
-[3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.0.10_box3d
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...HEAD
+[3.1.1]:      https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...v3.1.1_box3d
+[3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d
+[3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d
 [3.0.10RC]:   https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...v3.0.10RC_box3d
 [3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d
 [3.0.8RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.7RC_box3d...v3.0.8RC_box3d
