@@ -7,6 +7,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.1.0] — 2026-12
+
 ### Added
 
 - **Pictures of the controls.** The new **Gamepad** tab and `box3d gamepad` make one picture for each game with the
@@ -725,7 +729,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...HEAD
+[3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10_box3d...v3.1.0_box3d
 [3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.0.10_box3d
 [3.0.10RC]:   https://github.com/RtaSistemas/box3d/compare/v3.0.9RC_box3d...v3.0.10RC_box3d
 [3.0.9RC]:    https://github.com/RtaSistemas/box3d/compare/v3.0.8RC_box3d...v3.0.9RC_box3d

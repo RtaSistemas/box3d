@@ -333,7 +333,7 @@ of profiles must stay separate (ADR-013), and two places with the same options c
   of each type stay in the **Control** tab.
 - There is one layout, and its numbers are in `engine/mix.py`. There is no editor for the positions.
 - The size is always 1440 × 1080 pixels. The ground shadow and the reflection of a piece are off.
-- Since version 3.0.11, the box and the medium have their real proportion. Each profile has its `real_height` in mm, and
+- Since version 3.1.0, the box and the medium have their real proportion. Each profile has its `real_height` in mm, and
   the engine gets only the relation between the two heights. A very small card has a minimum size.
 
 **Result.**
