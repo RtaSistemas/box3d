@@ -1492,3 +1492,178 @@ class TestMix:
         tab._start_render()
         app._on_close()
         assert "still working" in dialogs[-1] and app.winfo_exists()
+
+
+class TestGamepad:
+
+    settle = staticmethod(TestControl.settle)
+    render = staticmethod(TestControl.render)
+
+    @pytest.fixture
+    def tab(self, app, tmp_path, monkeypatch):
+        """The Gamepad tab over three covers; SNES has a setup and "a" has its own."""
+        import gui.control_tab as ct
+        control, tab = app._control_tab, app._gamepad_tab
+        for name in ("covers", "marquees"):
+            (tmp_path / name).mkdir()
+        for name in "abc":
+            shutil.copy(ASSETS / "cover.webp", tmp_path / "covers" / f"{name}.webp")
+        shutil.copy(ASSETS / "marquee.webp", tmp_path / "marquees" / "a.webp")
+        (tmp_path / "setups.csv").write_text("system,game,dpad,button_bottom,l4\nSNES,,Move,Jump,\nSNES,a,Walk,Fire,Save\n")
+        for name in ("snes", "snes-cart", "cd-disc"):
+            shutil.copytree(ROOTS[name], tmp_path / "profiles" / ROOTS[name].parent.name / name)
+        shutil.copytree(ROOT / "profiles" / "gamepads", tmp_path / "profiles" / "gamepads")
+        monkeypatch.setattr(ct, "_PROFILES", tmp_path / "profiles")
+        wait(app, lambda: not control._preview_running)
+        control.reload_profiles(select="snes")
+        control._covers_var.set(str(tmp_path / "covers"))
+        control._marquees_var.set(str(tmp_path / "marquees"))
+        tab._scope_var.set("system")
+        tab._system_var.set("SNES")
+        tab._setups_var.set(str(tmp_path / "setups.csv"))
+        tab._output_var.set(str(tmp_path / "out"))
+        app._switch_tab("Gamepad")
+        wait(app, lambda: len(tab._covers.own) == 1)
+        self.settle(app, tab)
+        yield tab
+        wait(app, lambda: not tab._rendering)
+        self.settle(app, tab)
+        tab._marquee_var.set(True)
+        tab._piece_var.set("cartridge")
+        tab._gamepad_var.set("xbox360")
+        tab._format_var.set("webp")
+        tab._size_var.set("100 %")
+        app._switch_tab("Control")
+        self.settle(app, tab)
+        self.settle(app, control)
+
+    def choose(self, app, tab, cover):
+        tab._covers.tree.selection_set(cover)
+        app.update()
+
+    def test_list(self, app, tab):
+        tree = tab._covers.tree
+        assert [tree.set(i, "note") for i in tree.get_children()] == ["own setup", "system setup", "system setup"]
+        assert tab._covers._labels == ["All 3", "Own setup 1", "System setup 2"]
+        assert "2 covers have no setup of their own: they use the one of the system" in tab._bar.log_box.get("1.0", "end")
+        assert tab._bar.head.cget("text") == "3 covers: 3 pictures" and tab._bar.note.cget("text") == "1920 × 1080 px"
+        tab._system_var.set("Saturn")
+        assert {tree.set(i, "note") for i in tree.get_children()} == {"no setup"}
+
+    def test_a_setup_for_one_game(self, app, tab, tmp_path):
+        from core.pipeline import read_setups
+        self.choose(app, tab, "a.webp")
+        assert tab._scope_var.get() == "game" and tab._actions["dpad"].get() == "Walk"    # its own
+        tab._scope_var.set("system")
+        assert tab._actions["dpad"].get() == "Move"
+        self.choose(app, tab, "b.webp")
+        tab._scope_var.set("game")
+        assert tab._actions["dpad"].get() == "Move" and "b uses the setup of the system" in tab._setup_note.cget("text")
+        tab._actions["dpad"].set("Fly")
+        assert tab._covers.tree.set("b.webp", "note") == "own setup"
+        self.settle(app, tab)
+        saved = read_setups(tmp_path / "setups.csv")
+        assert saved.own("SNES", "b") == {"dpad": "Fly", "button_bottom": "Jump"}
+        assert saved.own("SNES", "") == {"dpad": "Move", "button_bottom": "Jump"}
+        assert saved.own("SNES", "a")["l4"] == "Save"
+        for var in tab._actions.values():
+            var.set("")
+        self.settle(app, tab)
+        assert read_setups(tmp_path / "setups.csv").own("SNES", "b") is None
+        assert tab._covers.tree.set("b.webp", "note") == "system setup"
+
+    def test_only_looking_changes_nothing(self, app, tab, tmp_path):
+        before = (tmp_path / "setups.csv").read_bytes()
+        for cover in ("a.webp", "b.webp"):
+            self.choose(app, tab, cover)
+            for scope in ("game", "system"):
+                tab._scope_var.set(scope)
+            for name in ("ps4", "8bitdo-pro3"):
+                tab._gamepad_var.set(name)
+        self.settle(app, tab)
+        assert (tmp_path / "setups.csv").read_bytes() == before and not tab._unsaved
+
+    def test_a_file_that_cannot_be_written_keeps_the_texts(self, app, tab, tmp_path, monkeypatch):
+        import gui.gamepad_tab as gt
+        from core.pipeline import read_setups
+        def refuse(*_):
+            raise PermissionError("locked")
+        with monkeypatch.context() as patch:
+            patch.setattr(gt, "save_setup", refuse)
+            self.choose(app, tab, "c.webp")
+            tab._scope_var.set("game")
+            tab._actions["start"].set("Pause")
+            self.settle(app, tab)
+            assert "not saved: locked" in tab._bar.log_box.get("1.0", "end")
+            tab._start_scan()
+            self.settle(app, tab)
+            assert tab._actions["start"].get() == "Pause" and tab._covers.tree.set("c.webp", "note") == "own setup"
+        tab.save_config()                              # when the window closes
+        assert read_setups(tmp_path / "setups.csv").own("SNES", "c")["start"] == "Pause"
+
+    def test_changes_of_a_spreadsheet_program_appear(self, app, tab, tmp_path):
+        (tmp_path / "setups.csv").write_text("system;game;dpad\nSNES;;Swim\nNES;;Run\n")
+        tab._scope_var.set("system")
+        tab._start_scan()
+        wait(app, lambda: tab._actions["dpad"].get() == "Swim")
+        assert list(tab._systems.cget("values")) == ["NES", "SNES"]
+
+    def test_without_a_system_the_texts_are_off(self, app, tab):
+        entry = tab._rows["dpad"][0].winfo_children()[-1]
+        assert entry.cget("state") == "normal"
+        tab._system_var.set("")
+        assert entry.cget("state") == "disabled" and "First" in tab._setup_note.cget("text")
+        tab._system_var.set("SNES")
+        assert entry.cget("state") == "normal" and tab._actions["dpad"].get()
+
+    def test_the_rows_are_the_buttons_of_the_gamepad(self, app, tab):
+        assert set(tab._tiles) == {"xbox360", "ps4", "8bitdo-pro3"}
+        names = lambda: [tab._rows[n][2].cget("text") for n in ("button_bottom", "l1", "select", "dpad")]
+        assert names() == ["Button A", "LB", "BACK", "D-pad"] and not tab._rows["l4"][0].winfo_manager()
+        tab._tiles["ps4"].invoke()
+        assert names() == ["Cross", "L1", "SHARE", "D-pad"]
+        tab._tiles["8bitdo-pro3"].invoke()
+        assert names()[0] == "Button B" and tab._rows["l4"][0].winfo_manager()
+
+    def test_preview_is_what_the_batch_makes(self, app, tab, tmp_path):
+        from PIL import Image
+        self.choose(app, tab, "a.webp")
+        self.settle(app, tab)
+        first = tab._preview.image
+        assert first.size == (1920, 1080)
+        tab._format_var.set("png")
+        self.render(app, tab)
+        assert Image.open(tmp_path / "out" / "a.png").convert("RGBA").tobytes() == first.tobytes()
+        assert tab._bar.head.cget("text") == "3 ready"
+        seen = {first.tobytes()}
+        for change in (lambda: tab._marquee_var.set(False), lambda: tab._piece_var.set("none"),
+                       lambda: tab._piece_var.set("box"), lambda: tab._gamepad_var.set("ps4"),
+                       lambda: tab._actions["dpad"].set("Other")):
+            change()
+            self.settle(app, tab)
+            seen.add(tab._preview.image.tobytes())
+        assert len(seen) == 6
+
+    def test_the_piece_of_the_control_tab(self, app, tab):
+        change = tab._piece.winfo_children()[1]
+        assert tab._piece_name.cget("text") == "snes-cart" and change.cget("state") == "normal"
+        tab._piece_var.set("none")
+        assert change.cget("state") == "disabled" and tab._piece_name.cget("text") == ""
+        tab._piece_var.set("disc")
+        assert tab._piece_name.cget("text") == "cd-disc" and change.cget("state") == "normal"
+
+    def test_settings(self, app, tab):
+        import gui.config as config
+        tab._gamepad_var.set("ps4")
+        tab._piece_var.set("box")
+        tab.save_config()
+        cfg = config.load_config()
+        assert (cfg["gamepad_controller"], cfg["gamepad_piece"], cfg["gamepad_system"]) == ("ps4", "box", "SNES")
+        tab._gamepad_var.set("xbox360")
+        tab._restore_config()
+        assert tab._gamepad_var.get() == "ps4"
+
+    def test_no_gamepads(self, app, tab, monkeypatch, dialogs):
+        monkeypatch.setattr(app._control_tab, "gamepads", {})
+        tab._start_render()
+        assert not tab.busy and "no drawing of a gamepad" in dialogs[-1]

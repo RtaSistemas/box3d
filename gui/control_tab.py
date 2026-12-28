@@ -30,7 +30,7 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import (                            # noqa: E402
-    WARP_KERNELS, CoverResult, Profile, RenderOptions, RenderSummary,
+    WARP_KERNELS, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
     RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
@@ -86,9 +86,10 @@ class ControlTab:
         # Profiles
         self._profiles_map: dict[str, Profile]    = {}
         self._skipped:      dict[str, str]        = {}
+        self.gamepads:      dict[str, Gamepad]    = {}
         self._pictures:     dict[str, Image.Image] = {}
         self._picker: ProfilePicker | None = None
-        self.on_picture: Callable[[str], None] = lambda name: None   # the picture of a profile is ready
+        self.on_picture: list[Callable[[], None]] = []   # called when the picture of a profile is ready
 
         # Delayed work: started when the user stops typing or sliding
         self._timers: dict[str, str] = {}
@@ -418,12 +419,18 @@ class ControlTab:
         return self._forms[kind]
 
     def picture(self, name: str) -> Image.Image | None:
-        """The picture of a profile, when it is ready.  Later, ``on_picture`` tells its name."""
+        """The picture of a profile, when it is ready.  Later, the functions in ``on_picture`` are called."""
         return self._pictures.get(name)
 
     def pipeline(self, kind: str, output: str) -> RenderPipeline:
         """Make *kind* with its options.  Raises ``ValueError`` with a message for the user."""
         return self._build_pipeline(self._forms[kind], output=output)
+
+    @property
+    def names_list(self) -> Path | None:
+        """The file with the full names of the games."""
+        names = self._names_var.get().strip()
+        return Path(names) if names else None
 
     # ── For the Designer tab ─────────────────────────────────────────────────
 
@@ -447,6 +454,7 @@ class ControlTab:
             return
         self._profiles_map = {n: registry.get(n) for n in registry.names()}
         self._skipped      = dict(registry.skipped)
+        self.gamepads      = registry.gamepads
         self._pictures     = {}
         for name, reason in self._skipped.items():
             self._log(f"⚠  Profile {name} cannot be used: {reason}", "warn")
@@ -555,7 +563,8 @@ class ControlTab:
                     self._kind_rows[profile.kind]["picture"].configure(image=fitted(image, 46, 46))
                 if self._picker is not None and self._picker.winfo_exists():
                     self._picker.set_picture(name, image)
-                self.on_picture(name)
+                for listener in self.on_picture:
+                    listener()
             self._load_pictures(rest)
 
         if name in self._pictures:

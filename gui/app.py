@@ -47,6 +47,7 @@ from gui.fonts import F                                     # noqa: E402
 from gui.control_tab  import ControlTab                     # noqa: E402
 from gui.designer_tab import DesignerTab                    # noqa: E402
 from gui.mix_tab      import MixTab                         # noqa: E402
+from gui.gamepad_tab  import GamepadTab                     # noqa: E402
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -92,8 +93,8 @@ class App(ctk.CTk):
         hdr.grid(row=0, column=0, sticky="ew")
         hdr.grid_propagate(False)
         hdr.grid_rowconfigure(0, weight=1)
-        # col 6 expands to push right-side controls to the edge
-        hdr.grid_columnconfigure(6, weight=1)
+        # col 7 expands to push right-side controls to the edge
+        hdr.grid_columnconfigure(7, weight=1)
 
         # ── Logo ──────────────────────────────────────────────────────────────
         ctk.CTkLabel(
@@ -121,7 +122,7 @@ class App(ctk.CTk):
         self._font_nav_dim    = F(13)
 
         self._nav: dict[str, ctk.CTkButton] = {}
-        for column, (name, width) in enumerate((("Control", 96), ("Designer", 118), ("Mix", 80)), start=3):
+        for column, (name, width) in enumerate((("Control", 96), ("Designer", 118), ("Mix", 80), ("Gamepad", 112)), start=3):
             self._nav[name] = ctk.CTkButton(
                 hdr, text=name,
                 width=width, height=52, corner_radius=0,
@@ -133,8 +134,8 @@ class App(ctk.CTk):
             )
             self._nav[name].grid(row=0, column=column)
 
-        # col 6 spacer
-        ctk.CTkFrame(hdr, fg_color="transparent", width=0).grid(row=0, column=6, sticky="ew")
+        # col 7 spacer
+        ctk.CTkFrame(hdr, fg_color="transparent", width=0).grid(row=0, column=7, sticky="ew")
 
         # ── Font scale controls ───────────────────────────────────────────────
         self._scale_label = ctk.CTkLabel(
@@ -152,9 +153,9 @@ class App(ctk.CTk):
             text_color=_DIM,
             font=F(10),
             command=self._font_decrease,
-        ).grid(row=0, column=7, padx=(0, 2))
+        ).grid(row=0, column=8, padx=(0, 2))
 
-        self._scale_label.grid(row=0, column=8, padx=2)
+        self._scale_label.grid(row=0, column=9, padx=2)
 
         ctk.CTkButton(
             hdr, text="A+",
@@ -164,7 +165,7 @@ class App(ctk.CTk):
             text_color=_DIM,
             font=F(11),
             command=self._font_increase,
-        ).grid(row=0, column=9, padx=(2, 12))
+        ).grid(row=0, column=10, padx=(2, 12))
 
         # ── Status label ──────────────────────────────────────────────────────
         self._status_label = ctk.CTkLabel(
@@ -172,7 +173,7 @@ class App(ctk.CTk):
             font=F(11),
             text_color=_OK,
         )
-        self._status_label.grid(row=0, column=10, padx=16)
+        self._status_label.grid(row=0, column=11, padx=16)
 
     # =========================================================================
     # Content area — three frames, one visible at a time
@@ -209,6 +210,10 @@ class App(ctk.CTk):
             self._frames["Mix"], self._control_tab,
             on_status_change=partial(self._update_status, "Mix"),
         )
+        self._gamepad_tab = GamepadTab(
+            self._frames["Gamepad"], self._control_tab,
+            on_status_change=partial(self._update_status, "Gamepad"),
+        )
 
     # =========================================================================
     # Tab switching
@@ -223,7 +228,7 @@ class App(ctk.CTk):
                                        font=self._font_nav_active if active else self._font_nav_dim)
         if name != "Control":
             self.update_idletasks()
-            (self._designer_tab if name == "Designer" else self._mix_tab).shown()
+            {"Designer": self._designer_tab, "Mix": self._mix_tab, "Gamepad": self._gamepad_tab}[name].shown()
         text, color = self._status.get(name, ("● READY", _OK))
         self._status_label.configure(text=text, text_color=color)
 
@@ -294,7 +299,7 @@ class App(ctk.CTk):
         self._switch_tab("Control")
 
     def _on_close(self) -> None:
-        working = [tab for tab in (self._control_tab, self._mix_tab) if tab.busy]
+        working = [tab for tab in (self._control_tab, self._mix_tab, self._gamepad_tab) if tab.busy]
         if working:
             if not messagebox.askyesno("Close", "Box3D is still working. Stop and close?"):
                 return
@@ -306,6 +311,7 @@ class App(ctk.CTk):
         self._control_tab.save_config()
         self._designer_tab.save_config()
         self._mix_tab.save_config()
+        self._gamepad_tab.save_config()
         self.destroy()
 
 
