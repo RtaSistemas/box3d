@@ -405,7 +405,7 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Do not add rendering logic to core modules** — keep the layer separation
 - **Do not add temp file writes** — all intermediate images stay in RAM
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
-- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses
+- **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses (ADR-022)
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another
 - **Input formats are an allowlist** — `_safe_open()` detects the format from content and names the decoder explicitly; never let ImageMagick guess the format or open a path itself (its MVG/MSL/PS readers can read files and run commands)
 - **Circuit breaker thresholds** (`_CB_MAX_CONSECUTIVE = 10`, `_CB_PCT_THRESHOLD = 0.20`, never below 3 errors) are regression-tested — change only with justification

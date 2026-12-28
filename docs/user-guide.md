@@ -5,8 +5,14 @@ It describes each button and each option.
 
 [![Video: the complete guide to box3d](images/video-guide.webp)](videos/box3d-user-guide.mp4)
 
-**[Watch the video](videos/box3d-user-guide.mp4)** — it shows all the functions of this manual, with voice and
+**[Watch the video](videos/box3d-user-guide.mp4)** — it shows how to use box3d, with voice and
 [subtitles](videos/box3d-user-guide.srt). To make your own box, refer to the [Designer manual](designer-guide.md).
+
+The video shows version 3.0.10. These items are different now:
+
+- The **Gamepad** tab and the button **Render this cover** are new.
+- The folder for the boxes has the name `3dboxes`, and not `converted`.
+- The pieces of a mix have their real proportion.
 
 **Contents**
 
@@ -27,7 +33,7 @@ It describes each button and each option.
 |---|---|
 | Cover | The flat picture of the front of the game box |
 | Spine | The narrow side of the box |
-| Marquee | The logo of one game. box3d puts it on the spine |
+| Marquee | The logo of one game. box3d puts it on the spine, the label or the disc |
 | Cartridge | The part with the game. It has a label, but no spine |
 | Label | The picture on a cartridge |
 | Disc art | The real picture that is printed on a disc |
@@ -35,6 +41,7 @@ It describes each button and each option.
 | Mix | One picture with the box, the cartridge or the disc, the marquee and a screenshot of a game |
 | Gamepad | The drawing of a controller, for example `xbox360` |
 | Setup | The action of each button in one game, or in all games of a system |
+| Hotkey | One button or two buttons that do the same in all games, for example "Save state" |
 | Profile | A drawing of a box, a cartridge or a disc, for example `dvd`, `snes-cart` or `cd-disc` |
 | Template | The picture of the empty box, cartridge or disc in a profile |
 | Render | To make the pictures |
@@ -81,13 +88,17 @@ system, select its subfolders in **Paths**, for example `covers/snes` for the co
 
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
+If you used version 3.1.0 or older, your boxes were in `data/output/converted/`. On the first start, box3d gives this
+folder the name `3dboxes`. The boxes do not change.
+
 box3d reads WebP, PNG, JPG, BMP and TIFF files. It examines the contents of a file, not only its name.
 
 You can also use different folders. Select them in the window, or use `--input`, `--marquees-dir` and `--output`.
 The output folder must be outside the folder with the covers. Thus box3d cannot replace a cover.
 
-Do not use the folder of your marquees, spines, labels, discs or screenshots, or a folder in it, as the output folder. The new pictures have
-the same names as your files, and replace them. The window asks before it does this. The command line refuses the folder.
+Do not use the folder of your marquees, spines, labels, discs or screenshots, or a folder in it, as the output folder.
+The new pictures have the same names as your files, and replace them. The window asks before it does this:
+**Replace the files** continues, and **Cancel** goes back. The command line refuses the folder.
 
 ![The window asks before it replaces your marquees](images/gui-replace.webp)
 
@@ -110,7 +121,7 @@ Start `box3d-gui`. The window has four tabs:
 | 1. Make | The profile of the box, of the cartridge and of the disc. The switches select what to make |
 | 2. Paths | The folders for covers, output, marquees, spines, labels and disc art, and the optional names list |
 | 3. Covers | The list of covers, with search and filters |
-| 4. Preview | The finished box, cartridge or disc of the selected cover |
+| 4. Preview | The finished box, cartridge or disc of the selected cover, and **Render this cover** |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
 | 6. Options | All options of the box, of the cartridge or of the disc |
 
@@ -400,12 +411,12 @@ If you changed only one game, click its cover and then **Render this cover**.
 ## 4. Use the command line
 
 ```bash
-box3d render --profile <name>    # make the boxes, the cartridges or the discs
-box3d mix --box <name>           # make one picture with all the pieces of a game
-box3d gamepad --controller <name> # make one picture with the controls of a game
-box3d check --profile <name>     # examine the covers
-box3d profiles list              # show the profiles
-box3d profiles validate          # find the profiles that have a problem
+box3d render --profile <name>      # make the boxes, the cartridges or the discs
+box3d mix --box <name>             # make one picture with all the pieces of a game
+box3d gamepad --controller <name>  # make one picture with the controls of a game
+box3d check --profile <name>       # examine the covers
+box3d profiles list                # show the profiles
+box3d profiles validate            # find the profiles that have a problem
 ```
 
 `--help` shows the options of a command. For example: `box3d render --help`.
@@ -426,8 +437,8 @@ flowchart TD
 - `--test` renders one cover to `box3d-test.webp` in the output folder, then stops.
   `--test zelda` uses the cover with "zelda" in its name.
 - `--dry-run` shows the list of covers, but makes no boxes.
-- `--skip-existing` keeps each box that is in the output folder. If the cover, the marquee, the spine, the
-  label or the disc art is newer than the box, box3d makes the box again. If you change an option or a profile, do not use it.
+- `--skip-existing` keeps each picture that is in the output folder. If a file in the picture is newer, box3d makes the
+  picture again. For example: the cover, the marquee, the spine or the screenshot. If you change an option or a profile, do not use it.
 - `--workers 8` renders 8 covers at the same time. `--workers auto` uses one worker for each CPU core.
 - The exit code is 0 if all operations were successful. It is 1 if there was a problem.
 
@@ -846,7 +857,6 @@ Give a maximum of one of `--box`, `--cartridge` and `--disc`.
 | `--box <profile>` | Box | |
 | `--cartridge <profile>` | Cartridge | |
 | `--disc <profile>` | Disc | |
-| `--discs-dir <dir>` | Folder with the real art, for the disc | `data/inputs/discs` |
 | `--box-color <RRGGBB>` | Color of the plastic of the box | Set by the profile |
 | `--box-rgb <R,G,B>` | Color of a box without plastic. 0 to 5 for each value | `1,1,1` |
 | `--cartridge-color <RRGGBB>` | Color of the plastic of the cartridge | Set by the profile |
@@ -897,6 +907,7 @@ These options are the same as for `box3d render`. Most of them apply to the piec
 | A profile is not in the list | Enter `box3d profiles validate`. The message shows the cause |
 | "The output directory must be outside the covers directory" | Select a different output folder |
 | "The output directory is in the directory of the marquees" | The new pictures would replace your files. Use a different `--output` |
+| The boxes are not in `data/output/converted/` | The folder now has the name `3dboxes`. If you use `converted` in a script, change it there |
 | The game logo is not on the spine | The file names are different. The logo and the cover must have the same name |
 | The title is not on the spine | The game has a logo, or the font does not have the characters. Use `--title-font` |
 | The cover looks too wide or too narrow | Use `--cover-fit crop` |

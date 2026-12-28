@@ -42,78 +42,71 @@ Each layer has one task:
 - **`engine/`** draws. Its functions receive images and return new images. They do not change their arguments,
   and they do not know files.
 
-A layer does not import a layer above it. The GUI uses three small modules of `cli/`, because the first start
-and the search for ImageMagick are the same for the two programs.
+A layer does not call a layer above it. `engine/` uses only the data types of `core/models.py`. The GUI uses four small
+modules of `cli/`, because the first start, the search for ImageMagick, its report and the search for logos are the same
+for the two programs.
 
 ---
 
 ## 2. Modules
 
+The arrows show which module uses which. The first diagram shows the layers `cli/`, `gui/` and `core/`:
+
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph cli
-        main[main.py]
-        boot[bootstrap.py]
-        im[imagemagick.py]
-        diag[diagnostics.py]
+        main["main.py<br/>options and commands"]
+        help["bootstrap.py, imagemagick.py,<br/>diagnostics.py, utils.py"]
     end
     subgraph gui
-        app[app.py]
-        control[control_tab.py]
-        designer[designer_tab.py]
-        mixtab[mix_tab.py]
-        padtab[gamepad_tab.py]
-        batchtab[batch_tab.py]
-        canvas[designer_engine.py]
-        forms[forms.py]
-        picker[profile_picker.py]
-        panel[batch_panel.py]
-        widgets[widgets.py]
-        jobs[jobs.py]
+        app["app.py"]
+        tabs["The four tabs<br/>refer to section 12"]
     end
     subgraph core
-        pipeline[pipeline.py]
-        registry[registry.py]
+        pipeline["pipeline.py<br/>batch and files"]
+        registry["registry.py<br/>profiles, gamepads"]
         triage[triage.py]
         titles[titles.py]
         setups[setups.py]
-        models[models.py]
+        models["models.py<br/>data types"]
     end
-    subgraph engine
-        compositor[compositor.py]
-        spine[spine_builder.py]
-        persp[perspective.py]
-        blend[blending.py]
-        title[title.py]
-        ground[ground.py]
-        mix[mix.py]
-        pad[gamepad.py]
-        pieces[pieces.py]
-        meas[measure.py]
-    end
-    main --> boot & im & diag
+    main --> help
     main --> registry & pipeline
-    app --> control & designer & mixtab & padtab
-    mixtab & padtab --> batchtab
-    control --> forms & picker & widgets & jobs & panel
-    batchtab --> control & widgets & jobs & panel
-    batchtab --> pipeline
-    designer --> canvas & widgets & jobs
-    control --> registry & pipeline
-    designer --> registry & pipeline
-    registry --> models
-    pipeline --> models & triage & titles & setups
-    pipeline --> compositor & meas & mix & pad
-    mix & pad --> pieces
-    pad --> title
-    pieces --> blend & ground
-    compositor --> spine & persp & blend & title & ground
-    spine --> blend
-    ground --> blend
+    app --> tabs
+    app & tabs --> help
+    tabs --> registry & pipeline & setups
+    pipeline --> registry & triage & titles & setups
+    registry & triage & setups --> models
 ```
+
+The second diagram shows how `core/pipeline.py` uses `engine/`:
+
+```mermaid
+flowchart TD
+    pipeline["core/pipeline.py"] --> compositor["compositor.py<br/>one box, cartridge or disc"]
+    pipeline --> mix["mix.py<br/>one mix"]
+    pipeline --> pad["gamepad.py<br/>one picture of the controls"]
+    pipeline --> meas["measure.py<br/>cover check"]
+    compositor --> spine["spine_builder.py<br/>spine and label"]
+    compositor --> persp["perspective.py"]
+    compositor --> title["title.py"]
+    compositor --> ground["ground.py<br/>shadow, reflection"]
+    mix & pad --> pieces["pieces.py<br/>size and shadow of a piece"]
+    pad --> title
+    spine --> persp
+    spine --> blend
+    pieces --> ground
+    ground --> blend["blending.py"]
+```
+
+The diagram shows only the main arrows. All modules of `engine/` use `blending.py`, but not `perspective.py` and `title.py`.
 
 | Module | Task |
 |---|---|
+| `cli/main.py` | The commands and their options |
+| `cli/bootstrap.py` | Makes `data/` and `profiles/` on the first start, and updates the included profiles |
+| `cli/imagemagick.py`, `cli/diagnostics.py` | Download ImageMagick on Linux, and write the report about it |
+| `cli/utils.py` | Finds the logos of a profile, and reads an RGB value |
 | `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `Gamepad`, `CoverResult`, `RenderSummary` |
 | `core/registry.py` | Finds the profiles and the gamepads, and examines each `profile.json` and `gamepad.json` |
 | `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, and all reads and writes of images |
@@ -129,7 +122,8 @@ flowchart LR
 | `engine/mix.py` | `compose_mix()` puts the finished pieces of one game on one picture |
 | `engine/gamepad.py` | `compose_gamepad()` draws the lines and the texts around a gamepad |
 | `engine/pieces.py` | Size and shadow of a finished piece, for the mix and the gamepad |
-| `engine/measure.py` | `measure()` gives the contrast and the sharpness of a cover |
+| `engine/measure.py` | `measure()` gives the contrast, the sharpness and the fingerprint of a cover |
+| `gui/` | Refer to [Window](#12-window) |
 
 ---
 
@@ -143,6 +137,7 @@ flowchart TD
     COLOR[/spine_color/] -. in place of the cover .-> SPINE
     STRIP --> SPINE["Flat spine<br/>build_spine()"]
     LOGOS[/"Top, game and bottom logos"/] --> SPINE
+    REAL[/"Picture of the real spine"/] -. in place of the cover and the logos .-> SPINE
     TITLE["Title, if there is no game logo<br/>render_title()"] --> SPINE
     SPINE --> W1["Perspective<br/>warp()"]
     COVER --> FIT["Stretch, fit or crop<br/>fit_box()"] --> W2["Perspective<br/>warp()"]
@@ -154,9 +149,20 @@ flowchart TD
     GROUND --> BOX[/Finished box/]
 ```
 
-A cartridge and a disc have no spine. `build_label()` puts the marquee or the title on a blurred cover, and
-`cover_mask.png` cuts the result to its shape. A real label or real disc art replaces the cover.
-The picture of a real spine replaces the background and the logos of the spine (`spine_art`).
+A cartridge and a disc have no spine. `--art` selects what they show, and `cover_mask.png` cuts it to its shape:
+
+```mermaid
+flowchart TD
+    ART{"--art"} -- picture --> HAS{"Real label or disc art<br/>for this game?"}
+    HAS -- Yes --> REAL["Your picture, without logos"] --> MASK
+    HAS -- No --> LOGO
+    ART -- logo --> LOGO["Blurred cover with the marquee or the title<br/>build_label()"] --> FIXED
+    ART -- cover --> COVER[The cover] --> FIXED["Top and bottom logos<br/>build_cover_logos()"]
+    FIXED --> MASK["Perspective, then cover_mask.png"]
+    MASK --> SCREEN["Template, as for a box"]
+```
+
+A disc without a marquee and without a title shows the cover.
 
 **Perspective.** ImageMagick reads the pixels of the initial cover one time only. box3d does not resize the
 cover first, because a second resize removes details.
@@ -215,11 +221,14 @@ sequenceDiagram
     participant Disk
 
     User->>Main: box3d render -p mvs
-    Main->>Main: make data/ and profiles/, find ImageMagick
+    Main->>Main: make profiles/ and data/, find ImageMagick
     Main->>Reg: ProfileRegistry.load()
     Reg->>Disk: read each profile.json
     Reg-->>Main: profiles
-    Main->>Pipe: RenderPipeline(...).run()
+    Main->>Pipe: RenderPipeline(...).replaces()
+    Pipe-->>Main: folders of the user in which the batch would write
+    Note over Main: If there is one, the command stops here.
+    Main->>Pipe: run()
     Pipe->>Pipe: _validate()
     Pipe->>Disk: read the template and the fixed logos
     par For each cover, in N threads
@@ -234,6 +243,9 @@ sequenceDiagram
 ```
 
 - `_validate()` stops the batch before the first cover if a file or a folder is not correct.
+- `replaces()` finds an output folder that is also a folder of marquees or other pictures of the user. The command line
+  then refuses the folder, and the window asks ([ADR-022](docs/adr_log.md#adr-022-ask-before-a-picture-replaces-a-file-of-the-user)).
+- `_walk()` finds the files. It also reads the folders that are links, but not a link to a folder above it.
 - All images between these steps stay in memory. There are no temporary images on the disk.
 - box3d writes the result to a `.tmp` file and then renames it. Thus a crash cannot leave a damaged box.
 - `RenderPipeline`, `MixPipeline` and `GamepadPipeline` have the same base, `_Batch`: the sequence, the files and the errors.
@@ -249,7 +261,7 @@ flowchart TD
     B -- Yes --> SKIP([skip])
     B -- No --> C{--dry-run?}
     C -- Yes --> DRY([dry])
-    C -- No --> D{"--skip-existing and the box<br/>is newer than its files?"}
+    C -- No --> D{"--skip-existing, and the picture<br/>is newer than its files?"}
     D -- Yes --> SKIP
     D -- No --> E["Open the cover<br/>_safe_open()"]
     E --> F["Find the game logo or the title"]
@@ -260,6 +272,17 @@ flowchart TD
 ```
 
 An error in one cover does not stop the batch. The result contains the cause.
+
+`_sources()` gives the files of the user in one picture. If one of them is newer than the picture, box3d makes the
+picture again:
+
+| Picture | Files |
+|---|---|
+| Box, cartridge, disc | The cover, the marquee, and the real spine, label or disc art |
+| Mix | The files of its pieces, the marquee and the screenshot |
+| Picture of the controls | The files of its piece, the cover, the marquee, `setups.csv` and `hotkeys.csv` |
+
+box3d does not look at the options and at the profile.
 
 ---
 
@@ -411,18 +434,21 @@ without a change to the image code.
 
 ```mermaid
 flowchart TD
-    A([Start]) --> B["Make data/<br/>and instructions.txt"]
-    B --> C{Executable?}
-    C -- No --> D[Use profiles/ of the project]
-    C -- Yes --> E["Move old profiles to profiles/boxes.<br/>Copy new profiles.<br/>Update the profiles that the user did not change"]
-    D --> F{ImageMagick<br/>available?}
-    E --> F
+    A([Start]) --> S["Move profiles of old versions<br/>to boxes/ or cartridges/"]
+    S --> C{Executable?}
+    C -- Yes --> E["Copy new profiles.<br/>Update the profiles that the user did not change"] --> R
+    C -- No --> R
+    R{"data/output/converted,<br/>and no 3dboxes?"}
+    R -- Yes --> N["Give the folder the name 3dboxes"] --> B
+    R -- No --> B["Make data/ and instructions.txt"]
+    B --> F{ImageMagick<br/>available?}
     F -- Yes --> OK([Continue])
     F -- No --> G{64-bit Linux,<br/>source code?}
     G -- Yes --> H["Download it to data/tools/<br/>Compare the SHA-256 value"] --> OK
     G -- No --> X([Error message and report])
 ```
 
+The window looks for ImageMagick before it makes `data/`, because its modules need the library.
 The executables contain ImageMagick. `hooks/hook-wand.py` adds only the necessary parts to them.
 box3d keeps the hash of each profile that it copies. Thus it knows if the user changed a profile.
 
@@ -432,22 +458,27 @@ box3d keeps the hash of each profile that it copies. Thus it knows if the user c
 
 ```mermaid
 flowchart TD
-    APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py"]
-    APP --> DT["designer_tab.py"]
-    CT --> FO["forms.py<br/>one Form for each type"]
-    APP --> MT["mix_tab.py"] --> BT["batch_tab.py"]
-    APP --> GT["gamepad_tab.py"] --> BT
+    APP["app.py<br/>window, tabs, text size"] --> CT["control_tab.py<br/>Control"]
+    APP --> DT["designer_tab.py<br/>Designer"]
+    APP --> MT["mix_tab.py<br/>Mix"]
+    APP --> GT["gamepad_tab.py<br/>Gamepad"]
+    MT & GT --> BT["batch_tab.py<br/>the common part of the two"]
     BT -- "folders, profiles, options" --> CT
-    CT & BT --> CL["CoverList"]
-    CT & BT --> BP["BatchPanel"]
-    CT --> PP["PreviewPane"]
-    CT --> PI["ProfilePicker"]
-    DT & BT --> PP
+    CT --> FO["forms.py<br/>one Form for each type"]
+    CT --> PI["profile_picker.py"]
     DT --> PI
     DT --> DE["designer_engine.py<br/>drag, zoom, hit test"]
-    CT & DT & BT --> J["jobs.py<br/>in_background()"]
-    J --> PL["core/pipeline.py"]
+    CT & BT --> BP["batch_panel.py<br/>progress, log, buttons"]
 ```
+
+These modules are for all tabs:
+
+| Module | Task |
+|---|---|
+| `widgets.py` | `CoverList`, `PreviewPane` with **Render this cover**, `Choice`, the sliders, and the questions: `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion` |
+| `jobs.py` | `in_background()` runs work in a thread and gives the answer to the window |
+| `config.py` | Reads and writes `data/gui_config.json` |
+| `fonts.py`, `constants.py` | The size of the text and the colors |
 
 Work with images never runs in the thread of the window:
 
@@ -468,6 +499,9 @@ sequenceDiagram
     Note over Tab: If an option changed during the work,<br/>the tab draws the box again.
 ```
 
+- Before a batch, `ControlTab.may_write()` asks if the new pictures would replace files of the user. The Mix and the
+  Gamepad tab use the same function.
+- **Render this cover** is a batch with one cover. It ignores **Skip existing**.
 - Each type of profile has one `Form` with its options. A batch makes the types one after the other.
 - The batch runs in its own thread. It sends each result through a queue, and the window reads the queue every 100 ms.
 - A thread that uses ImageMagick is not a daemon thread. Python would stop a daemon thread during an operation,
