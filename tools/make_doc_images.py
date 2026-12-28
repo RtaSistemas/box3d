@@ -212,7 +212,7 @@ def gamepad() -> Image:
     setups = Setups("""\
 system,game,dpad,left_stick,l3,right_stick,r3,button_bottom,button_right,button_left,button_top,l1,r1,l2,r2,l4,r4,select,start
 Super Nintendo,,Move,Move,Crouch,Look around,Center view,Jump,Special power,Attack,Throw,Previous weapon,Next weapon,Aim,Fire,Quick save,Quick load,Map,Pause
-Super NES,,Move,,,,,Jump,Run,Attack,,,,,,,,,Pause
+Neo Geo,,,Move,,,,Jump,Run,Attack,,,,,,,,,Pause
 """)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -237,7 +237,7 @@ Super NES,,Move,,,,,Jump,Run,Attack,,,,,,,,,Pause
             ("Xbox 360", "--controller xbox360 --cartridge snes-cart", draw("xbox360", "Super Nintendo", "snes-cart")),
             ("PS4", "--controller ps4 --box snes", draw("ps4", "Super Nintendo", "snes")),
             ("8BitDo Pro 3", "--controller 8bitdo-pro3 --disc cd-disc", draw("8bitdo-pro3", "Super Nintendo", "cd-disc")),
-            ("Only some buttons, no marquee", "The others stay gray", draw("xbox360", "Super NES", marquee=False)),
+            ("Arcade Stick", "Only some buttons, no marquee: --controller arcade-stick", draw("arcade-stick", "Neo Geo", marquee=False)),
         ], width=800, height=450, columns=2)
 
 

@@ -1617,13 +1617,15 @@ class TestGamepad:
         assert entry.cget("state") == "normal" and tab._actions["dpad"].get()
 
     def test_the_rows_are_the_buttons_of_the_gamepad(self, app, tab):
-        assert set(tab._tiles) == {"xbox360", "ps4", "8bitdo-pro3"}
+        assert set(tab._tiles) == {"xbox360", "ps4", "8bitdo-pro3", "arcade-stick"}
         names = lambda: [tab._rows[n][2].cget("text") for n in ("button_bottom", "l1", "select", "dpad")]
         assert names() == ["Button A", "LB", "BACK", "D-pad"] and not tab._rows["l4"][0].winfo_manager()
         tab._tiles["ps4"].invoke()
         assert names() == ["Cross", "L1", "SHARE", "D-pad"]
         tab._tiles["8bitdo-pro3"].invoke()
         assert names()[0] == "Button B" and tab._rows["l4"][0].winfo_manager()
+        tab._tiles["arcade-stick"].invoke()
+        assert names()[0] == "Button A" and not tab._rows["right_stick"][0].winfo_manager()
 
     def test_preview_is_what_the_batch_makes(self, app, tab, tmp_path):
         from PIL import Image

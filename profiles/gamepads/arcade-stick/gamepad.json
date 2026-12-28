@@ -1,0 +1,19 @@
+{
+  "name": "arcade-stick",
+  "title": "Arcade Stick",
+  "position": [460, 290],
+  "buttons": {
+    "dpad": { "line": [[791, 540], [791, 690]] },
+    "left_stick": { "line": [[597, 537], [567, 537]] },
+    "button_bottom": { "label": "A", "color": "#5fb95a", "line": [[1029, 601], [1029, 778]] },
+    "button_right": { "label": "B", "color": "#e0564d", "line": [[1108, 571], [1108, 724]] },
+    "button_left": { "label": "X", "color": "#4693e0", "line": [[1024, 459], [1024, 218]] },
+    "button_top": { "label": "Y", "color": "#e8b93a", "line": [[1103, 428], [1103, 278]] },
+    "l1": { "label": "LB", "line": [[1270, 431], [1270, 398]] },
+    "r1": { "label": "RB", "line": [[1187, 428], [1187, 338]] },
+    "l2": { "label": "LT", "line": [[1275, 575], [1275, 616]] },
+    "r2": { "label": "RT", "line": [[1191, 573], [1191, 670]] },
+    "select": { "label": "SELECT", "line": [[556, 361], [556, 278]] },
+    "start": { "label": "START", "line": [[625, 361], [625, 218]] }
+  }
+}

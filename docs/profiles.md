@@ -292,8 +292,8 @@ To make a rough template smooth without the window, use `python tools/fix_templa
 
 ## 7. Add a gamepad
 
-The drawings of the controllers are not profiles, but box3d finds them in the same way. `xbox360`, `ps4` and
-`8bitdo-pro3` are included. To add one, make a folder in `profiles/gamepads/`. No code is necessary:
+The drawings of the controllers are not profiles, but box3d finds them in the same way. `xbox360`, `ps4`,
+`8bitdo-pro3` and `arcade-stick` are included. To add one, make a folder in `profiles/gamepads/`. No code is necessary:
 
 ```
 profiles/gamepads/my-gamepad/
