@@ -1047,6 +1047,34 @@ class TestControl:
         tab._select_profile("snes-cart")    # a different cartridge has its own color
         assert form.plastic.get() == "auto" and field.color == tab._profile.geometry.plastic_color
 
+    def test_favorite_colors(self, app, both):
+        """One list for all types; the star adds the color or removes it."""
+        import gui.config as config
+        tab, form = both, both._form
+        field, box = tab._colors["cartridge"]["field"], tab._colors["box"]["field"]
+        try:
+            for color in ("#C02020", "#20c020"):
+                form.plastic.set(color)
+                field.star.invoke()
+            assert list(field.squares) == list(box.squares) == ["#c02020", "#20c020"]
+            assert field._list.winfo_manager()
+            tab.save_config()
+            assert config.load_config()["favorite_colors"] == "#c02020 #20c020"
+            tab._select_profile("snes-cart")    # the color goes back to auto, the favorites stay
+            field.squares["#c02020"].invoke()
+            assert field.color == "#c02020" == tab._build_pipeline().options.plastic_color
+            assert field.squares["#c02020"].cget("border_width") > field.squares["#20c020"].cget("border_width")
+            field.star.invoke()
+            assert list(box.squares) == ["#20c020"] and field.color == "#c02020"
+            form.plastic.set("20c0")            # not complete
+            assert field.star.cget("state") == "disabled"
+            tab._favorites_var.set("red #12 #ABCDEF #abcdef")   # a file changed by hand
+            assert list(field.squares) == ["#abcdef"]
+        finally:
+            tab._favorites_var.set("")
+            form.plastic.set("auto")
+        assert not field.squares and not field._list.winfo_manager()
+
     def test_a_profile_has_one_color_option(self, app, tab, tmp_path):
         """The color of the plastic, or the RGB tint when the template has its own colors."""
         shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "boxes" / "dvd", dirs_exist_ok=True)
@@ -1186,7 +1214,7 @@ class TestControl:
 
     def test_open_output(self, app, tab, tmp_path, monkeypatch):
         """The file manager must not get the libraries of the executable."""
-        import gui.batch_panel as ct
+        import gui.widgets as ct
         calls, errors = [], []
         monkeypatch.setattr(ct.platform, "system", lambda: "Linux")
         monkeypatch.setattr(ct.messagebox, "showerror", lambda _title, text: errors.append(text))
@@ -1209,6 +1237,33 @@ class TestControl:
         tab._bar.open_folder()
         wait(app, lambda: errors)
         assert "Cannot open the folder" in errors[0]
+
+    def test_a_path_opens_its_folder(self, app, tab, tmp_path, monkeypatch):
+        """The button after "…": a folder opens itself, a file opens the folder with it."""
+        import gui.widgets as widgets
+        opened, told = [], []
+        monkeypatch.setattr(widgets.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(widgets.subprocess, "run", lambda args, **_: opened.append(args[1]))
+        monkeypatch.setattr(widgets.messagebox, "showinfo", lambda _title, text: told.append(text))
+
+        def press(name):
+            next(w for w in tab._path_rows[name].winfo_children() if hasattr(w, "invoke") and w.cget("image")).invoke()
+        press("Covers")
+        wait(app, lambda: opened == [str((tmp_path / "covers").resolve())])
+        before = tab._names_var.get()
+        try:
+            tab._names_var.set(str(tmp_path / "covers" / "gamelist.xml"))
+            press("Names list")
+            wait(app, lambda: len(opened) == 2)
+            assert opened[1] == opened[0]
+            tab._names_var.set("")
+            press("Names list")
+            assert told == ["Select a file or a folder first."]
+        finally:
+            tab._names_var.set(before)
+        monkeypatch.setattr(tab._forms["box"].output, "get", lambda: str(tmp_path / "not there"))
+        press("Outputbox")
+        assert "not found" in told[1] and len(opened) == 2
 
     # ── Batch ────────────────────────────────────────────────────────────────
 
@@ -1765,6 +1820,60 @@ class TestGamepad:
         tab._system_var.set("Saturn")
         assert {tree.set(i, "note") for i in tree.get_children()} == {"no setup"}
 
+    def test_open_csv(self, app, tab, tmp_path, monkeypatch):
+        import gui.gamepad_tab as gt
+        old, new, bad = (tmp_path / name for name in ("setups.csv", "saturn.csv", "bad.csv"))
+        new.write_text("system,game,start\nSaturn,,Pause\n")
+        bad.write_text("nothing,here\n1,2\n")
+        answer = []
+        monkeypatch.setattr(gt.filedialog, "askopenfilename", lambda **_: answer[-1])
+        tab._actions["button_top"].set("Throw")     # not in the file yet
+        for path in ("", str(bad)):
+            answer.append(path)
+            tab._open_csv(tab._setups_var)
+            assert tab._setups_var.get() == str(old)
+        assert "bad.csv" in tab._bar.log_box.get("1.0", "end")
+        answer.append(str(new))
+        tab._open_csv(tab._setups_var)
+        assert "Throw" in old.read_text("utf-8-sig") and new.read_text() == "system,game,start\nSaturn,,Pause\n"
+        assert tab._setups_var.get() == str(new) and tab._system_var.get() == "Saturn"
+        wait(app, lambda: tab._actions["start"].get() == "Pause")
+        assert tab._actions["button_top"].get() == ""
+
+    def test_save_csv_as(self, app, tab, tmp_path, monkeypatch):
+        """All setups go to the new file, with the last words, and the next changes too.  The old one stays."""
+        import gui.gamepad_tab as gt
+        from core.pipeline import read_hotkeys, read_setups, save_hotkeys
+        from core.setups import Hotkey
+        old, new = tmp_path / "setups.csv", tmp_path / "mine" / "all.csv"
+        before   = old.read_bytes()
+        hotkeys  = [Hotkey(("select", "r1"), "Save state")]
+        save_hotkeys(old, hotkeys)
+        tab._start_scan()
+        wait(app, lambda: tab._hotkeys.hotkeys == hotkeys)
+        monkeypatch.setattr(gt.filedialog, "asksaveasfilename", lambda **_: "")
+        tab._save_csv_as()
+        assert tab._setups_var.get() == str(old)
+        monkeypatch.setattr(gt.filedialog, "asksaveasfilename", lambda **_: str(new))
+        tab._scope_var.set("system")
+        tab._actions["button_top"].set("Throw")
+        tab._save_csv_as()
+        assert old.read_bytes() == before and read_hotkeys(new) == hotkeys
+        assert read_setups(new).own("SNES", "")["button_top"] == "Throw" and read_setups(new).own("SNES", "a")
+        for _ in "at once", "after the new file is read":
+            assert tab._actions["button_top"].get() == "Throw" and tab._scope_var.get() == "system"
+            assert tab._hotkeys.hotkeys == hotkeys
+            self.settle(app, tab)
+        tab._actions["button_top"].set("Kick")
+        wait(app, lambda: read_setups(new).own("SNES", "")["button_top"] == "Kick")
+        assert old.read_bytes() == before
+
+        def refuse(*_args):
+            raise PermissionError("locked")
+        monkeypatch.setattr(gt, "copy_setups", refuse)
+        tab._save_csv_as()
+        assert "not saved: locked" in tab._bar.log_box.get("1.0", "end")
+
     def test_the_log_repeats_no_warning_while_the_user_types(self, app, tab):
         tab._bar.begin()
         tab._bar.show_start()
@@ -1934,3 +2043,175 @@ class TestGamepad:
         monkeypatch.setattr(app._control_tab, "gamepads", {})
         tab._start_render()
         assert not tab.busy and "no drawing of a gamepad" in dialogs[-1]
+
+
+class TestSubfolder:
+    """The covers folder has the subfolders "one" and "two", and a cover outside them."""
+
+    settle = staticmethod(TestControl.settle)
+    render = staticmethod(TestControl.render)
+    log    = TestControl.log
+
+    @pytest.fixture
+    def tab(self, app, tmp_path, monkeypatch):
+        import gui.control_tab as ct
+        tab = app._control_tab
+        for name in ("covers/one/a", "covers/one/b", "covers/two/a", "covers/loose", "marquees/one/a", "screens/one/a"):
+            path = tmp_path / f"{name}.webp"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ASSETS / "cover.webp", path)
+        for name in ("boxes/mvs", "cartridges/snes-cart", "gamepads"):
+            shutil.copytree(PROFILES / name, tmp_path / "profiles" / name)
+        monkeypatch.setattr(ct, "_PROFILES", tmp_path / "profiles")
+        monkeypatch.setattr(ct, "_DATA", tmp_path)
+        wait(app, lambda: not tab._preview_running)
+        app._switch_tab("Control")
+        tab.reload_profiles(select="mvs")
+        tab._marquees_var.set(str(tmp_path / "marquees"))
+        app._mix_tab._screens_var.set(str(tmp_path / "screens"))
+        app._mix_tab._output_var.set(str(tmp_path / "mixes"))
+        tab._form.output.set(str(tmp_path / "out"))
+        tab._size_var.set("25 %")
+        tab._covers_var.set(str(tmp_path / "covers"))
+        tab._start_scan()
+        wait(app, lambda: len(tab._covers.marquees) == 4)
+        self.settle(app, tab)
+        yield tab
+        wait(app, lambda: not tab._rendering)
+        tab._subfolder_var.set("All covers")
+        tab._size_var.set("100 %")
+        app._switch_tab("Control")
+        self.settle(app, tab)
+
+    def choose(self, app, tab, name, number):
+        tab._subfolder_var.set(name)
+        wait(app, lambda: len(tab._covers.marquees) == number)
+        self.settle(app, tab)
+
+    @staticmethod
+    def files(folder):
+        return {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        """What the user answers to the question about the archive."""
+        import gui.control_tab as ct
+        box = SimpleNamespace(value=None, plans=[])
+        monkeypatch.setattr(ct, "ArchiveQuestion", lambda parent, plan: SimpleNamespace(
+            answer=lambda: box.plans.append(plan) or box.value))
+        return box
+
+    def test_one_subfolder(self, app, tab, tmp_path):
+        assert tab._subfolder_boxes[0].cget("values") == ["All covers", "one", "two"]
+        assert tab._btn_archive.cget("state") == "disabled"
+        self.choose(app, tab, "one", 2)
+        assert tab._covers.tree.set("one/a.webp", "name") == "a" and tab._preview._title == "a"
+        assert tab._bar.head.cget("text").startswith("one, 2 covers: 2 boxes")
+        assert tab._btn_archive.cget("state") == "normal"
+        tab._start_render()
+        assert tab._subfolder_boxes[0].cget("state") == "disabled"
+        wait(app, lambda: not tab._rendering)
+        assert self.files(tmp_path / "out") == {"one/a.webp", "one/b.webp"}
+        assert tab._subfolder_boxes[0].cget("state") == "readonly"
+        tab._start_check()
+        wait(app, lambda: not tab._rendering)
+        assert tab._bar.head.cget("text") == "2 covers checked"
+
+    def test_a_retry_after_a_different_choice(self, app, tab, tmp_path):
+        good = (tmp_path / "covers/one/b.webp").read_bytes()
+        (tmp_path / "covers/one/b.webp").write_bytes(b"not an image")
+        self.choose(app, tab, "one", 2)
+        self.render(app, tab)
+        (tmp_path / "covers/one/b.webp").write_bytes(good)
+        self.choose(app, tab, "two", 1)
+        tab._bar.btn_retry.invoke()
+        wait(app, lambda: not tab._rendering)
+        assert self.files(tmp_path / "out") == {"one/a.webp", "one/b.webp"}
+
+    def test_the_other_tabs_have_the_same_choice(self, app, tab, tmp_path):
+        self.choose(app, tab, "one", 2)
+        for name, other in (("Mix", app._mix_tab), ("Gamepad", app._gamepad_tab)):
+            app._switch_tab(name)
+            wait(app, lambda: len(other._covers.marquees) == 2)
+            self.settle(app, other)
+            assert other._build_pipeline().subfolder == "one" and other._covers.name_of(Path("one/a.webp")) == "a"
+            assert other._bar.head.cget("text").startswith("one, 2 covers")
+        tab._subfolder_var.set("two")   # the list of the tab in front follows
+        wait(app, lambda: [c.as_posix() for c in app._gamepad_tab._covers.marquees] == ["two/a.webp"])
+        self.settle(app, app._gamepad_tab)
+
+    def test_a_folder_without_subfolders(self, app, tab, tmp_path):
+        """The choice of the last folder does not stay, and the card is off."""
+        self.choose(app, tab, "one", 2)
+        (tmp_path / "flat").mkdir()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "flat" / "x.webp")
+        tab._covers_var.set(str(tmp_path / "flat"))
+        wait(app, lambda: [c.name for c in tab._covers.marquees] == ["x.webp"])
+        assert tab.subfolder == "" and [box.cget("state") for box in tab._subfolder_boxes] == ["disabled"] * 3
+        assert tab._subfolder_card.reason.cget("text") == "none in this folder"
+
+    def test_the_choice_is_saved(self, app, tab):
+        import gui.config as config
+        self.choose(app, tab, "two", 1)
+        tab.save_config()
+        assert config.load_config()["subfolder"] == "two"
+
+    def test_archive(self, app, tab, answer, tmp_path):
+        self.choose(app, tab, "one", 2)
+        self.render(app, tab)
+        (tmp_path / "mixes" / "one").mkdir(parents=True)
+        (tmp_path / "mixes" / "one" / "a.webp").write_bytes(b"mix")
+        before = self.files(tmp_path)
+        tab._btn_archive.invoke()
+        wait(app, lambda: answer.plans)
+        assert not tab.busy and self.files(tmp_path) == before        # Cancel
+        found = answer.plans[0]
+        assert found.group("inputs")[:2] == (["covers", "marquees", "screenshots"], 4)
+        assert found.group("output")[:2] == (["3dboxes", "mixes"], 3)
+        answer.value = True
+        tab._btn_archive.invoke()
+        wait(app, lambda: tab.archiving)
+        app._mix_tab._start_render()                                   # the files go away: not now
+        assert not app._mix_tab.busy
+        wait(app, lambda: not tab._rendering)
+        wait(app, lambda: tab.subfolder == "" and Path("loose.webp") in tab._covers.marquees)
+        assert tab._subfolder_boxes[0].cget("values") == ["All covers", "two"]
+        gone = {name for name in before if "/one/" in name}
+        assert self.files(tmp_path) == before - gone | {"output/archives/one.zip"} and len(gone) == 7
+        assert "7 files of one deleted" in self.log(tab) and "one is archived: 7 files" in tab._bar.note.cget("text")
+
+    def test_no_archive_beside_other_work_or_after_an_error(self, app, tab, answer, dialogs, monkeypatch, tmp_path):
+        import gui.control_tab as ct
+        self.choose(app, tab, "one", 2)
+        before, answer.value = self.files(tmp_path), True
+        monkeypatch.setattr(app._mix_tab, "_rendering", True)
+        tab._btn_archive.invoke()
+        assert "Wait" in dialogs[-1] and not answer.plans
+        monkeypatch.setattr(app._mix_tab, "_rendering", False)
+
+        def fail(*_args, **_options):
+            raise OSError("disk full")
+        monkeypatch.setattr(ct, "make_archive", fail)
+        tab._btn_archive.invoke()
+        wait(app, lambda: "disk full" in self.log(tab))
+        assert "No file was deleted" in self.log(tab) and not tab.busy and self.files(tmp_path) == before
+        monkeypatch.setattr(ct, "plan_archive", fail)
+        tab._btn_archive.invoke()
+        wait(app, lambda: dialogs[-1] == "disk full")
+        assert tab._btn_archive.cget("state") == "normal"
+
+    def test_question(self, app, tab, tmp_path):
+        from core.pipeline import plan_archive
+        from gui.widgets import ArchiveQuestion
+        (tmp_path / "frontend").mkdir()
+        (tmp_path / "out").mkdir()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "frontend" / "a.webp")
+        (tmp_path / "out" / "one").symlink_to(tmp_path / "frontend")
+        found = plan_archive("one", {"covers": tmp_path / "covers"}, {"3dboxes": tmp_path / "out"}, tmp_path / "zip")
+        for name, expected in (("Cancel", None), ("Archive", True)):
+            question = ArchiveQuestion(app, found)
+            texts = [w.cget("text") for w in question.winfo_children() if hasattr(w, "_text")]
+            assert any("Only the ZIP file has them" in t for t in texts)
+            assert any("behind a link" in t and str(tmp_path / "out" / "one") in t for t in texts)
+            app.after(50, question.buttons[name].invoke)
+            assert question.answer() is expected

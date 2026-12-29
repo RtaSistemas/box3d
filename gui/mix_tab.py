@@ -72,6 +72,7 @@ class MixTab(BatchTab):
         self._output_var.set(str(_DATA / "output" / "mixes"))
         self._screens_var = text(value=str(_DATA / "inputs" / "screenshots"))
         self._control.inputs["screenshots"] = self._screens_var
+        self._control.outputs["mixes"]      = self._output_var
         self._use         = {piece: flag(value=True) for piece in ("box", "media", "marquee", "screenshot")}
         self._media_var   = text(value="Cartridge")
         self._shadow_var  = flag(value=True)
@@ -158,8 +159,10 @@ class MixTab(BatchTab):
     def _scan_work(self) -> tuple[tuple, Callable[[], object]]:
         covers, marquees = self._control.folders
         screens = self._screens_var.get().strip()
+        subfolder = self._control.subfolder
         return (covers, marquees, screens), lambda: scan_covers(
-            Path(covers), *(Path(folder) if folder else None for folder in (marquees, screens)))
+            Path(covers), *(Path(folder) if folder else None for folder in (marquees, screens)),
+            subfolder=subfolder)
 
     def _scanned(self, answer: tuple[dict, dict] | None) -> dict[Path, Path | None]:
         with_marquee, self._covers.screenshots = answer or ({}, {})
@@ -203,6 +206,7 @@ class MixTab(BatchTab):
             marquees_dir    = Path(marquees) if marquees and self._use["marquee"].get() else None,
             screenshots_dir = Path(screens) if screens and self._use["screenshot"].get() else None,
             only            = only,
+            subfolder       = "" if only else self._control.subfolder,
         )
 
     def _title(self, pipeline: MixPipeline) -> str:

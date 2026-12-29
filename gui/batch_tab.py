@@ -137,6 +137,7 @@ class BatchTab:
         self._restore_config()
 
         control.on_picture.append(self._show_profiles)
+        control.others_busy.append(lambda: self.busy)
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and parent.winfo_ismapped()
                     and self._later("scan", 400, self._start_scan), add="+")
@@ -151,7 +152,11 @@ class BatchTab:
         card = section(left, "Paths")
         self._build_paths(card)
         ctk.CTkLabel(card, text="Covers and marquees: from the Control tab", font=F(11), text_color=_DIM,
-                     height=18).pack(anchor="w", padx=12, pady=(0, 6))
+                     height=18).pack(anchor="w", padx=12)
+        line = row(card)
+        ctk.CTkLabel(line, text="Subfolder", font=F(12), text_color=_DIM, width=78, anchor="w").pack(side="left")
+        # A tab behind the others reads the folders when it comes to the front: see shown().
+        self._control.subfolder_box(line, lambda: parent.winfo_ismapped() and self._start_scan()).pack(side="left", fill="x", expand=True)
 
         ctk.CTkLabel(left, text="Covers", font=F(12, "bold"), text_color=_DIM).pack(
             anchor="w", padx=12, pady=(8, 4))
@@ -225,6 +230,7 @@ class BatchTab:
         number = self._scan_number
         places, work = self._scan_work()
         covers = self._control.folders[0]
+        chosen = self._control.subfolder
 
         def checked() -> object:
             if not covers or not Path(covers).is_dir():
@@ -235,20 +241,21 @@ class BatchTab:
             if number != self._scan_number:
                 return
             failed = isinstance(answer, Exception)
-            found  = *places, str(answer) if failed else answer
+            found  = *places, chosen, str(answer) if failed else answer
             if found == self._last_scan:
                 return
             self._last_scan = found
             with_marquee = self._scanned(None if failed else answer)
-            self._covers.set_covers(with_marquee)
+            self._covers.set_covers(with_marquee, chosen)
             self._stems = {}   # two covers can differ only in the extension
             for cover in with_marquee:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
             self._show_files()
             if not self._rendering:
                 total = len(with_marquee)
+                place = f"{chosen}, " if chosen else ""
                 self._bar.head.configure(
-                    text=str(answer) if failed else f"{count_covers(total)}: {total} {self.NOUN[total != 1]}")
+                    text=str(answer) if failed else f"{place}{count_covers(total)}: {total} {self.NOUN[total != 1]}")
                 self._show_size()
                 self._warn()
             self._request_preview()
@@ -322,6 +329,9 @@ class BatchTab:
     def _start_render(self, only: set[str] | None = None, again: bool = False) -> None:
         """Make all covers, or the ones with the names in *only*.  *again*: also what "Skip existing" would keep."""
         if self._rendering:
+            return
+        if self._control.archiving:
+            messagebox.showinfo("Info", "The Control tab archives a subfolder. Wait until this work is complete.")
             return
         try:
             pipeline = self._build_pipeline(only)

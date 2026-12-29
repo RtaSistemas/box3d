@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from cli.main import build_parser, cmd_gamepad, cmd_profiles_list            # noqa: E402
 from core.models import BUTTONS, GamepadOptions, MixOptions, RenderOptions   # noqa: E402
 from core.pipeline import (                                                  # noqa: E402
-    GamepadPipeline, MixPipeline, RenderPipeline, read_hotkeys, read_setups, save_hotkeys, save_setup,
+    GamepadPipeline, MixPipeline, RenderPipeline, copy_setups, read_hotkeys, read_setups, save_hotkeys, save_setup,
 )
 from core.registry import ProfileRegistry                                    # noqa: E402
 from core.setups import Hotkey, Setups, hotkeys_text, parse_hotkeys                                       # noqa: E402
@@ -86,6 +86,22 @@ class TestSetups:
         setups = save_setup(path, "SNES", "", {"dpad": "Move"})
         assert setups.systems == ["NES", "SNES"]
         assert read_setups(path) == setups and setups.own("snes", "AÇÃO") == {"dpad": "Mover à direita"}
+
+    def test_copy(self, tmp_path):
+        """All setups, the changes and the hotkeys go to the new file; hotkeys that are there stay."""
+        old, new, other = (tmp_path / name / "all.csv" for name in ("old", "new", "other"))
+        old.parent.mkdir()
+        old.write_text("system,game,dpad,notes\nSNES,,Move,mine\nNES,x,Up,\n")
+        before, mine, theirs = old.read_bytes(), [Hotkey(("select",), "Menu")], [Hotkey(("start",), "Exit")]
+        assert copy_setups(old, new, {("SNES", "a"): {"dpad": "Walk"}}, mine)
+        setups = read_setups(new)
+        assert setups.own("SNES", "a") == {"dpad": "Walk"} and setups.systems == ["NES", "SNES"] and "mine" in setups.text()
+        assert read_hotkeys(new) == mine and old.read_bytes() == before
+        save_hotkeys(other, theirs)
+        assert not copy_setups(old, other, {}, mine) and read_hotkeys(other) == theirs
+        assert copy_setups(new, new.with_name("two.csv"), {}, mine)
+        with pytest.raises(ValueError, match="hotkeys"):
+            copy_setups(old, new.with_name("Hotkeys.csv"), {}, mine)
 
     def test_a_wrong_file_is_never_replaced(self, tmp_path):
         path = tmp_path / "list.csv"

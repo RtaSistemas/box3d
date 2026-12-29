@@ -18,7 +18,9 @@ from PIL import Image
 
 from cli.bootstrap import _DATA
 from core.models import BUTTONS, GAMEPAD_CANVAS, GamepadButton, GamepadOptions, SYMBOLS
-from core.pipeline import GamepadPipeline, read_hotkeys, read_setups, save_hotkeys, save_setup, scan_covers
+from core.pipeline import (
+    GamepadPipeline, copy_setups, read_hotkeys, read_setups, save_hotkeys, save_setup, scan_covers,
+)
 from core.setups import HOTKEY_BUTTONS, Hotkey, MAX_HOTKEYS, Setups
 
 from .batch_tab import BatchTab
@@ -168,6 +170,7 @@ class GamepadTab(BatchTab):
     def _make_variables(self) -> dict[str, ctk.Variable]:
         text = ctk.StringVar
         self._output_var.set(str(_DATA / "output" / "gamepads"))
+        self._control.outputs["gamepads"] = self._output_var
         self._setups_var  = text(value=str(_DATA / "inputs" / "setups.csv"))
         self._gamepad_var = text(value="xbox360")
         self._marquee_var = ctk.BooleanVar(value=True)
@@ -186,7 +189,7 @@ class GamepadTab(BatchTab):
     # =========================================================================
 
     def _build_paths(self, card: ctk.CTkFrame) -> None:
-        path_row(card, "Setups", self._setups_var, self._browse_setups, width=78)
+        path_row(card, "Setups", self._setups_var, self._open_csv, width=78, save=self._save_csv_as)
         path_row(card, "Output", self._output_var, browse_folder, width=78)
 
     def _build_options(self, right: ctk.CTkFrame) -> None:
@@ -304,13 +307,53 @@ class GamepadTab(BatchTab):
     # Setups
     # =========================================================================
 
-    def _browse_setups(self, var: ctk.StringVar) -> None:
-        # "Save as": the file can be a new one.  Nothing is written here.
+    _CSV = [("CSV files", "*.csv"), ("All files", "*")]
+
+    def _open_csv(self, var: ctk.StringVar) -> None:
+        """Use the setups of a different file."""
+        old    = Path(var.get().strip())
+        chosen = filedialog.askopenfilename(title="Open a file with setups", initialdir=str(old.parent), filetypes=self._CSV)
+        if not chosen:
+            return
+        try:
+            systems = read_setups(Path(chosen)).systems
+        except (OSError, ValueError) as exc:
+            self._bar.log(f"✘  The file is not open: {exc}", "error")
+            return
+        # The last words that the user wrote are for the old file.
+        if (self._unsaved or self._hotkeys_unsaved) and not self._save_setups():
+            return
+        var.set(chosen)
+        if systems and self._system_var.get().strip().casefold() not in map(str.casefold, systems):
+            self._system_var.set(systems[0])
+        self._bar.log(f"✔  Setups open: {chosen}")
+
+    def _save_csv_as(self) -> None:
+        """Write all setups to a different file, and go on with that one."""
+        old    = Path(self._setups_var.get().strip())
         chosen = filedialog.asksaveasfilename(
-            title="File with the setups", initialdir=str(Path(var.get()).parent), initialfile=Path(var.get()).name,
-            defaultextension=".csv", filetypes=[("CSV files", "*.csv")], confirmoverwrite=False)
-        if chosen:
-            var.set(chosen)
+            title="Save the setups as", initialdir=str(old.parent), initialfile=old.name,
+            defaultextension=".csv", filetypes=self._CSV)
+        if not chosen:
+            return
+        try:
+            if self._hotkeys_unsaved and Path(chosen).parent == old.parent:   # the two files have the same hotkeys
+                save_hotkeys(old, self._hotkeys.hotkeys)
+            hotkeys = self._hotkeys.hotkeys
+            same    = copy_setups(old, Path(chosen), self._unsaved, hotkeys)
+            setups  = read_setups(Path(chosen))
+        except (OSError, ValueError) as exc:
+            self._bar.log(f"✘  The setups are not saved: {exc}", "error")
+            return
+        self._setups_var.set(chosen)
+        # The contents are the same: the user goes on at the same place.
+        self._cover, self._setups = self._covers.selected, setups
+        self._show_setup()
+        if same:
+            self._hotkeys.show(hotkeys)
+        self._bar.log(f"✔  Setups saved: {chosen}. box3d now uses this file")
+        if not same:
+            self._bar.log("⚠  That folder has a different hotkeys.csv: box3d uses the hotkeys in it")
 
     def _other_file(self, *_) -> None:
         self._setups = Setups()
@@ -396,8 +439,9 @@ class GamepadTab(BatchTab):
     def _scan_work(self) -> tuple[tuple, Callable[[], object]]:
         covers, marquees = self._control.folders
         setups = self._setups_var.get().strip()
+        subfolder = self._control.subfolder
         return (covers, marquees, setups), lambda: (
-            *scan_covers(Path(covers), Path(marquees) if marquees else None), read_setups(Path(setups)),
+            *scan_covers(Path(covers), Path(marquees) if marquees else None, subfolder=subfolder), read_setups(Path(setups)),
             read_hotkeys(Path(setups)))
 
     def _scanned(self, answer: tuple[dict, Setups, list[Hotkey]] | None) -> dict[Path, Path | None]:
@@ -462,6 +506,7 @@ class GamepadTab(BatchTab):
             only         = only,
             hotkeys      = self._hotkeys.hotkeys if self._hotkeys_var.get() else None,
             setups_file  = Path(file) if (file := self._setups_var.get().strip()) else None,
+            subfolder    = "" if only else self._control.subfolder,
         )
 
     def _title(self, pipeline: GamepadPipeline) -> str:

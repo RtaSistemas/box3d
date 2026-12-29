@@ -5,9 +5,7 @@ The panel below the preview.  The Control, the Mix and the Gamepad tab have one 
 """
 from __future__ import annotations
 
-import os
 import platform
-import subprocess
 import time
 import tkinter as tk
 from collections.abc import Callable
@@ -21,8 +19,7 @@ from core.version import __version__
 
 from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN
 from .fonts import F, get_scale
-from .jobs import in_background, system_environment
-from .widgets import button
+from .widgets import button, open_folder
 
 
 def clock(seconds: float) -> str:
@@ -172,22 +169,4 @@ class BatchPanel(ctk.CTkFrame):
     # ── Output folder ────────────────────────────────────────────────────────
 
     def open_folder(self) -> None:
-        path = self._folder()
-        if not path.is_dir():
-            messagebox.showinfo("Info", f"Directory not found:\n{path}")
-            return
-        path = path.resolve()
-
-        def work() -> None:
-            system = platform.system()
-            if system == "Windows":
-                os.startfile(str(path))                        # type: ignore[attr-defined]
-            else:
-                subprocess.run(["open" if system == "Darwin" else "xdg-open", str(path)], check=True,
-                               env=system_environment(), stdin=subprocess.DEVNULL)
-
-        def done(error: object) -> None:
-            if error:
-                messagebox.showerror("Error", f"Cannot open the folder:\n{path}\n\n{error}")
-
-        in_background(self, work, done, daemon=True)   # it can wait until the folder is closed
+        open_folder(self, self._folder())

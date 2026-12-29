@@ -66,7 +66,9 @@ Examples:
   box3d --profiles-dir ~/my-profiles render -p ps2
   box3d mix --box snes --cartridge snes-cart
   box3d gamepad --controller xbox360 --system "Super Nintendo" --cartridge snes-cart
+  box3d render -p snes --subfolder snes
   box3d check -p mvs
+  box3d archive --subfolder snes
   box3d profiles list
 
 Put --profiles-dir, --verbose and --log-file before the command.
@@ -86,7 +88,11 @@ The program with windows is box3d-gui. It also has the profile editor.
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
     # --- Options of render and mix ---
-    shared = argparse.ArgumentParser(add_help=False)
+    one = argparse.ArgumentParser(add_help=False)
+    one.add_argument("--subfolder", metavar="NAME", default="",
+                     help="Use only the covers in this subfolder of the covers folder, for example snes "
+                          "(default: all covers)")
+    shared = argparse.ArgumentParser(add_help=False, parents=[one])
     shared.add_argument("--input", "-i", type=str,
                         help="Folder with the covers (default: data/inputs/covers)")
     shared.add_argument("--marquees-dir", type=str,
@@ -234,7 +240,7 @@ The program with windows is box3d-gui. It also has the profile editor.
 
     # --- Check ---
     check_p = subparsers.add_parser(
-        "check", help="Find covers that give a bad result: small, wrong shape, blurry, blank, "
+        "check", parents=[one], help="Find covers that give a bad result: small, wrong shape, blurry, blank, "
                       "unreadable or duplicate")
     check_p.add_argument("--profile", "-p", required=True,
                          help="Profile for the covers (sets the size that they need)")
@@ -245,6 +251,23 @@ The program with windows is box3d-gui. It also has the profile editor.
     check_p.add_argument("--copy-small", type=Path, metavar="DIR",
                          help="Copy the small covers to DIR. Then you can enlarge them with a different program. "
                               "Files that are already in DIR do not change")
+
+    # --- Archive ---
+    archive_p = subparsers.add_parser(
+        "archive", help="Put all files of one subfolder in a ZIP file and delete them: your covers and other files, "
+                        "and the finished pictures")
+    archive_p.add_argument("--subfolder", metavar="NAME", required=True,
+                           help="Subfolder of the covers folder, for example snes. box3d takes the subfolder with this "
+                                "name from each folder in --inputs and --outputs")
+    archive_p.add_argument("--inputs", type=Path, metavar="DIR", default=_DATA / "inputs",
+                           help="Folder with covers, marquees, spines, labels, discs and screenshots "
+                                "(default: data/inputs)")
+    archive_p.add_argument("--outputs", type=Path, metavar="DIR", default=_DATA / "output",
+                           help="Folder with 3dboxes, cartridges, discs, mixes and gamepads. The ZIP file goes to "
+                                "archives in this folder (default: data/output)")
+    archive_p.add_argument("--yes", action="store_true",
+                           help="Make the ZIP file and delete the files. Without this option, the command only shows "
+                                "what it finds")
 
     # --- Profiles ---
     prof_p = subparsers.add_parser("profiles", help="List or examine the profiles")
@@ -323,12 +346,26 @@ def _bad_option(args: argparse.Namespace, covers_dir: Path) -> str | None:
     if not covers_dir.exists():
         return (f"Input directory not found: {covers_dir}\n"
                 "Put your covers in this folder, or set a different folder with --input.")
+    if problem := _bad_subfolder(args, covers_dir):
+        return problem
     if args.darken is not None and not (0 <= args.darken <= 255):
         return f"--darken {args.darken} is out of bounds (0-255)."
     if not (0 <= args.blur_radius <= 100):
         return f"--blur-radius {args.blur_radius} is out of bounds (0-100)."
     if not (0.0 <= args.template_opacity <= 1.0):
         return f"--template-opacity {args.template_opacity:.2f} is out of bounds (0.0-1.0)."
+    return None
+
+
+def _bad_subfolder(args: argparse.Namespace, covers_dir: Path) -> str | None:
+    """Give --subfolder the name that it has on the disk.  Returns what is wrong with it."""
+    from core.pipeline import find_subfolder
+
+    if args.subfolder:
+        try:
+            args.subfolder = find_subfolder(covers_dir, args.subfolder)
+        except ValueError as exc:
+            return str(exc)
     return None
 
 
@@ -386,6 +423,7 @@ def _pipeline(
         no_logos       = args.no_logos,
         no_game_logo   = args.no_game_logo,
         no_fixed_logos = args.no_fixed_logos,
+        subfolder      = args.subfolder,
     )
 
 
@@ -512,6 +550,7 @@ def cmd_mix(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         ),
         marquees_dir    = None if args.no_marquee else _marquees_dir(args),
         screenshots_dir = None if args.no_screenshot else screenshots,
+        subfolder       = args.subfolder,
     ))
 
 
@@ -557,6 +596,7 @@ def cmd_gamepad(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         marquees_dir = None if args.no_marquee else _marquees_dir(args),
         hotkeys      = hotkeys,
         setups_file  = setups,
+        subfolder    = args.subfolder,
     ))
 
 
@@ -614,11 +654,15 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     if not covers_dir.is_dir():
         log.error("Input directory not found: %s", covers_dir)
         return 1
+    if problem := _bad_subfolder(args, covers_dir):
+        log.error("%s", problem)
+        return 1
 
     from core.pipeline import check_covers
     try:
         report = check_covers(
             covers_dir, profile, workers=max(1, args.workers), copy_small=args.copy_small,
+            subfolder=args.subfolder,
             on_progress=lambda done, total: print(
                 f"\r  Checking: {done}/{total}", end="" if done < total else "\n",
                 file=sys.stderr, flush=True),
@@ -628,6 +672,35 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
         return 1
     print("\n".join(report.lines()))
     return 0 if report.clean else 1
+
+
+def cmd_archive(args: argparse.Namespace) -> int:
+    from core.pipeline import make_archive, plan_archive
+
+    try:
+        plan = plan_archive(
+            args.subfolder,
+            {name: args.inputs / name for name in ("covers", "marquees", "spines", "labels", "discs", "screenshots")},
+            {name: args.outputs / name for name in (*_OUTPUT.values(), "mixes", "gamepads")},
+            args.outputs / "archives")
+        for title, top in (("Your files", "inputs"), ("Finished pictures", "output")):
+            names, number, size = plan.group(top)
+            print(f"  {title:<18}: {number} file(s), {size / 1e6:.1f} MB  ({', '.join(names) or 'none'})")
+        for folder in plan.kept:
+            print(f"  Behind a link, copied but not deleted: {folder}")
+        if not args.yes:
+            print(f"Nothing changed. To put these files in {plan.folder} and delete them, add --yes.")
+            return 0
+        report = make_archive(plan, on_progress=lambda done, total: print(
+            f"\r  Archive: {int(done / total * 100):3d}%", end="" if done < total else "\n", file=sys.stderr, flush=True))
+    except (OSError, ValueError) as exc:
+        log.error("%s", exc)
+        return 1
+    print(f"Archive: {report.path}  ({len(plan.files)} file(s), {report.size / 1e6:.1f} MB)\n"
+          f"Deleted: {report.deleted} file(s)")
+    for problem in report.problems:
+        log.error("Not deleted: %s", problem)
+    return 1 if report.problems else 0
 
 
 def cmd_profiles_list(registry: ProfileRegistry) -> int:
@@ -694,7 +767,7 @@ def main() -> None:
         sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "mix", "gamepad", "check")
+    _check_imagemagick(required=args.command in ("render", "mix", "gamepad", "check", "archive")
                        or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
@@ -716,6 +789,9 @@ def main() -> None:
 
     elif args.command == "check":
         sys.exit(cmd_check(args, registry))
+
+    elif args.command == "archive":
+        sys.exit(cmd_archive(args))
 
     elif args.command == "profiles":
         if args.profiles_cmd == "list":

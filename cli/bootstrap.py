@@ -86,6 +86,7 @@ def _bootstrap_data_dir() -> None:
             discs/       <- rendered discs written here
             mixes/       <- mixes written here
             gamepads/    <- pictures of the controls written here
+            archives/    <- ZIP files of the subfolders that are complete
             logs/        <- log files when --log-file="" is used
     """
     old, new = _DATA / "output" / "converted", _DATA / "output" / "3dboxes"   # the name up to v3.1.0
@@ -106,6 +107,7 @@ def _bootstrap_data_dir() -> None:
         "output/discs",
         "output/mixes",
         "output/gamepads",
+        "output/archives",
         "output/logs",
     ):
         (_DATA / sub).mkdir(parents=True, exist_ok=True)
