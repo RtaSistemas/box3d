@@ -30,8 +30,8 @@ You can use a desktop window or the command line.
 
 ![The Control tab of the desktop window](docs/images/showcase-window.webp)
 
-The games in these pictures are not real. Their covers, logos and discs are in [docs/samples](docs/samples),
-and you can use them to try box3d.
+The Iron Lion games in these pictures are not real. Their covers, logos, labels and discs are in
+[docs/samples](docs/samples), and you can use them to try box3d.
 
 **Videos**, one for each tab of the window, with voice and subtitles in English:
 [Control](docs/videos/box3d-1-control.mp4), [Designer](docs/videos/box3d-2-designer.mp4),

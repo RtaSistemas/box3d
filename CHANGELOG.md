@@ -8,7 +8,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 ## [Unreleased]
 
 ### Added
-- New pictures in the README, with seven invented games. Their covers, logos, discs and a screenshot are in `docs/samples/`.
+- New pictures in the README, with an invented series of three games: Iron Lion. The covers, logos, labels, discs and a
+  screenshot are in `docs/samples/`.
 
 ---
 
