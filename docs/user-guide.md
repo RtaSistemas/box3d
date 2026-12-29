@@ -400,7 +400,13 @@ The **Gamepad** tab makes one picture for each game. It shows a controller and t
 7. If your emulator has hotkeys, write them in **Hotkeys**. An example is **SELECT** + **R1**, `Save state`.
 8. Click **Start render**. The pictures go to `data/output/gamepads/`.
 
-box3d saves the texts while you write. A button without a text is not used: it stays gray in the picture.
+box3d saves the texts in the file while you write. To keep more than one file, for example one for each system:
+
+- **Open CSV…** uses the setups of a different file.
+- **Save CSV as…** writes all setups and the hotkeys to a new file. box3d then uses the new file. The old file does not
+  change. If the new folder has a different `hotkeys.csv`, that file stays, and box3d uses it.
+
+A button without a text is not used: it stays gray in the picture.
 To remove the setup of a game, make all its fields empty. The game then uses the setup of the system.
 
 You can change the controller at any time. The texts belong to the position of a button and not to its name. Thus the
@@ -408,7 +414,8 @@ action of the bottom button is **A** on the Xbox 360, **✕** on the PS4 and **B
 
 | Item | Function |
 |---|---|
-| **Setups** | The file with the texts. You can also open it in a spreadsheet program. Refer to [The setups file](#the-setups-file) |
+| **Setups** | The file with the texts. To start an empty file, type a new name. You can also open it in a spreadsheet program. Refer to [The setups file](#the-setups-file) |
+| **Open CSV…** / **Save CSV as…** | Uses a different file, or saves all setups in a new one |
 | **Output** | The folder for the pictures |
 | **All**, **Own setup**, **System setup**, **Failed** | Filters of the list. **own setup** beside a cover shows that the game has its own texts |
 | **Controller** | The drawing |

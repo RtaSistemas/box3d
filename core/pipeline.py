@@ -407,6 +407,24 @@ def save_setup(path: Path, system: str, game: str, actions: dict[str, str]) -> S
     return setups
 
 
+def copy_setups(old: Path, new: Path, changes: dict[tuple[str, str], dict[str, str]], hotkeys: list[Hotkey]) -> bool:
+    """
+    Write the setups of the file *old*, with *changes* ((system, game) → actions), to the file *new*.
+
+    The hotkeys go with them.  Returns ``False`` when the folder of *new* has different ones: those stay.
+    """
+    if new.name.casefold() == HOTKEYS_FILE:
+        raise ValueError(f"{HOTKEYS_FILE} is the name of the file with the hotkeys")
+    setups = read_setups(old)
+    for key, actions in changes.items():
+        setups.put(*key, actions)
+    there = read_hotkeys(new)
+    _write_table(new, setups.text())
+    if hotkeys and not there:
+        save_hotkeys(new, hotkeys)
+    return not there or there == hotkeys
+
+
 def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
     """Write through a temporary file, so that a crash never leaves a partial image."""
     tmp_path = path.with_name(tmp_name)

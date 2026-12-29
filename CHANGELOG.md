@@ -10,6 +10,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 ### Added
 - **Favorite colors** for the plastic, in the **Control** tab. The star adds the color to the list, or removes it. Click a
   small square to use that color. The box, the cartridge and the disc have the same list.
+- **Open CSV** and **Save CSV as**, in the **Gamepad** tab. You can have more than one file with setups, for example one
+  for each system. After **Save CSV as**, box3d uses the new file, and the old one stays as it was.
 - **A folder button** beside each path, in the **Control**, the **Mix** and the **Gamepad** tab. It opens the folder in the
   file manager.
 - New pictures in the README, the manuals and the window, with new art: a new cover and new logos for box3d, and an

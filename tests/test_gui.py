@@ -1820,6 +1820,60 @@ class TestGamepad:
         tab._system_var.set("Saturn")
         assert {tree.set(i, "note") for i in tree.get_children()} == {"no setup"}
 
+    def test_open_csv(self, app, tab, tmp_path, monkeypatch):
+        import gui.gamepad_tab as gt
+        old, new, bad = (tmp_path / name for name in ("setups.csv", "saturn.csv", "bad.csv"))
+        new.write_text("system,game,start\nSaturn,,Pause\n")
+        bad.write_text("nothing,here\n1,2\n")
+        answer = []
+        monkeypatch.setattr(gt.filedialog, "askopenfilename", lambda **_: answer[-1])
+        tab._actions["button_top"].set("Throw")     # not in the file yet
+        for path in ("", str(bad)):
+            answer.append(path)
+            tab._open_csv()
+            assert tab._setups_var.get() == str(old)
+        assert "bad.csv" in tab._bar.log_box.get("1.0", "end")
+        answer.append(str(new))
+        tab._open_csv()
+        assert "Throw" in old.read_text("utf-8-sig") and new.read_text() == "system,game,start\nSaturn,,Pause\n"
+        assert tab._setups_var.get() == str(new) and tab._system_var.get() == "Saturn"
+        wait(app, lambda: tab._actions["start"].get() == "Pause")
+        assert tab._actions["button_top"].get() == ""
+
+    def test_save_csv_as(self, app, tab, tmp_path, monkeypatch):
+        """All setups go to the new file, with the last words, and the next changes too.  The old one stays."""
+        import gui.gamepad_tab as gt
+        from core.pipeline import read_hotkeys, read_setups, save_hotkeys
+        from core.setups import Hotkey
+        old, new = tmp_path / "setups.csv", tmp_path / "mine" / "all.csv"
+        before   = old.read_bytes()
+        hotkeys  = [Hotkey(("select", "r1"), "Save state")]
+        save_hotkeys(old, hotkeys)
+        tab._start_scan()
+        wait(app, lambda: tab._hotkeys.hotkeys == hotkeys)
+        monkeypatch.setattr(gt.filedialog, "asksaveasfilename", lambda **_: "")
+        tab._save_csv_as()
+        assert tab._setups_var.get() == str(old)
+        monkeypatch.setattr(gt.filedialog, "asksaveasfilename", lambda **_: str(new))
+        tab._scope_var.set("system")
+        tab._actions["button_top"].set("Throw")
+        tab._save_csv_as()
+        assert old.read_bytes() == before and read_hotkeys(new) == hotkeys
+        assert read_setups(new).own("SNES", "")["button_top"] == "Throw" and read_setups(new).own("SNES", "a")
+        for _ in "at once", "after the new file is read":
+            assert tab._actions["button_top"].get() == "Throw" and tab._scope_var.get() == "system"
+            assert tab._hotkeys.hotkeys == hotkeys
+            self.settle(app, tab)
+        tab._actions["button_top"].set("Kick")
+        wait(app, lambda: read_setups(new).own("SNES", "")["button_top"] == "Kick")
+        assert old.read_bytes() == before
+
+        def refuse(*_args):
+            raise PermissionError("locked")
+        monkeypatch.setattr(gt, "copy_setups", refuse)
+        tab._save_csv_as()
+        assert "not saved: locked" in tab._bar.log_box.get("1.0", "end")
+
     def test_the_log_repeats_no_warning_while_the_user_types(self, app, tab):
         tab._bar.begin()
         tab._bar.show_start()

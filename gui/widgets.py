@@ -356,8 +356,12 @@ def open_folder(widget: tk.Misc, path: Path | None) -> None:
 
 
 def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
-             browse: Callable[[ctk.StringVar], None], width: int = 66) -> ctk.CTkFrame:
-    """A path: its name, the text, a button to choose it and one to open its folder."""
+             browse: Callable[[ctk.StringVar], None] | None, width: int = 66) -> ctk.CTkFrame:
+    """
+    A path: its name, the text, a button to choose it and one to open its folder.
+
+    Without *browse*, the path is a file and the caller has its own buttons to choose it.
+    """
     def show() -> None:
         text = var.get().strip()
         path = Path(text) if text else None
@@ -366,7 +370,8 @@ def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
     line = row(parent)
     ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=width, anchor="w").pack(side="left")
     button(line, "", show, width=28, height=26, image=folder_icon()).pack(side="right", padx=(4, 0))
-    button(line, "…", lambda: browse(var), width=28, height=26).pack(side="right", padx=(6, 0))
+    if browse:
+        button(line, "…", lambda: browse(var), width=28, height=26).pack(side="right", padx=(6, 0))
     entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
                          border_width=1, text_color=_TEXT, font=F(12))
     entry.pack(side="left", fill="x", expand=True)
