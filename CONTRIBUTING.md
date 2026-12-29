@@ -39,7 +39,7 @@ If you change the output on purpose:
 5. Make the documentation pictures again: `python tools/make_doc_images.py`.
 
 This tool does not make the pictures of the window (`docs/images/gui-*.webp`). If you change the window, make these
-pictures again by hand, with the pictures of the project (`tests/assets/`).
+pictures again by hand, with the pictures of the project (`docs/samples/`).
 
 ---
 

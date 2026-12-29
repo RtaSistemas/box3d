@@ -38,7 +38,6 @@ from engine.perspective import fit_box, warp
 from engine.title import DEFAULT_FONT, render_title
 from tests.helpers import load
 
-ASSETS   = ROOT / "tests" / "assets"
 SAMPLES  = ROOT / "docs" / "samples"
 OUT      = ROOT / "docs" / "images"
 REGISTRY = ProfileRegistry(ROOT / "profiles").load()
@@ -51,30 +50,29 @@ GAMES = ("Iron Lion II", "Iron Lion III", "Iron Lion", "Box3D")
 _WIDE = ("snes", "gba", "cd", "ds", "3ds", "n64-cart", "mega-cart", "gb-cart", "neogeo-cart", "cd-disc")
 
 
-def art() -> Image:
-    """The sample artwork: the test cover without its frame."""
-    cover = load(ASSETS / "cover.webp")
-    cover.crop(62, 193, width=726, height=935)
-    cover.reset_coords()
+def sample(folder: str, game: str) -> Image:
+    return load(SAMPLES / folder / f"{game}.webp")
+
+
+def art(game: str = "Box3D", folder: str = "covers") -> Image:
+    """A sample cover, in the size that the pictures of the options use."""
+    cover = sample(folder, game)
+    cover.resize(726, round(cover.height * 726 / cover.width), filter="lanczos")
     return cover
 
 
-def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[str, ...] = True,
+def box(profile: str = "mvs", cover: Image | None = None, game: str = "Box3D", logos: bool | tuple[str, ...] = True,
         title: str | None = None, plastic: str | None = None, spine: Image | None = None, **options) -> Image:
     """One finished box.  *logos* names the logos to draw: top, game, bottom."""
     prof  = REGISTRY.get(profile)
     names = ("top", "game", "bottom") if logos is True else logos or ()
-    files = {"top": "logo_top.png", "game": "marquee.webp", "bottom": "logo_bottom.png"}
-    logo  = {n: load(ASSETS / files[n]) if n in names else None for n in files}
+    files = {"top": ("logos", "cube"), "game": ("marquees", game), "bottom": ("logos", "cube")}
+    logo  = {n: sample(*files[n]) if n in names else None for n in files}
     options.setdefault("cover_fit", "crop")
     return compose_cover(
-        cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
+        cover_img=cover or art(game), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
         top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load_template(prof, plastic), title=title,
         mask_img=_load_mask(prof), spine_art=spine)
-
-
-def sample(folder: str, game: str) -> Image:
-    return load(SAMPLES / folder / f"{game}.webp")
 
 
 def piece(profile: str, game: str, folder: str | None = None, logo: bool = True, title: str | None = None,
@@ -195,9 +193,9 @@ def mix() -> Image:
 
     return sheet([
         ("Box and cartridge", "--box snes --cartridge snes-cart", make("snes", "snes-cart", "Iron Lion II", "labels")),
-        ("Box and disc", "--box cd --disc cd-disc", make("cd", "cd-disc", "Iron Lion II", "discs")),
+        ("Box and disc", "--box cd --disc cd-disc", make("cd", "cd-disc", "Iron Lion", "discs")),
         ("No screenshot", "The pieces go to the center", make("dvd", "dvd-disc", "Iron Lion III", "discs", shot=False)),
-        ("No marquee", "Its place stays empty", make("switch", "switch-cart", "Iron Lion II", None, marquee=False)),
+        ("No marquee", "Its place stays empty", make("switch", "switch-cart", "Box3D", None, marquee=False)),
     ], width=640, height=480, columns=2)
 
 
@@ -238,26 +236,28 @@ Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch
         ], width=800, height=450, columns=2)
 
 
+# The center of this cover has strong colors, so that the spine shows the effect
+_SPINE = dict(game="Iron Lion II", spine_source="center", logos=False)
+
+
 def options_blur() -> Image:
-    return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
+    return variants([(f"--blur-radius {n}", note, dict(_SPINE, blur_radius=n, darken_alpha=60)) for n, note in
                      ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
 
 
 def options_darken() -> Image:
-    return variants([(f"--darken {n}", note, dict(darken_alpha=n, logos=False)) for n, note in
+    return variants([(f"--darken {n}", note, dict(_SPINE, darken_alpha=n)) for n, note in
                      ((0, "Colors of the cover"), (60, "Light"), (180, "Usual default"), (230, "Almost black"))])
 
 
 def options_source() -> Image:
     return variants([(f"--spine-source {side}", f"From the {side} of the cover",
-                      dict(spine_source=side, blur_radius=6, darken_alpha=30, logos=False))
+                      dict(_SPINE, spine_source=side, blur_radius=6, darken_alpha=30))
                      for side in ("left", "center", "right")])
 
 
 def options_fit() -> Image:
-    wide = art()
-    wide.crop(0, 180, width=726, height=560)
-    wide.reset_coords()
+    wide = art(folder="covers-wide")
     items = variants([(f"--cover-fit {mode}", note, dict(profile="dvd", cover=wide.clone(), cover_fit=mode, logos=False))
                       for mode, note in (("stretch", "Changes the shape"), ("fit", "Shows the full cover"),
                                          ("crop", "Cuts the edges"))])
@@ -299,17 +299,17 @@ def real_spine() -> Image:
 def options_spines() -> Image:
     spine = real_spine()
     return sheet([
-        ("iron-lion.png", "spines/", spine), ("Without the spine", "The marquee on the blurred cover", box("dvd", logos=("game",))),
-        ("With the spine", "Your picture", box("dvd", logos=False, spine=spine))], columns=3)
+        ("iron-lion.png", "spines/", spine), ("Without the spine", "The marquee on the blurred cover", box("dvd", game="Iron Lion", logos=("game",))),
+        ("With the spine", "Your picture", box("dvd", game="Iron Lion", logos=False, spine=spine))], columns=3)
 
 
 def options_title() -> Image:
     long = "The Night of the Iron Lion - Second Storm"
     return variants([
-        ("Short title", "One line", dict(logos=False, title="Iron Lion")),
-        ("Long title", "Two lines", dict(logos=False, title=long)),
-        ("Dark plain spine", "White letters", dict(profile="snes", logos=False, title="Iron Lion")),
-        ("Light plain spine", "Gray letters", dict(profile="wii", logos=False, title=long)),
+        ("Short title", "One line", dict(logos=False, game="Iron Lion", title="Iron Lion")),
+        ("Long title", "Two lines", dict(logos=False, game="Iron Lion", title=long)),
+        ("Dark plain spine", "White letters", dict(profile="snes", cover=art("Iron Lion", "covers-wide"), logos=False, title="Iron Lion")),
+        ("Light plain spine", "Gray letters", dict(profile="wii", game="Iron Lion", logos=False, title=long)),
     ])
 
 
@@ -373,8 +373,8 @@ def spine_parts() -> Image:
     """The three logo spaces on the flat spine and on the box."""
     prof  = REGISTRY.get("arcade")
     geom, layout = prof.geometry, prof.layout
-    logos = {n: load(ASSETS / f) for n, f in
-             (("top_logo", "logo_top.png"), ("game_logo", "marquee.webp"), ("bottom_logo", "logo_bottom.png"))}
+    logos = {"top_logo": sample("logos", "cube"), "game_logo": sample("marquees", "Box3D"),
+             "bottom_logo": sample("logos", "cube")}
     strip = build_spine(art(), geom, layout, 20, 140, **logos)
     scale = 620 / strip.height
     strip.resize(round(strip.width * scale), 620)
@@ -438,15 +438,15 @@ def steps() -> Image:
     prof = REGISTRY.get("mvs")
     geom, w, h = prof.geometry, prof.geometry.template_w, prof.geometry.template_h
     logo  = render_title("Iron Lion", prof.layout.game.max_h, prof.layout.game.max_w)
-    strip = build_spine(art(), geom, prof.layout, 20, geom.spine_darken, logo, None, None)
+    strip = build_spine(art("Iron Lion"), geom, prof.layout, 20, geom.spine_darken, logo, None, None)
     spine = warp(strip, w, h, geom.spine_quad.as_list())
-    cover = art()
+    cover = art("Iron Lion")
     face  = warp(cover, w, h, geom.cover_quad.as_list(),
                  fit_box(*cover.size, geom.cover_aspect or geom.cover_w / geom.cover_h, 1, "crop"))
     return sheet([
         ("1. Spine", "build_spine()", strip), ("2. Spine in position", "warp()", spine),
         ("3. Cover in position", "warp()", face), ("4. Template", "screen_over()", load_template(prof)),
-        ("5. Shadow (option)", "add_ground()", box(logos=False, title="Iron Lion", shadow=True))],
+        ("5. Shadow (option)", "add_ground()", box(game="Iron Lion", logos=False, title="Iron Lion", shadow=True))],
         columns=5, width=230, height=330)
 
 
