@@ -42,7 +42,7 @@ ASSETS   = ROOT / "tests" / "assets"
 OUT      = ROOT / "docs" / "images"
 REGISTRY = ProfileRegistry(ROOT / "profiles").load()
 
-_PAPER, _INK, _DIM, _ACCENT = "#eceff3", "#1d2530", "#5b6675", "#c2185b"
+_PAPER, _INK, _DIM = "#eceff3", "#1d2530", "#5b6675"
 _GAP = 24
 
 
