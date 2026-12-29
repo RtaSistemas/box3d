@@ -193,9 +193,9 @@ def mix() -> Image:
 
     return sheet([
         ("Box and cartridge", "--box snes --cartridge snes-cart", make("snes", "snes-cart", "Iron Lion II", "labels")),
-        ("Box and disc", "--box cd --disc cd-disc", make("cd", "cd-disc", "Iron Lion II", "discs")),
+        ("Box and disc", "--box cd --disc cd-disc", make("cd", "cd-disc", "Iron Lion", "discs")),
         ("No screenshot", "The pieces go to the center", make("dvd", "dvd-disc", "Iron Lion III", "discs", shot=False)),
-        ("No marquee", "Its place stays empty", make("switch", "switch-cart", "Iron Lion II", None, marquee=False)),
+        ("No marquee", "Its place stays empty", make("switch", "switch-cart", "Box3D", None, marquee=False)),
     ], width=640, height=480, columns=2)
 
 
@@ -236,19 +236,23 @@ Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch
         ], width=800, height=450, columns=2)
 
 
+# The center of this cover has strong colors, so that the spine shows the effect
+_SPINE = dict(game="Iron Lion II", spine_source="center", logos=False)
+
+
 def options_blur() -> Image:
-    return variants([(f"--blur-radius {n}", note, dict(blur_radius=n, darken_alpha=60, logos=False)) for n, note in
+    return variants([(f"--blur-radius {n}", note, dict(_SPINE, blur_radius=n, darken_alpha=60)) for n, note in
                      ((0, "No blur"), (8, "Light"), (20, "Default"), (60, "Strong"))])
 
 
 def options_darken() -> Image:
-    return variants([(f"--darken {n}", note, dict(darken_alpha=n, logos=False)) for n, note in
+    return variants([(f"--darken {n}", note, dict(_SPINE, darken_alpha=n)) for n, note in
                      ((0, "Colors of the cover"), (60, "Light"), (180, "Usual default"), (230, "Almost black"))])
 
 
 def options_source() -> Image:
     return variants([(f"--spine-source {side}", f"From the {side} of the cover",
-                      dict(spine_source=side, blur_radius=6, darken_alpha=30, logos=False))
+                      dict(_SPINE, spine_source=side, blur_radius=6, darken_alpha=30))
                      for side in ("left", "center", "right")])
 
 
