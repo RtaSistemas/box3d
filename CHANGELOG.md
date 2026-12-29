@@ -7,6 +7,9 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Added
+- New pictures in the README, with seven invented games. Their covers, logos, discs and a screenshot are in `docs/samples/`.
+
 ---
 
 ## [3.1.1] — 2026-12
