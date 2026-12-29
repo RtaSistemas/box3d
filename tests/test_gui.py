@@ -1047,6 +1047,34 @@ class TestControl:
         tab._select_profile("snes-cart")    # a different cartridge has its own color
         assert form.plastic.get() == "auto" and field.color == tab._profile.geometry.plastic_color
 
+    def test_favorite_colors(self, app, both):
+        """One list for all types; the star adds the color or removes it."""
+        import gui.config as config
+        tab, form = both, both._form
+        field, box = tab._colors["cartridge"]["field"], tab._colors["box"]["field"]
+        try:
+            for color in ("#C02020", "#20c020"):
+                form.plastic.set(color)
+                field.star.invoke()
+            assert list(field.squares) == list(box.squares) == ["#c02020", "#20c020"]
+            assert field._list.winfo_manager()
+            tab.save_config()
+            assert config.load_config()["favorite_colors"] == "#c02020 #20c020"
+            tab._select_profile("snes-cart")    # the color goes back to auto, the favorites stay
+            field.squares["#c02020"].invoke()
+            assert field.color == "#c02020" == tab._build_pipeline().options.plastic_color
+            assert field.squares["#c02020"].cget("border_width") > field.squares["#20c020"].cget("border_width")
+            field.star.invoke()
+            assert list(box.squares) == ["#20c020"] and field.color == "#c02020"
+            form.plastic.set("20c0")            # not complete
+            assert field.star.cget("state") == "disabled"
+            tab._favorites_var.set("red #12 #ABCDEF #abcdef")   # a file changed by hand
+            assert list(field.squares) == ["#abcdef"]
+        finally:
+            tab._favorites_var.set("")
+            form.plastic.set("auto")
+        assert not field.squares and not field._list.winfo_manager()
+
     def test_a_profile_has_one_color_option(self, app, tab, tmp_path):
         """The color of the plastic, or the RGB tint when the template has its own colors."""
         shutil.copytree(PROFILES / "boxes" / "dvd", tmp_path / "profiles" / "boxes" / "dvd", dirs_exist_ok=True)
@@ -1186,7 +1214,7 @@ class TestControl:
 
     def test_open_output(self, app, tab, tmp_path, monkeypatch):
         """The file manager must not get the libraries of the executable."""
-        import gui.batch_panel as ct
+        import gui.widgets as ct
         calls, errors = [], []
         monkeypatch.setattr(ct.platform, "system", lambda: "Linux")
         monkeypatch.setattr(ct.messagebox, "showerror", lambda _title, text: errors.append(text))
@@ -1209,6 +1237,33 @@ class TestControl:
         tab._bar.open_folder()
         wait(app, lambda: errors)
         assert "Cannot open the folder" in errors[0]
+
+    def test_a_path_opens_its_folder(self, app, tab, tmp_path, monkeypatch):
+        """The button after "…": a folder opens itself, a file opens the folder with it."""
+        import gui.widgets as widgets
+        opened, told = [], []
+        monkeypatch.setattr(widgets.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(widgets.subprocess, "run", lambda args, **_: opened.append(args[1]))
+        monkeypatch.setattr(widgets.messagebox, "showinfo", lambda _title, text: told.append(text))
+
+        def press(name):
+            next(w for w in tab._path_rows[name].winfo_children() if hasattr(w, "invoke") and w.cget("image")).invoke()
+        press("Covers")
+        wait(app, lambda: opened == [str((tmp_path / "covers").resolve())])
+        before = tab._names_var.get()
+        try:
+            tab._names_var.set(str(tmp_path / "covers" / "gamelist.xml"))
+            press("Names list")
+            wait(app, lambda: len(opened) == 2)
+            assert opened[1] == opened[0]
+            tab._names_var.set("")
+            press("Names list")
+            assert told == ["Select a file or a folder first."]
+        finally:
+            tab._names_var.set(before)
+        monkeypatch.setattr(tab._forms["box"].output, "get", lambda: str(tmp_path / "not there"))
+        press("Outputbox")
+        assert "not found" in told[1] and len(opened) == 2
 
     # ── Batch ────────────────────────────────────────────────────────────────
 

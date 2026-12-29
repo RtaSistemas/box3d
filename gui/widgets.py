@@ -7,12 +7,16 @@ profiles or rendering; they only show values and report clicks.
 from __future__ import annotations
 
 import logging
+import math
+import os
+import platform
 import re
+import subprocess
 import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import colorchooser, filedialog
+from tkinter import colorchooser, filedialog, messagebox
 from tkinter import font as tkfont
 from tkinter import ttk
 
@@ -23,6 +27,7 @@ from .constants import (
     _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
 )
 from .fonts import F, get_scale, on_scale
+from .jobs import in_background, system_environment
 from .menu_entry import entry_file
 
 log = logging.getLogger(__name__)
@@ -109,6 +114,12 @@ def _faded(color: str) -> str:
     return "#" + "".join(f"{round(int(color[i:i + 2], 16) * .35 + int(_PANEL2[i:i + 2], 16) * .65):02x}" for i in (1, 3, 5))
 
 
+def _faded_icon(icon: ctk.CTkImage) -> ctk.CTkImage:
+    image = icon.cget("light_image").copy()
+    image.putalpha(image.getchannel("A").point(lambda a: round(a * .35)))
+    return ctk.CTkImage(image, size=icon.cget("size"))
+
+
 def set_active(widget: tk.Misc, active: bool) -> None:
     """
     Switch *widget* and all that is in it on or off.  What is off is faded and does not react.
@@ -127,6 +138,8 @@ def set_active(widget: tk.Misc, active: bool) -> None:
             look["state"], off["state"] = widget.cget("state"), "disabled"
             if type(widget) not in (ctk.CTkEntry, ctk.CTkSlider):
                 look["text_color_disabled"], off["text_color_disabled"] = widget.cget("text_color_disabled"), off["text_color"]
+            if isinstance(widget, ctk.CTkButton) and widget.cget("image"):
+                look["image"], off["image"] = widget.cget("image"), _faded_icon(widget.cget("image"))
         widget.configure(**off)
         widget._before_off = look
     if not isinstance(widget, ctk.CTkSegmentedButton):   # it takes care of its own buttons
@@ -153,23 +166,33 @@ class ColorField(ctk.CTkFrame):
     A color with a field for its code.  A click on it opens the color window of the system.
 
     *var* is ``"#rrggbb"``, or ``"auto"`` for the color that *default* returns.
+    *favorites* is a list of colors with spaces between them.  The star adds the color to
+    it, or removes it; a click on one of the small squares uses that favorite.
     """
 
-    def __init__(self, parent: tk.Misc, var: ctk.StringVar, default: Callable[[], str | None]) -> None:
+    _IN_LINE = 10   # favorites side by side
+
+    def __init__(self, parent: tk.Misc, var: ctk.StringVar, default: Callable[[], str | None],
+                 favorites: ctk.StringVar) -> None:
         super().__init__(parent, fg_color="transparent")
         self.pack(fill="x", padx=10, pady=4)
-        self._var, self._default = var, default
-        self.swatch = ctk.CTkButton(self, text="", width=165, height=26, corner_radius=4, border_width=1,
+        self._var, self._default, self._favorites = var, default, favorites
+        self.squares: dict[str, ctk.CTkButton] = {}   # favorite → its button
+        self._list = ctk.CTkFrame(self, fg_color="transparent")   # packed only with a favorite in it
+        self.swatch = ctk.CTkButton(self, text="", width=132, height=26, corner_radius=4, border_width=1,
                                     border_color=_BORDER, command=self._choose)
         self.swatch.pack(side="left")   # a button without text does not grow
         self.auto = button(self, "auto", lambda: var.set("auto"), height=22, font=F(11))
-        self.auto.pack(side="right", padx=(8, 0))
+        self.auto.pack(side="right", padx=(6, 0))
+        self.star = button(self, "", self._toggle_favorite, width=26, height=24)
+        self.star.pack(side="right", padx=(6, 0))
         self.entry = ctk.CTkEntry(self, width=78, height=24, justify="center", fg_color=_BG,
                                   border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
-        self.entry.pack(side="right", padx=(8, 0))
+        self.entry.pack(side="right", padx=(6, 0))
         self.entry.bind("<KeyRelease>", self._typed)
         var.trace_add("write", self.refresh)
-        self.refresh()
+        favorites.trace_add("write", self._show_favorites)
+        self._show_favorites()
 
     @property
     def color(self) -> str | None:
@@ -185,6 +208,32 @@ class ColorField(ctk.CTkFrame):
         if color and self.entry.get().strip().lstrip("#") != color.lstrip("#"):
             self.entry.delete(0, "end")
             self.entry.insert(0, color)
+        chosen = color.lower() if color else None
+        self.star.configure(image=star_icon(chosen in self.squares), state="normal" if color else "disabled")
+        for favorite, square in self.squares.items():
+            square.configure(border_color=_ACCENT if favorite == chosen else _BORDER,
+                             border_width=2 if favorite == chosen else 1)
+
+    def _show_favorites(self, *_) -> None:
+        for square in self.squares.values():
+            square.destroy()
+        # The text comes from a file: what is not a color is ignored.
+        colors = dict.fromkeys(re.findall(r"#[0-9a-f]{6}\b", self._favorites.get().lower()))
+        self.squares = {color: ctk.CTkButton(
+            self._list, text="", width=22, height=22, corner_radius=4, fg_color=color, hover_color=color,
+            command=lambda color=color: self._var.set(color)) for color in colors}
+        for number, square in enumerate(self.squares.values()):
+            square.grid(row=number // self._IN_LINE, column=number % self._IN_LINE, padx=(0, 6), pady=(6, 0))
+        if self.squares:
+            self._list.pack(side="bottom", anchor="w", before=self.swatch)
+        else:
+            self._list.pack_forget()
+        self.refresh()
+
+    def _toggle_favorite(self) -> None:
+        color = self.color.lower()   # the star is off while the text is not a color
+        kept  = [favorite for favorite in self.squares if favorite != color]
+        self._favorites.set(" ".join(kept if color in self.squares else [*kept, color]))
 
     def _typed(self, *_) -> None:
         text = self.entry.get().strip()
@@ -284,11 +333,39 @@ def browse_folder(var: ctk.StringVar) -> None:
         var.set(chosen)
 
 
+def open_folder(widget: tk.Misc, path: Path | None) -> None:
+    """Show *path* in the file manager of the system."""
+    if path is None or not path.is_dir():
+        messagebox.showinfo("Info", f"Directory not found:\n{path}" if path else "Select a file or a folder first.")
+        return
+    path = path.resolve()
+
+    def work() -> None:
+        system = platform.system()
+        if system == "Windows":
+            os.startfile(str(path))                        # type: ignore[attr-defined]
+        else:
+            subprocess.run(["open" if system == "Darwin" else "xdg-open", str(path)], check=True,
+                           env=system_environment(), stdin=subprocess.DEVNULL)
+
+    def done(error: object) -> None:
+        if error:
+            messagebox.showerror("Error", f"Cannot open the folder:\n{path}\n\n{error}")
+
+    in_background(widget, work, done, daemon=True)   # it can wait until the folder is closed
+
+
 def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
              browse: Callable[[ctk.StringVar], None], width: int = 66) -> ctk.CTkFrame:
-    """A path: its name, the text and a button to choose it."""
+    """A path: its name, the text, a button to choose it and one to open its folder."""
+    def show() -> None:
+        text = var.get().strip()
+        path = Path(text) if text else None
+        open_folder(line, path if path is None or browse is browse_folder else path.parent)
+
     line = row(parent)
     ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=width, anchor="w").pack(side="left")
+    button(line, "", show, width=28, height=26, image=folder_icon()).pack(side="right", padx=(4, 0))
     button(line, "…", lambda: browse(var), width=28, height=26).pack(side="right", padx=(6, 0))
     entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
                          border_width=1, text_color=_TEXT, font=F(12))
@@ -708,6 +785,20 @@ def _type_picture(kind: str) -> Image.Image:
         paint.ellipse((190, 190, 290, 290), fill=body, **line)
         paint.ellipse((222, 222, 258, 258), fill=_PANEL)
     return image
+
+
+def folder_icon() -> ctk.CTkImage:
+    image = Image.new("RGBA", (64, 64))
+    ImageDraw.Draw(image).polygon([(6, 12), (25, 12), (32, 20), (58, 20), (58, 53), (6, 53)], outline=_TEXT, width=5)
+    return ctk.CTkImage(image, size=(16, 16))
+
+
+def star_icon(full: bool) -> ctk.CTkImage:
+    points = [(32 + r * math.sin(math.pi * n / 5), 34 - r * math.cos(math.pi * n / 5))
+              for n in range(10) for r in [30 if n % 2 == 0 else 13]]
+    image = Image.new("RGBA", (64, 64))
+    ImageDraw.Draw(image).polygon(points, fill=_ACCENT if full else None, outline=_ACCENT if full else _TEXT, width=5)
+    return ctk.CTkImage(image, size=(16, 16))
 
 
 def fitted(image: Image.Image, width: int, height: int) -> ctk.CTkImage:

@@ -8,6 +8,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 ## [Unreleased]
 
 ### Added
+- **Favorite colors** for the plastic, in the **Control** tab. The star adds the color to the list, or removes it. Click a
+  small square to use that color. The box, the cartridge and the disc have the same list.
+- **A folder button** beside each path, in the **Control**, the **Mix** and the **Gamepad** tab. It opens the folder in the
+  file manager.
 - New pictures in the README, the manuals and the window, with new art: a new cover and new logos for box3d, and an
   invented series of three games, Iron Lion. The covers, logos, labels, discs and screenshots are in `docs/samples/`. The
   original art is in `docs/samples/original/`.

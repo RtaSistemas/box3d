@@ -181,7 +181,8 @@ To stop a render, click **Cancel**. The pictures that are complete stay in the o
 
 ### Paths
 
-Type a path, or click **…** to select it.
+Type a path, or click **…** to select it. The button with the folder opens it in the file manager. For a file, it opens the
+folder that contains the file.
 
 | Path | Contents |
 |---|---|
@@ -299,6 +300,8 @@ is one logo for all these games, for example the logo of the console. box3d keep
 | **RGB tint** | For cardboard boxes. It makes the red, the green and the blue of the box stronger or weaker |
 
 - **auto** beside the color goes back to the color of the profile. **Reset** sets the RGB tint to 1.
+- The star beside the color adds it to your favorites, which show below as small squares. Click a square to use its color.
+  Click the star again to remove the color. The box, the cartridge and the disc have the same favorites.
 - A profile has the color of the plastic or the RGB tint, but not the two.
 - No color option changes the cover.
 
@@ -702,6 +705,7 @@ and no game, because the hotkeys of an emulator are the same in all games:
 
 - It is for the cases `mvs`, `neogeo`, `megadrive`, `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `ds` and `3ds`, for all cartridges, and for the clear ring of a disc.
 - In the window, click the color below **Color of the plastic**. To go back to the color of the profile, click **auto**.
+  The star saves the color as a favorite.
 - The color of a plain spine does not change. It is the color of the paper.
 
 ### Color and light of the other boxes

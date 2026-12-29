@@ -159,6 +159,7 @@ class ControlTab:
         self._workers_var     = text(value="4")
         self._skip_var        = flag(value=False)
         self._dry_var         = flag(value=False)
+        self._favorites_var   = text()   # colors of the plastic: one list for all types
 
         # Key in the config file → variable
         self._saved = {
@@ -174,6 +175,7 @@ class ControlTab:
             "warp_kernel":   self._warp_kernel_var,
             "skip_existing": self._skip_var,
             "dry_run":       self._dry_var,
+            "favorite_colors": self._favorites_var,
         }
         for form in self._forms.values():
             self._saved |= form.saved
@@ -328,7 +330,7 @@ class ControlTab:
         tint    = ctk.CTkFrame(place, fg_color="transparent")
 
         field = ColorField(section(plastic, "Color of the ring" if form.kind == "disc" else "Color of the plastic"), form.plastic,
-                           default=lambda: self._own_color(form))
+                           default=lambda: self._own_color(form), favorites=self._favorites_var)
 
         card = section(tint, "RGB tint")
         for name, var in zip(("Red", "Green", "Blue"), form.rgb):
