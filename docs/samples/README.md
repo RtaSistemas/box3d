@@ -5,7 +5,7 @@ These files are for tests of box3d and for the pictures in the documents. The ga
 - **Box3D** is the art of the project. The lion and the background are made with an AI image model from the original
   art, then enlarged with Real-ESRGAN. The cube, the moon and the logos are vector drawings.
 - **Iron Lion**, **Iron Lion II** and **Iron Lion III** are an invented series. The pictures are made with an AI image
-  model (DreamShaper XL), then enlarged with Real-ESRGAN. The titles are drawn in SVG with the font Russo One.
+  model (DreamShaper XL), then enlarged with Real-ESRGAN. The titles and the neon frames are vector drawings.
 
 | Folder | Contents |
 |---|---|
