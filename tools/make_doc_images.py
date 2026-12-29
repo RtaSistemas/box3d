@@ -39,11 +39,16 @@ from engine.title import DEFAULT_FONT, render_title
 from tests.helpers import load
 
 ASSETS   = ROOT / "tests" / "assets"
+SAMPLES  = ROOT / "docs" / "samples"
 OUT      = ROOT / "docs" / "images"
 REGISTRY = ProfileRegistry(ROOT / "profiles").load()
 
 _PAPER, _INK, _DIM = "#eceff3", "#1d2530", "#5b6675"
 _GAP = 24
+
+# The games of docs/samples/, and the profiles that have a wide cover
+GAMES = ("Iron Lion II", "Iron Lion III", "Iron Lion", "Box3D")
+_WIDE = ("snes", "gba", "cd", "ds", "3ds", "n64-cart", "mega-cart", "gb-cart", "neogeo-cart", "cd-disc")
 
 
 def art() -> Image:
@@ -66,6 +71,20 @@ def box(profile: str = "mvs", cover: Image | None = None, logos: bool | tuple[st
         cover_img=cover or art(), profile=prof, options=RenderOptions(**options), game_logo=logo["game"],
         top_logo=logo["top"], bottom_logo=logo["bottom"], template_img=load_template(prof, plastic), title=title,
         mask_img=_load_mask(prof), spine_art=spine)
+
+
+def sample(folder: str, game: str) -> Image:
+    return load(SAMPLES / folder / f"{game}.webp")
+
+
+def piece(profile: str, game: str, folder: str | None = None, logo: bool = True, title: str | None = None,
+          plastic: str | None = None, **options) -> Image:
+    """One finished piece of a game of the samples.  *folder*: where its picture is, else the cover."""
+    prof = REGISTRY.get(profile)
+    return compose_cover(
+        cover_img=sample(folder or ("covers-wide" if profile in _WIDE else "covers"), game), profile=prof,
+        options=RenderOptions(**options), game_logo=sample("marquees", game) if logo else None,
+        template_img=load_template(prof, plastic), title=title, mask_img=_load_mask(prof))
 
 
 def write(img: Image, x: float, y: float, text: str, size: int, color: str = _INK,
@@ -114,10 +133,11 @@ def line(draw: Drawing, color: str, points: list[tuple[float, float]], width: in
 # ---------------------------------------------------------------------------
 
 def to_scale(cases: list[tuple[str, str, dict]], per_mm: float, **kwargs) -> Image:
-    """Like ``variants()``, but the pieces have their real proportions."""
+    """Finished pieces with their real proportions."""
+    with ThreadPoolExecutor(4) as pool:
+        images = list(pool.map(lambda case: piece(**case[2]), cases))
     items = []
-    for name, note, options in cases:
-        img    = box(**options)
+    for (name, note, options), img in zip(cases, images):
         height = round(per_mm * REGISTRY.get(options["profile"]).geometry.real_height)
         items.append((name, note, fitted(img, img.width, height)))
     return sheet(items, **kwargs)
@@ -126,70 +146,58 @@ def to_scale(cases: list[tuple[str, str, dict]], per_mm: float, **kwargs) -> Ima
 def profiles() -> Image:
     order = ["mvs", "neogeo", "megadrive", "arcade", "snes", "superfamicom", "gba", "dvd", "bluray",
              "switch", "wii", "wii-red", "cd", "saturn", "ds", "3ds"]
+    # One game more in each row, so that no column has the same game two times
     cases = [(n, "{} × {} px".format(*load(REGISTRY.get(n).template_path).size),
-              dict(profile=n, logos=(), title="Iron Lion"))
-             for n in order]
-    return to_scale(cases, 1.2, width=190, height=270)
+              dict(profile=n, game=GAMES[(i + i // 4) % 4])) for i, n in enumerate(order)]
+    return to_scale(cases, 1.5, width=250, height=340)
 
 
 def cartridges() -> Image:
-    label = Image(width=1131, height=504, pseudo="gradient:#ffb347-#c2185b")
-    write(label, 565, 320, "MY LABEL", 200, "#ffffff")
-    wide = art()
-    wide.crop(0, 190, width=726, height=520)
-    wide.reset_coords()
-    square = art()
-    square.crop(0, 110, width=square.width, height=square.width)
-    square.reset_coords()
+    one, two, three, box3d = "Iron Lion", "Iron Lion II", "Iron Lion III", "Box3D"
+    cover = dict(art="cover", logo=False)
     return to_scale([
-        ("snes-cart", "Cover and marquee", dict(profile="snes-cart", logos=("game",))),
-        ("snes-cart", "No marquee: title", dict(profile="snes-cart", logos=(), title="Iron Lion")),
-        ("snes-cart", "Your label", dict(profile="snes-cart", logos=(), cover=label)),
-        ("sfc-cart", "Cover and marquee", dict(profile="sfc-cart", logos=("game",))),
-        ("n64-cart", "--art cover", dict(profile="n64-cart", art="cover", logos=())),
-        ("n64-cart", "Cover and marquee", dict(profile="n64-cart", logos=("game",), cover=wide)),
-        ("nes-cart", "--art cover", dict(profile="nes-cart", art="cover", logos=(), cover_fit=None)),
-        ("mega-cart", "Cover and marquee", dict(profile="mega-cart", logos=("game",))),
-        ("gb-cart", "--art cover", dict(profile="gb-cart", art="cover", logos=(), cover=square)),
-        ("gba-cart", "Cover and marquee", dict(profile="gba-cart", logos=("game",), cover=square)),
-        ("ds-cart", "--art cover", dict(profile="ds-cart", art="cover", logos=(), cover=square)),
-        ("3ds-cart", "--art cover", dict(profile="3ds-cart", art="cover", logos=(), cover=square)),
-        ("switch-cart", "--art cover", dict(profile="switch-cart", art="cover", logos=(), cover_fit=None)),
-        ("neogeo-cart", "Cover and marquee", dict(profile="neogeo-cart", logos=("game",))),
-        ("tg16-cart", "--art cover", dict(profile="tg16-cart", art="cover", logos=(), cover=square)),
-        ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", logos=(), plastic="#d8a520")),
+        ("snes-cart", "Cover and marquee", dict(profile="snes-cart", game=one)),
+        ("snes-cart", "Your label", dict(profile="snes-cart", game=two, folder="labels", logo=False)),
+        ("snes-cart", "No marquee: title", dict(profile="snes-cart", game=three, logo=False, title=three)),
+        ("sfc-cart", "Your label", dict(profile="sfc-cart", game=three, folder="labels", logo=False)),
+        ("n64-cart", "--art cover", dict(profile="n64-cart", game=box3d, cover_fit="stretch", **cover)),
+        ("n64-cart", "Cover and marquee", dict(profile="n64-cart", game=three)),
+        ("nes-cart", "--art cover", dict(profile="nes-cart", game=one, **cover)),
+        ("mega-cart", "--art cover", dict(profile="mega-cart", game=two, cover_fit="stretch", **cover)),
+        ("gb-cart", "--art cover", dict(profile="gb-cart", game=three, **cover)),
+        ("gba-cart", "Your label", dict(profile="gba-cart", game=two, folder="labels", logo=False)),
+        ("ds-cart", "--art cover", dict(profile="ds-cart", game=box3d, **cover)),
+        ("3ds-cart", "--art cover", dict(profile="3ds-cart", game=two, **cover)),
+        ("switch-cart", "--art cover", dict(profile="switch-cart", game=three, **cover)),
+        ("neogeo-cart", "Your label", dict(profile="neogeo-cart", game=one, folder="labels", logo=False, cover_fit="stretch")),
+        ("tg16-cart", "--art cover", dict(profile="tg16-cart", game=one, cover_fit="stretch", **cover)),
+        ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", game=two, plastic="#d8a520", cover_fit="stretch", **cover)),
     ], 330 / 190, width=330, height=240, columns=4)
 
 
 def discs() -> Image:
-    real = Image(width=1000, height=1000, pseudo="gradient:#ffb347-#c2185b")
-    write(real, 500, 250, "MY DISC ART", 130, "#ffffff")
     return to_scale([
-        ("cd-disc", "Cover and marquee", dict(profile="cd-disc", logos=("game",), cover_fit=None)),
-        ("dvd-disc", "No marquee: cover", dict(profile="dvd-disc", logos=(), cover_fit=None)),
-        ("mini-disc", "Your disc art", dict(profile="mini-disc", logos=(), cover=real, cover_fit=None)),
-        ("umd-disc", "Cover and marquee", dict(profile="umd-disc", logos=("game",), cover_fit=None)),
-        ("cd-disc", "--plastic-color 2a2f8f", dict(profile="cd-disc", logos=("game",), plastic="#2a2f8f", cover_fit=None)),
+        ("cd-disc", "Your disc art", dict(profile="cd-disc", game="Iron Lion", folder="discs", logo=False)),
+        ("dvd-disc", "Your disc art", dict(profile="dvd-disc", game="Iron Lion II", folder="discs", logo=False)),
+        ("mini-disc", "Your disc art", dict(profile="mini-disc", game="Iron Lion III", folder="discs", logo=False)),
+        ("umd-disc", "Your disc art", dict(profile="umd-disc", game="Box3D", folder="discs", logo=False)),
+        ("cd-disc", "Cover and marquee", dict(profile="cd-disc", game="Iron Lion III")),
     ], 260 / 120, width=260, height=260, columns=5)
 
 
 def mix() -> Image:
-    shot, marquee = load(ASSETS / "screenshot.png"), load(ASSETS / "marquee.webp")
-    game = ("game",)
-
-    def scale(case: str, medium: str) -> float:
-        return REGISTRY.get(medium).geometry.real_height / REGISTRY.get(case).geometry.real_height
+    def make(case: str, medium: str, game: str, folder: str | None, marquee: bool = True, shot: bool = True) -> Image:
+        height = [REGISTRY.get(name).geometry.real_height for name in (medium, case)]
+        return compose_mix(
+            box=piece(case, game), media=piece(medium, game, folder, logo=False, art="picture" if folder else "cover"),
+            media_scale=height[0] / height[1], marquee=sample("marquees", game) if marquee else None,
+            screenshot=sample("screenshots", game) if shot else None)
 
     return sheet([
-        ("Box and cartridge", "--box snes --cartridge snes-cart", compose_mix(
-            media_scale=scale("snes", "snes-cart"), box=box("snes", logos=game), media=box("snes-cart", logos=game), marquee=marquee, screenshot=shot)),
-        ("Box and disc", "--box cd --disc cd-disc", compose_mix(
-            media_scale=scale("cd", "cd-disc"), box=box("cd", logos=game), media=box("cd-disc", logos=game, cover_fit=None), marquee=marquee, screenshot=shot)),
-        ("No screenshot", "The pieces go to the center", compose_mix(
-            media_scale=scale("dvd", "dvd-disc"), box=box("dvd", logos=game), media=box("dvd-disc", logos=game, cover_fit=None), marquee=marquee)),
-        ("No marquee", "Its place stays empty", compose_mix(
-            media_scale=scale("switch", "switch-cart"), box=box("switch", logos=(), title="Iron Lion"), media=box("switch-cart", logos=(), cover_fit=None),
-            screenshot=shot)),
+        ("Box and cartridge", "--box snes --cartridge snes-cart", make("snes", "snes-cart", "Iron Lion II", "labels")),
+        ("Box and disc", "--box cd --disc cd-disc", make("cd", "cd-disc", "Iron Lion II", "discs")),
+        ("No screenshot", "The pieces go to the center", make("dvd", "dvd-disc", "Iron Lion III", "discs", shot=False)),
+        ("No marquee", "Its place stays empty", make("switch", "switch-cart", "Iron Lion II", None, marquee=False)),
     ], width=640, height=480, columns=2)
 
 
@@ -202,32 +210,31 @@ Mega Drive,,Move,,,,,Light kick,Medium kick,Light punch,Medium punch,Heavy punch
 """)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        for name, asset in (("covers", "cover.webp"), ("marquees", "marquee.webp")):
-            (root / name).mkdir()
-            shutil.copy(ASSETS / asset, root / name / "Iron Lion.webp")
+        for name in ("covers", "marquees"):
+            shutil.copytree(SAMPLES / name, root / name)
 
         hotkeys = parse_hotkeys("buttons,action\nselect+r1,Save state\nselect+l1,Load state\nselect+start,Exit game\n")
 
-        def draw(name: str, system: str, piece: str | None = None, marquee: bool = True) -> Image:
+        def draw(name: str, system: str, game: str, piece: str | None = None, marquee: bool = True) -> Image:
             folders  = root / "covers", root / "out"
             marquees = root / "marquees"
             made = GamepadPipeline(
                 REGISTRY.gamepads[name], setups, *folders, GamepadOptions(system=system),
-                piece=RenderPipeline(REGISTRY.get(piece), *folders, RenderOptions(cover_fit="crop"),
+                piece=RenderPipeline(REGISTRY.get(piece), *folders, RenderOptions(art="picture" if REGISTRY.get(piece).kind == "box" else "cover"),
                                      marquees_dir=marquees) if piece else None,
                 marquees_dir=marquees if marquee else root / "covers" / "none", hotkeys=hotkeys if marquee else None)
-            (w, h), data = made.render_preview("Iron Lion.webp")
+            (w, h), data = made.render_preview(f"{game}.webp")
             img = Image(width=w, height=h, background=Color("#000000"))
             img.import_pixels(width=w, height=h, channel_map="RGBA", storage="char", data=data)
             return img
 
         return sheet([
-            ("Xbox 360", "--controller xbox360 --cartridge snes-cart", draw("xbox360", "Super Nintendo", "snes-cart")),
-            ("PS4", "--controller ps4 --box snes", draw("ps4", "Super Nintendo", "snes")),
-            ("8BitDo Pro 3", "--controller 8bitdo-pro3 --disc cd-disc", draw("8bitdo-pro3", "Super Nintendo", "cd-disc")),
-            ("8BitDo M30", "--controller 8bitdo-m30 --cartridge mega-cart", draw("8bitdo-m30", "Mega Drive", "mega-cart")),
-            ("Arcade Stick", "--controller arcade-stick --box mvs", draw("arcade-stick", "Neo Geo", "mvs")),
-            ("Only some buttons", "The others stay gray. No marquee: the title", draw("xbox360", "Neo Geo", marquee=False)),
+            ("Xbox 360", "--controller xbox360 --cartridge snes-cart", draw("xbox360", "Super Nintendo", "Iron Lion II", "snes-cart")),
+            ("PS4", "--controller ps4 --box snes", draw("ps4", "Super Nintendo", "Iron Lion III", "snes")),
+            ("8BitDo Pro 3", "--controller 8bitdo-pro3 --disc cd-disc", draw("8bitdo-pro3", "Super Nintendo", "Iron Lion", "cd-disc")),
+            ("8BitDo M30", "--controller 8bitdo-m30 --cartridge mega-cart", draw("8bitdo-m30", "Mega Drive", "Box3D", "mega-cart")),
+            ("Arcade Stick", "--controller arcade-stick --box mvs", draw("arcade-stick", "Neo Geo", "Iron Lion III", "mvs")),
+            ("Only some buttons", "The others stay gray. No marquee: the title", draw("xbox360", "Neo Geo", "Iron Lion", marquee=False)),
         ], width=800, height=450, columns=2)
 
 
@@ -357,10 +364,9 @@ def cover_check() -> Image:
 
 
 def game_files() -> Image:
-    marquee = load(ASSETS / "marquee.webp")
-    return sheet([
-        ("iron-lion.webp", "covers/", art()), ("iron-lion.webp", "marquees/", marquee),
-        ("iron-lion.webp", "3dboxes/", box(logos=("game",)))], columns=3)
+    name, game = "Iron Lion II.webp", "Iron Lion II"
+    return sheet([(name, "covers/", sample("covers", game)), (name, "marquees/", sample("marquees", game)),
+                  (name, "3dboxes/", piece("mvs", game))], columns=3)
 
 
 def spine_parts() -> Image:
