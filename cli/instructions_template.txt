@@ -39,6 +39,11 @@ QUICK START
   data/inputs/setups.csv, which a spreadsheet program can also open.
   The hotkeys, for example SELECT + R1 = Save state, are in hotkeys.csv.
 
+  If you have one subfolder for each system, for example covers/snes and
+  marquees/snes, select it in "Subfolder", or use --subfolder snes.
+  "Archive..." puts all files of this subfolder in data/output/archives/snes.zip
+  and then deletes them, your covers too.
+
 FOLDERS
 -------
 
@@ -73,6 +78,7 @@ FOLDERS
           ├── discs/        the discs
           ├── mixes/        the mixes
           ├── gamepads/     the pictures of the controls
+          ├── archives/     the ZIP files of the systems that are complete
           └── logs/         reports and log files
 
   A new version of box3d adds new profiles and updates the profiles that you
@@ -85,6 +91,7 @@ COMMANDS
   box3d mix --box <profile>   Make one picture with all the pieces of a game
   box3d gamepad -p <name>     Make one picture with the controls of a game
   box3d check  -p <profile>   Find covers that give a bad result
+  box3d archive --subfolder <name>  Put a system in a ZIP file and delete its files
   box3d profiles list         Show the profiles
   box3d profiles validate     Find the profiles that have a problem
   box3d <command> --help      Show the options of a command
@@ -106,6 +113,7 @@ OPTIONS OF "RENDER"
   Files
     -p, --profile <name>       Box, cartridge or disc (necessary)
     -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
+        --subfolder <name>     Use only the covers in this subfolder, for example snes
     -o, --output <dir>         Folder for the pictures (default: data/output/3dboxes,
                                data/output/cartridges for a cartridge,
                                or data/output/discs for a disc). It cannot be the
@@ -180,6 +188,7 @@ OPTIONS OF "MIX"
 
   Files
     -i, --input <dir>          Folder with the covers (default: data/inputs/covers)
+        --subfolder <name>     Use only the covers in this subfolder, for example snes
     -o, --output <dir>         Folder for the mixes (default: data/output/mixes)
         --screenshots-dir <dir>  Folder with the screenshots
                                (default: data/inputs/screenshots)
@@ -213,7 +222,7 @@ OPTIONS OF "GAMEPAD"
   One piece at the bottom, with its color:
     --box, --cartridge, --disc, --box-color, --box-rgb, --cartridge-color, --disc-color
 
-  --input and the options of "render" that are also for "mix" are for "gamepad" too.
+  --input, --subfolder and the options of "render" that are also for "mix" are for "gamepad" too.
 
   The setups file has one line for each game and one column for each button:
     system, game, dpad, left_stick, l3, right_stick, r3, button_bottom,
@@ -230,11 +239,27 @@ OPTIONS OF "CHECK"
 
     -p, --profile <name>       Box, cartridge or disc (necessary)
     -i, --input <dir>          Folder with the covers
+        --subfolder <name>     Examine only the covers in this subfolder
     -w, --workers <n>          Covers at the same time, or "auto" (default: 4)
         --copy-small <dir>     Copy the small covers to this folder
 
+OPTIONS OF "ARCHIVE"
+--------------------
+
+        --subfolder <name>     Subfolder of the covers folder (necessary)
+        --inputs <dir>         Folder with covers, marquees and the others
+                               (default: data/inputs)
+        --outputs <dir>        Folder with 3dboxes, mixes and the others
+                               (default: data/output)
+        --yes                  Make the ZIP file and delete the files. Without
+                               it, the command only shows what it finds
+
 EXAMPLES
 --------
+
+  # One system only, and its archive afterwards
+  box3d render -p snes --subfolder snes
+  box3d archive --subfolder snes --yes
 
   # Boxes, cartridges and discs: one command for each
   box3d render -p snes

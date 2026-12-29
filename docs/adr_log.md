@@ -28,6 +28,7 @@ Each record tells you the problem, the decision and the result.
 | [021](#adr-021-the-engine-gives-colors-as-numbers) | The engine gives colors as numbers | In use |
 | [022](#adr-022-ask-before-a-picture-replaces-a-file-of-the-user) | Ask before a picture replaces a file of the user | In use |
 | [023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question) | box3d adds itself to the Linux menu, after a question | In use |
+| [024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe) | Archive a subfolder, and delete only what is safe | In use |
 
 ---
 
@@ -472,3 +473,33 @@ the icon from a `.desktop` file, which must be in a folder of the user, outside 
 - If the user deletes the entry, box3d does not make it again.
 
 **Result.** `gui/menu_entry.py` writes two files: the entry and the icon. An installer or a package is not necessary.
+
+---
+
+## ADR-024: Archive a subfolder, and delete only what is safe
+
+**Date:** 2026-12
+
+**Problem.** A user makes one system after the other. When a system is complete, its files are in up to eleven folders. The
+user wants them in one file and out of the way, also the covers and the other files in `inputs`. This is the first function
+of box3d that deletes files of the user.
+
+**Decision.**
+
+- The user selects one subfolder. "All covers" cannot be archived. Files that are not in a subfolder stay.
+- A ZIP file, because each system can open it. It has the folders of `data/`, so the user can extract it there.
+- box3d first makes a plan: the list of the files. The question shows it, and only these files are deleted.
+- box3d reads the finished ZIP file again and compares each file with the original. Only then does it delete. After an
+  error or a cancel, nothing is deleted.
+- **A file behind a link is copied, but never deleted.** The guide recommends links to the folders of a frontend, and those
+  files belong to the frontend. A link above the folder of the user does not count: on some systems, `/home` is a link.
+- box3d refuses when one of its other folders is inside the subfolder.
+- The covers are deleted last. If the work stops in the middle, the user can still select the subfolder.
+- The command line cannot ask. It shows the plan, and does the work only with `--yes`.
+
+**Result.**
+
+- `plan_archive()` and `make_archive()` are in `core/pipeline.py`. The window and the command line use the same functions.
+- box3d finds a link when the real path of a folder is not the one that its name gives. This also finds the junctions of
+  Windows, which Python 3.11 does not show as links.
+- The ZIP file grows on the disk under a temporary name, because a collection does not fit in the memory.

@@ -35,7 +35,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
 | `core/setups.py` | `Setups` — actions of the buttons per system and game, as CSV text; pure, `read_setups()` and `save_setup()` in `pipeline.py` touch the file (ADR-020). Also `parse_hotkeys()` for `hotkeys.csv` beside it: maximum four, the same for all games |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
-| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). **Only module that reads/writes disk.** |
+| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). `plan_archive()` and `make_archive()` put a subfolder in a ZIP file and delete it (ADR-024). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `scaled` (size of the output), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
@@ -64,7 +64,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control, the Mix and the Gamepad tab |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion`, `ArchiveQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 
@@ -169,6 +169,9 @@ pytest tests/test_mix.py -v
 # Pictures of the controls: drawings, setups file, engine, pipeline, command line
 pytest tests/test_gamepad.py -v
 
+# One subfolder: pictures of it only, and its archive
+pytest tests/test_subfolder.py -v
+
 # Documents: every option is described, links and pictures exist
 pytest tests/test_docs.py -v
 
@@ -228,6 +231,7 @@ data/
     ├── discs/      ← Rendered disc output
     ├── mixes/      ← Rendered mixes
     ├── gamepads/   ← Rendered pictures of the controls
+    ├── archives/   ← ZIP files of the subfolders that are complete
     └── logs/       ← Log files (if --log-file used)
 ```
 
@@ -337,6 +341,7 @@ box3d [--profiles-dir <dir>] [--verbose] [--log-file <path>] <command>   # these
 
 box3d render --profile <name>
   --input <dir>           Source directory (default: data/inputs/covers)
+  --subfolder <name>      Only the covers in this first-level subfolder; mix, gamepad and check have it too
   --output <dir>          Output directory (default: data/output/3dboxes; cartridges: data/output/cartridges; discs: data/output/discs)
   --workers <n|auto>      Parallel workers (default: 4; "auto" = os.cpu_count())
   --blur-radius <n>       Spine background blur 0–100 (default: 20)
@@ -395,6 +400,10 @@ box3d gamepad --controller <name>   One picture per game with the action of each
 box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadable or duplicate covers
                               (--input, --workers; exit code 1 when something is found)
   --copy-small <dir>      Copy the small covers there, to enlarge them with another program
+                              (--subfolder too)
+box3d archive --subfolder <name>   All files of a subfolder to a ZIP file, then delete them (ADR-024)
+  --inputs <dir>, --outputs <dir>   Parent folders (default: data/inputs, data/output)
+  --yes                   Without it, the command only shows what it finds
 box3d profiles list       List all discovered profiles
 box3d profiles validate   Report the profiles that cannot be used and why
 ```
@@ -405,7 +414,9 @@ box3d profiles validate   Report the profiles that cannot be used and why
 
 - **Do not add I/O to engine modules** — they must remain pure rendering functions
 - **Do not add rendering logic to core modules** — keep the layer separation
-- **Do not add temp file writes** — all intermediate images stay in RAM
+- **Do not add temp file writes** — all intermediate images stay in RAM (the ZIP file of an archive grows on the disk)
+- **`make_archive()` deletes files of the user** — only after the ZIP file was compared with them, only the files of the plan,
+  and never one behind a link (ADR-024). Do not weaken this
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
 - **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses (ADR-022)
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another

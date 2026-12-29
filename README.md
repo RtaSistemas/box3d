@@ -21,6 +21,8 @@ You can use a desktop window or the command line.
 - **Live preview.** The window shows the finished box while you change the options.
 - **Spine with a logo or a title.** box3d reads game logos, `gamelist.xml` and MAME DAT files.
 - **Shadow and reflection.** The background of each picture is transparent.
+- **One system at a time.** Select a subfolder, for example `snes`. When it is complete, box3d can put all its files in a
+  ZIP file and clean the folders.
 - **Cover check.** box3d finds small, blurry, blank and duplicate covers before the render.
 
 | | |

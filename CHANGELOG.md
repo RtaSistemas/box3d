@@ -8,6 +8,11 @@ The entries for version 3.0.7RC and older keep their initial text.
 ## [Unreleased]
 
 ### Added
+- **Subfolder**, in the **Control**, the **Mix** and the **Gamepad** tab: makes the pictures of only one subfolder of the
+  covers, for example `snes`. In the command line, it is `--subfolder`.
+- **Archive…** puts all files of one subfolder in `data/output/archives/`, as a ZIP file, and then deletes them: your covers
+  and other files, and the finished pictures. It asks first, and compares the ZIP file with the files before it deletes
+  them. Files behind a link, for example in the folder of your frontend, stay. In the command line, it is `box3d archive`.
 - **Favorite colors** for the plastic, in the **Control** tab. The star adds the color to the list, or removes it. Click a
   small square to use that color. The box, the cartridge and the disc have the same list.
 - **Open and save a setups file**, in the **Gamepad** tab: the folder and the diskette beside **Setups**. You can have more

@@ -434,3 +434,46 @@ class RenderSummary:
             "breaker_tripped": self.breaker_tripped,
             "errors":          self.errors,
         }
+
+
+# ---------------------------------------------------------------------------
+# Archive of a subfolder
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ArchiveFile:
+    path:   Path
+    name:   str    # in the archive, for example "inputs/covers/snes/Contra.png"
+    size:   int
+    linked: bool   # behind a link: it belongs to a different program and is never deleted
+
+
+@dataclass(frozen=True)
+class ArchivePlan:
+    """The files of one subfolder, before they go in an archive."""
+    subfolder: str
+    folder:    Path                      # where the archive goes
+    files:     tuple[ArchiveFile, ...]
+    empty:     tuple[Path, ...]          # folders that have no files afterwards
+
+    def group(self, top: str) -> tuple[list[str], int, int]:
+        """What is in *top*, ``"inputs"`` or ``"output"``: the names of the folders, the number of files, the bytes."""
+        files = [file for file in self.files if file.name.startswith(f"{top}/")]
+        return list(dict.fromkeys(file.name.split("/")[1] for file in files)), len(files), sum(f.size for f in files)
+
+    @property
+    def size(self) -> int:
+        return sum(file.size for file in self.files)
+
+    @property
+    def kept(self) -> list[str]:
+        """The folders with files that are not deleted."""
+        return list(dict.fromkeys(file.path.parent.as_posix() for file in self.files if file.linked))
+
+
+@dataclass(frozen=True)
+class ArchiveReport:
+    path:     Path
+    size:     int
+    deleted:  int
+    problems: list[str]   # files that could not be deleted

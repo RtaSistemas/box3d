@@ -20,20 +20,22 @@ import logging
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import datetime
 from functools import cached_property, lru_cache
 from pathlib import Path
 from threading import Event, Lock
-from typing import TYPE_CHECKING, TypeVar
+from typing import IO, TYPE_CHECKING, TypeVar
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from wand.image import Image
 from wand.resource import limits
 
 from core.models import (
-    ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, Profile, RenderOptions, RenderSummary,
+    ArchiveFile, ArchivePlan, ArchiveReport, ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, Profile, RenderOptions, RenderSummary,
 )
 from core.registry import parse_profile
 from core.setups import HOTKEYS_FILE, Hotkey, Setups, hotkeys_text, parse_hotkeys
@@ -201,9 +203,13 @@ def _asset_of(index: dict[str, Path], cover: Path) -> Path | None:
     return index.get(_asset_key(cover)) or index.get(cover.stem.lower())
 
 
-def scan_covers(covers_dir: Path, *folders: Path | None) -> tuple[dict[Path, Path | None], ...]:
-    """For each of *folders*: every cover, relative to *covers_dir*, with its file there or ``None``."""
-    covers = [cover.relative_to(covers_dir) for cover in _find_covers(covers_dir)]
+def scan_covers(covers_dir: Path, *folders: Path | None, subfolder: str = "") -> tuple[dict[Path, Path | None], ...]:
+    """
+    For each of *folders*: every cover, relative to *covers_dir*, with its file there or ``None``.
+
+    With *subfolder*, only the covers in that subfolder.
+    """
+    covers = [cover.relative_to(covers_dir) for cover in _find_covers(covers_dir, subfolder)]
     found  = []
     for folder in folders:
         index = _index_assets(folder) if folder else {}
@@ -271,9 +277,24 @@ def _read_names(path: Path, _modified: int) -> dict[str, str]:
         return read_names(f)
 
 
-def _find_covers(directory: Path) -> list[Path]:
-    """All files under *directory* with an image extension, sorted."""
-    return sorted(f for _, _, files in _walk(directory) for f in files if f.suffix.lower() in VALID_EXT)
+def _find_covers(directory: Path, subfolder: str = "") -> list[Path]:
+    """All files under *directory*, or only in its *subfolder*, with an image extension, sorted."""
+    return sorted(f for _, _, files in _walk(directory / subfolder) for f in files if f.suffix.lower() in VALID_EXT)
+
+
+def subfolders(covers: Iterable[Path]) -> list[str]:
+    """The first folder of each of the *covers*, which are relative to the covers folder: one for each system."""
+    return sorted({cover.parts[0] for cover in covers if len(cover.parts) > 1}, key=str.lower)
+
+
+def find_subfolder(covers_dir: Path, name: str) -> str:
+    """The subfolder with covers called *name*, as it is on the disk.  Raises ``ValueError`` when there is none."""
+    names = subfolders(cover.relative_to(covers_dir) for cover in _find_covers(covers_dir))
+    found = [n for n in names if n == name] or [n for n in names if n.lower() == name.lower()]
+    if not found:
+        raise ValueError(f"No subfolder '{name}' with covers in {covers_dir}.  "
+                         f"Available: {', '.join(names) or 'none'}")
+    return found[0]
 
 
 def _walk(directory: Path) -> Iterator[tuple[Path, Path, list[Path]]]:
@@ -341,11 +362,11 @@ def render_thumbnail(
         return box.size, box.make_blob("rgba")
 
 
-def _pick_cover(directory: Path, name: str) -> Path:
+def _pick_cover(directory: Path, name: str, subfolder: str = "") -> Path:
     """The cover called *name* (or containing it); the first one when *name* is empty."""
-    covers = _find_covers(directory)
+    covers = _find_covers(directory, subfolder)
     if not covers:
-        raise ValueError(f"No cover images found in {directory}")
+        raise ValueError(f"No cover images found in {directory / subfolder}")
     wanted = name.strip().lower()
     for cover in covers:
         if wanted == cover.relative_to(directory).as_posix().lower():
@@ -356,7 +377,7 @@ def _pick_cover(directory: Path, name: str) -> Path:
     for cover in covers:
         if wanted in cover.relative_to(directory).as_posix().lower():
             return cover
-    raise ValueError(f"No cover matches '{name.strip()}' in {directory}")
+    raise ValueError(f"No cover matches '{name.strip()}' in {directory / subfolder}")
 
 
 def read_setups(path: Path) -> Setups:
@@ -436,6 +457,142 @@ def write_atomic(path: Path, data: bytes, tmp_name: str) -> None:
         raise
 
 
+# ---------------------------------------------------------------------------
+# Archive of a subfolder
+# ---------------------------------------------------------------------------
+
+def _same_path(a: Path, b: Path) -> bool:
+    return os.path.normcase(a) == os.path.normcase(b)
+
+
+def _is_link(folder: Path) -> bool:
+    """True when *folder* itself is a link, or a junction of Windows.  A link above it does not count."""
+    folder = folder.absolute()
+    return not _same_path(folder.resolve(), folder.parent.resolve() / folder.name)
+
+
+def plan_archive(subfolder: str, inputs: dict[str, Path], outputs: dict[str, Path], archives: Path) -> ArchivePlan:
+    """
+    Find all files of *subfolder*, for ``make_archive``.  Nothing is written.
+
+    *inputs* and *outputs* map the name of a folder in the archive to the folder on the
+    disk; ``inputs["covers"]`` tells which subfolders there are.  Raises ``ValueError``
+    when the subfolder cannot be deleted without a risk for other files.
+    """
+    covers    = inputs["covers"]
+    subfolder = find_subfolder(covers, subfolder)
+    folders   = {f"inputs/{name}": path for name, path in inputs.items()} | {
+                 f"output/{name}": path for name, path in outputs.items()}
+    used      = [path.resolve() for path in (*folders.values(), archives)]
+    files:   list[ArchiveFile] = []
+    empty:   list[Path]        = []   # folders to remove afterwards, each one before those in it
+    planned: set[Path]         = set()
+
+    for group, parent in folders.items():
+        try:
+            # The files of a cover are found without regard to upper and lower case: see _asset_key.
+            names = sorted(entry.name for entry in os.scandir(parent)
+                           if entry.name.lower() == subfolder.lower() and os.path.isdir(parent / entry.name))
+        except FileNotFoundError:
+            continue
+        if parent == covers and len(names) > 1:
+            raise ValueError(f"The covers folder has {' and '.join(names)}. Their files cannot be told apart: "
+                             "rename one of the folders.")
+        for top in names:
+            if (real := (parent / top).resolve()) in planned:
+                continue   # two folders of the user are the same one
+            planned.add(real)
+            if any(path.is_relative_to(real) for path in used):
+                raise ValueError(f"box3d uses a folder inside {parent / top}. Choose a different folder in the paths.")
+            seen = {parent: (parent.resolve(), _is_link(parent))}   # folder → its real path, behind a link
+            for folder, real, found in _walk(parent / top):
+                above, linked = seen[folder.parent]
+                linked = linked or not _same_path(real, above / folder.name)
+                seen[folder] = real, linked
+                if not linked:
+                    empty.append(folder)
+                files += [ArchiveFile(path, f"{group}/{path.relative_to(parent).as_posix()}", path.stat().st_size,
+                                      linked or path.is_symlink()) for path in sorted(found)]
+    return ArchivePlan(subfolder, archives, tuple(files), tuple(empty))
+
+
+def make_archive(
+    plan:        ArchivePlan,
+    on_progress: Callable[[int, int], None] | None = None,
+    stop_event:  Event | None = None,
+) -> ArchiveReport | None:
+    """
+    Put the files of *plan* in one ZIP file and compare it with them; only then delete them.
+
+    A file behind a link is copied and stays.  Files that came after the plan stay too.
+    When something fails, this raises and deletes nothing.  ``None``: stopped by *stop_event*.
+    """
+    total = 2 * len(plan.files)
+    done  = 0
+
+    def step() -> bool:
+        """After each file: tell the progress.  False: stop."""
+        nonlocal done
+        done += 1
+        if on_progress is not None:
+            on_progress(done, total)
+        return stop_event is None or not stop_event.is_set()
+
+    plan.folder.mkdir(parents=True, exist_ok=True)
+    now   = datetime.now()
+    names = (plan.subfolder, f"{plan.subfolder}-{now:%Y-%m-%d}", f"{plan.subfolder}-{now:%Y-%m-%d-%H%M%S}")
+    path  = next((p for name in names if not (p := plan.folder / f"{name}.zip").exists()), None)
+    if path is None:
+        raise ValueError(f"There is already an archive with this name in {plan.folder}")
+    # A collection does not fit in the memory: the file grows on the disk under a temporary name.
+    tmp   = path.with_name(f".{path.name}.tmp")
+    try:
+        with tmp.open("wb") as out:
+            # The pictures are already compressed: more work makes the file no smaller.
+            with ZipFile(out, "w", ZIP_DEFLATED, compresslevel=1, strict_timestamps=False) as archive:
+                for file in plan.files:
+                    archive.write(file.path, file.name)
+                    if not step():
+                        return None
+            out.flush()
+            os.fsync(out.fileno())
+        with ZipFile(tmp) as archive:
+            for file in plan.files:
+                with archive.open(file.name) as copy, file.path.open("rb") as original:
+                    if not _same_contents(copy, original):
+                        raise ValueError(f"The copy is not the same as the file: {file.path}")
+                if not step():
+                    return None
+        size = tmp.stat().st_size
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+    deleted, problems = 0, []
+    for file in reversed(plan.files):   # the covers last: while they are there, the subfolder can be chosen
+        if not file.linked:
+            try:
+                file.path.unlink()
+                deleted += 1
+            except OSError as exc:
+                problems.append(f"{file.path}: {exc.strerror or exc}")
+    for folder in reversed(plan.empty):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass   # it has a link, a new file or one that was not deleted
+    return ArchiveReport(path, size, deleted, problems)
+
+
+def _same_contents(a: IO[bytes], b: IO[bytes]) -> bool:
+    while True:
+        block = a.read(1 << 20)
+        if block != b.read(1 << 20):
+            return False
+        if not block:
+            return True
+
+
 _jobs      = 0        # jobs using ImageMagick now
 _jobs_lock = Lock()
 
@@ -473,9 +630,10 @@ def check_covers(
     stop_event:  Event | None = None,
     copy_small:  Path | None = None,
     art:         ArtMode = "picture",
+    subfolder:   str = "",
 ) -> TriageReport:
     """
-    Read every cover and report the ones that would render badly (see ``core.triage``).
+    Read every cover, or only those in *subfolder*, and report the ones that would render badly (see ``core.triage``).
 
     When *stop_event* is set, the report covers only what was read so far.
     *copy_small* is a directory that receives a copy of the small covers, to be
@@ -491,7 +649,7 @@ def check_covers(
     if copy_small is not None and copy_small.resolve().is_relative_to(covers_dir.resolve()):
         raise ValueError("The directory for the small covers must be outside the covers directory")
 
-    covers = _find_covers(covers_dir)
+    covers = _find_covers(covers_dir, subfolder)
     stats:      dict[Path, CoverStats] = {}
     unreadable: dict[Path, str]        = {}
 
@@ -552,10 +710,12 @@ class _Batch:
         output_dir: Path,
         options:    RenderOptions | MixOptions | GamepadOptions,
         only:       set[str] | None = None,   # CoverResult.stem of the covers to render
+        subfolder:  str = "",                 # only the covers in this subfolder of covers_dir
     ) -> None:
         self.covers_dir = covers_dir
         self.output_dir = output_dir
         self.options    = options
+        self.subfolder  = subfolder
         self._only      = only
 
     def _describe(self) -> list[tuple[str, str]]:
@@ -581,8 +741,8 @@ class _Batch:
             # The boxes would replace the covers, or be taken for covers next time.
             problems.append("The output directory must be outside the covers directory: "
                             f"{self.output_dir}")
-        elif not _find_covers(self.covers_dir):
-            problems.append(f"No valid images in covers directory: {self.covers_dir}")
+        elif not _find_covers(self.covers_dir, self.subfolder):
+            problems.append(f"No valid images in covers directory: {self.covers_dir / self.subfolder}")
         return problems
 
     def replaces(self, folders: dict[str, Path]) -> list[str]:
@@ -594,12 +754,12 @@ class _Batch:
         """
         # The output has the subfolders of the covers; each one can be a link to a different place.
         targets = {(self.output_dir / folder.relative_to(self.covers_dir)).resolve()
-                   for folder, _, _ in _walk(self.covers_dir)}
+                   for folder, _, _ in _walk(self.covers_dir / self.subfolder)}
         return [name for name, folder in folders.items()
                 if any(target.is_relative_to(real) for _, real, _ in _walk(folder) for target in targets)]
 
     def _collect(self) -> list[Path]:
-        files = _find_covers(self.covers_dir)
+        files = _find_covers(self.covers_dir, self.subfolder)
         if self._only is not None:
             files = [f for f in files if _stem(f, self.covers_dir) in self._only]
         log.info("Covers found: %d", len(files))
@@ -628,7 +788,7 @@ class _Batch:
             return image.size, image.make_blob("rgba")
 
     def _render_one(self, name: str) -> tuple[Path, Image]:
-        cover = _pick_cover(self.covers_dir, name)
+        cover = _pick_cover(self.covers_dir, name, self.subfolder)
         if problems := self._validate():
             raise ValueError("; ".join(problems))
         self._prepare([cover])
@@ -673,7 +833,7 @@ class _Batch:
         log.info("=" * 62)
         log.info("box3d pipeline — starting")
         for name, value in (*self._describe(),
-                            ("Covers", str(self.covers_dir)),
+                            ("Covers", str(self.covers_dir / self.subfolder)),
                             ("Output", f"{self.output_dir}  [{self.options.output_format}, {self.options.output_size} %]"),
                             ("Workers", str(self.options.workers))):
             log.info("  %-9s: %s", name, value)
@@ -690,7 +850,7 @@ class _Batch:
 
         covers = self._collect()
         if not covers:
-            log.warning("No cover images found in %s", self.covers_dir)
+            log.warning("No cover images found in %s", self.covers_dir / self.subfolder)
             return not_started([])
 
         total = len(covers)
@@ -828,8 +988,9 @@ class RenderPipeline(_Batch):
         no_game_logo:   bool = False,
         no_fixed_logos: bool = False,
         only:           set[str] | None = None,   # CoverResult.stem of the covers to render
+        subfolder:      str = "",
     ) -> None:
-        super().__init__(covers_dir, output_dir, options, only)
+        super().__init__(covers_dir, output_dir, options, only, subfolder)
         self.profile      = profile
         self.logo_paths   = logo_paths or {}
         self.marquees_dir = marquees_dir or (profile.root / "assets")
@@ -1024,8 +1185,9 @@ class MixPipeline(_Batch):
         marquees_dir:    Path | None = None,
         screenshots_dir: Path | None = None,
         only:            set[str] | None = None,
+        subfolder:       str = "",
     ) -> None:
-        super().__init__(covers_dir, output_dir, options, only)
+        super().__init__(covers_dir, output_dir, options, only, subfolder)
         self.pieces          = pieces
         self.marquees_dir    = marquees_dir
         self.screenshots_dir = screenshots_dir
@@ -1108,8 +1270,9 @@ class GamepadPipeline(_Batch):
         only:         set[str] | None = None,
         hotkeys:      list[Hotkey] | None = None,
         setups_file:  Path | None = None,
+        subfolder:    str = "",
     ) -> None:
-        super().__init__(covers_dir, output_dir, options, only)
+        super().__init__(covers_dir, output_dir, options, only, subfolder)
         self.gamepad      = gamepad
         self.setups       = setups
         self.piece        = piece

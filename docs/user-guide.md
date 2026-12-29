@@ -70,6 +70,7 @@ data/
     ├── discs/        the finished discs
     ├── mixes/        the finished mixes
     ├── gamepads/     the finished pictures of the controls
+    ├── archives/     the ZIP files of the systems that are complete
     └── logs/         reports
 ```
 
@@ -84,8 +85,8 @@ For example, the logo of `covers/USA/iron-lion.webp` is `marquees/USA/iron-lion.
 If box3d does not find it there, it uses `marquees/iron-lion.png`.
 
 You can use one subfolder for each system, for example `covers/snes` and `marquees/snes`. The subfolder can also be a
-link (symbolic link) to a folder of your frontend. All covers in one render get the same profile. Thus to make only one
-system, select its subfolders in **Paths**, for example `covers/snes` for the covers and `marquees/snes` for the marquees.
+link (symbolic link) to a folder of your frontend. All covers in one render get the same profile. Thus make one system at a
+time: refer to [Use one subfolder](#use-one-subfolder).
 
 ![The cover, the marquee and the box have the same name](images/files.webp)
 
@@ -121,7 +122,7 @@ Start `box3d-gui`. The window has four tabs:
 |---|---|
 | 1. Make | The profile of the box, of the cartridge and of the disc. The switches select what to make |
 | 2. Paths | The folders for covers, output, marquees, spines, labels and disc art, and the optional names list |
-| 3. Covers | The list of covers, with search and filters |
+| 3. Covers | **Subfolder**, to use only one system, and the list of covers, with search and filters |
 | 4. Preview | The finished box, cartridge or disc of the selected cover, and **Render this cover** |
 | 5. Progress | **Start render**, the progress, the messages, **Save log…** and **Open output** |
 | 6. Options | All options of the box, of the cartridge or of the disc |
@@ -192,9 +193,45 @@ folder that contains the file.
 | **Spines**, **Labels** or **Disc art** | Your real pictures for this type. It is active only with **My picture** |
 | **Names list** | A `gamelist.xml` or MAME DAT file with the full names of the games, for the titles |
 
+### Use one subfolder
+
+If the covers folder has subfolders, for example one for each system, **Subfolder** selects one of them.
+
+1. Select the subfolder, for example **snes**. The list, the preview, **Check covers** and **Start render** then use only
+   the covers in it. The **Mix** and the **Gamepad** tab have the same selection.
+2. Select the profile of this system. box3d does not change the profile when you select a different subfolder.
+3. Click **Start render**. The pictures go to the subfolder with the same name, for example `data/output/3dboxes/snes/`.
+
+**All covers** uses all subfolders, and also the covers that are not in a subfolder. The list shows only the first level: a
+subfolder also includes the folders in it.
+
+#### Archive a system that is complete
+
+![The question before an archive, with the number of files](images/gui-archive.webp)
+
+**Archive…** puts all files of the selected subfolder in one ZIP file. Then it deletes these files.
+
+1. Select the subfolder and click **Archive…**. The window shows the number of files and their size.
+2. Read the question. Your covers, marquees and other files in `inputs` are deleted too. Only the ZIP file has them then.
+3. Click **Archive and delete**.
+
+The ZIP file is `data/output/archives/snes.zip`. If this file exists, the new one has the date in its name.
+
+- box3d compares the ZIP file with your files before it deletes them. If there is a problem, or if you click **Cancel**, it
+  deletes nothing.
+- It uses the folders in **Paths**, and the ones of the **Mix** and the **Gamepad** tab.
+- The files that are not in the subfolder stay. If a game uses a logo from the main folder `marquees/`, this logo is not in
+  the ZIP file.
+- `setups.csv` and `hotkeys.csv` stay. They are for all systems.
+- A subfolder can be a link to a folder of your frontend. box3d copies these files to the ZIP file, but does not delete them.
+  The question shows these folders.
+
+To get the files back, extract the ZIP file in the folder `data/`. It has the same folders: `inputs/covers/snes/`,
+`output/3dboxes/snes/` and the others.
+
 ### Covers
 
-The list shows all covers of the folder and its subfolders. A new cover appears when you go back to the window.
+The list shows all covers of the folder and its subfolders, or only those of the selected subfolder. A new cover appears when you go back to the window.
 
 | Item | Function |
 |---|---|
@@ -781,6 +818,7 @@ Example: `box3d --verbose render -p mvs`.
 |---|---|---|
 | `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `--subfolder <name>` | Use only the covers in this subfolder of the covers folder, for example `snes` | All covers |
 | `-o`, `--output <dir>` | Folder for the pictures | `data/output/3dboxes`, or `data/output/cartridges` for a cartridge, or `data/output/discs` for a disc |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--spines-dir <dir>` | Folder with pictures of complete spines, for boxes only | `data/inputs/spines` |
@@ -825,6 +863,7 @@ Give one or more of the first three options. You cannot use `--cartridge` and `-
 | `--cartridge <profile>` | Cartridge | |
 | `--disc <profile>` | Disc | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `--subfolder <name>` | Use only the covers in this subfolder of the covers folder, for example `snes` | All covers |
 | `-o`, `--output <dir>` | Folder for the mixes | `data/output/mixes` |
 | `--screenshots-dir <dir>` | Folder with the screenshots | `data/inputs/screenshots` |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
@@ -877,6 +916,7 @@ Give a maximum of one of `--box`, `--cartridge` and `--disc`.
 | `--no-marquee` | No marquee and no title | Off |
 | `--no-hotkeys` | No [hotkeys](#the-hotkeys-file) | Off |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `--subfolder <name>` | Use only the covers in this subfolder of the covers folder, for example `snes` | All covers |
 | `--marquees-dir <dir>` | Folder with the game logos | `data/inputs/marquees` |
 | `--spines-dir <dir>` | Folder with pictures of complete spines, for the box | `data/inputs/spines` |
 | `--labels-dir <dir>` | Folder with real labels, for the cartridge | `data/inputs/labels` |
@@ -920,8 +960,23 @@ These options are the same as for `box3d render`. Most of them apply to the piec
 |---|---|---|
 | `-p`, `--profile <name>` | Box, cartridge or disc (necessary) | |
 | `-i`, `--input <dir>` | Folder with the covers | `data/inputs/covers` |
+| `--subfolder <name>` | Use only the covers in this subfolder of the covers folder, for example `snes` | All covers |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--copy-small <dir>` | Copy the small covers to this folder | Off |
+
+### `box3d archive`
+
+This command puts all files of one subfolder in a ZIP file and then deletes them. Refer to
+[Archive a system that is complete](#archive-a-system-that-is-complete). Without `--yes`, it only shows what it finds.
+
+| Option | Function | Default |
+|---|---|---|
+| `--subfolder <name>` | Subfolder of the covers folder, for example `snes` (necessary) | |
+| `--inputs <dir>` | Folder with `covers`, `marquees`, `spines`, `labels`, `discs` and `screenshots` | `data/inputs` |
+| `--outputs <dir>` | Folder with `3dboxes`, `cartridges`, `discs`, `mixes` and `gamepads`. The ZIP file goes to `archives` in it | `data/output` |
+| `--yes` | Make the ZIP file and delete the files | Off |
+
+Example: `box3d archive --subfolder snes`, and then `box3d archive --subfolder snes --yes`.
 
 ---
 

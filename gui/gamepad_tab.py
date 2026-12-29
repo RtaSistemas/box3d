@@ -170,6 +170,7 @@ class GamepadTab(BatchTab):
     def _make_variables(self) -> dict[str, ctk.Variable]:
         text = ctk.StringVar
         self._output_var.set(str(_DATA / "output" / "gamepads"))
+        self._control.outputs["gamepads"] = self._output_var
         self._setups_var  = text(value=str(_DATA / "inputs" / "setups.csv"))
         self._gamepad_var = text(value="xbox360")
         self._marquee_var = ctk.BooleanVar(value=True)
@@ -438,8 +439,9 @@ class GamepadTab(BatchTab):
     def _scan_work(self) -> tuple[tuple, Callable[[], object]]:
         covers, marquees = self._control.folders
         setups = self._setups_var.get().strip()
+        subfolder = self._control.subfolder
         return (covers, marquees, setups), lambda: (
-            *scan_covers(Path(covers), Path(marquees) if marquees else None), read_setups(Path(setups)),
+            *scan_covers(Path(covers), Path(marquees) if marquees else None, subfolder=subfolder), read_setups(Path(setups)),
             read_hotkeys(Path(setups)))
 
     def _scanned(self, answer: tuple[dict, Setups, list[Hotkey]] | None) -> dict[Path, Path | None]:
@@ -504,6 +506,7 @@ class GamepadTab(BatchTab):
             only         = only,
             hotkeys      = self._hotkeys.hotkeys if self._hotkeys_var.get() else None,
             setups_file  = Path(file) if (file := self._setups_var.get().strip()) else None,
+            subfolder    = "" if only else self._control.subfolder,
         )
 
     def _title(self, pipeline: GamepadPipeline) -> str:

@@ -23,6 +23,8 @@ from tkinter import ttk
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageOps, ImageTk
 
+from core.models import ArchivePlan
+
 from .constants import (
     _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
 )
@@ -416,6 +418,7 @@ class CoverList(ctk.CTkFrame):
         self.problems: dict[Path, str]         = {}   # what the check found, in one word
         self.results:  dict[Path, str]         = {}   # status in the last batch
         self.selected: Path | None             = None
+        self._subfolder = ""   # all covers are in it: the names do not repeat it
         self._filter = "All"
         self._labels: list[str] = []
 
@@ -473,9 +476,10 @@ class CoverList(ctk.CTkFrame):
         self.tree.column("note", width=note)
         self.tree.column("name", width=max(60, self.tree.winfo_width() - note))
 
-    def set_covers(self, marquees: dict[Path, Path | None]) -> None:
+    def set_covers(self, marquees: dict[Path, Path | None], subfolder: str = "") -> None:
         """Show another folder.  Notes about covers that are gone are dropped."""
         self.marquees = marquees
+        self._subfolder = subfolder
         self.problems = {c: p for c, p in self.problems.items() if c in marquees}
         self.results  = {c: r for c, r in self.results.items() if c in marquees}
         if self.selected not in marquees:
@@ -528,7 +532,11 @@ class CoverList(ctk.CTkFrame):
         if note is None:
             found = [self.problems.get(cover), "marquee" if self.marquees[cover] else None]
             note  = ", ".join(filter(None, found))
-        return cover.with_suffix("").as_posix(), note
+        return self.name_of(cover), note
+
+    def name_of(self, cover: Path) -> str:
+        name = cover.with_suffix("").as_posix()
+        return name.removeprefix(f"{self._subfolder}/") if self._subfolder else name
 
     def _tag(self, cover: Path) -> str:
         if status := self.results.get(cover):
@@ -540,7 +548,7 @@ class CoverList(ctk.CTkFrame):
         wanted = self._search.get().strip().lower()
         self.tree.delete(*self.tree.get_children())
         for cover in self.marquees:
-            if wanted in cover.with_suffix("").as_posix().lower() and self._matches(cover, self._filter):
+            if wanted in self.name_of(cover).lower() and self._matches(cover, self._filter):
                 self.tree.insert("", "end", iid=cover.as_posix(),
                                  values=self._texts(cover), tags=self._tag(cover))
         if self.selected and self.tree.exists(iid := self.selected.as_posix()):
@@ -727,6 +735,49 @@ class ReplaceQuestion(Question):
         line = ctk.CTkFrame(self, fg_color="transparent")
         line.pack(anchor="e", padx=28, pady=(24, 22))
         self.buttons["Replace"] = button(line, "Replace the files", lambda: self._close(True), height=30,
+                                         text_color=_ERROR)
+        self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
+                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+        for choice in self.buttons.values():
+            choice.pack(side="left", padx=(8, 0))
+        self._key("<Return>", None)
+
+
+def megabytes(size: int) -> str:
+    return f"{size / 1e6:.1f} MB" if size < 1e8 else f"{size / 1e6:.0f} MB"
+
+
+class ArchiveQuestion(Question):
+    """Put the files of a subfolder in an archive and delete them?  ``True``: yes."""
+
+    def __init__(self, parent: tk.Misc, plan: ArchivePlan) -> None:
+        super().__init__(parent, f"Archive “{plan.subfolder}” and delete its files?",
+                         "box3d puts these files in one ZIP file, reads it again to make sure that it is good, "
+                         "and then deletes them. The other subfolders do not change.")
+        table = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=8)
+        table.pack(fill="x", padx=28, pady=(14, 0))
+        table.grid_columnconfigure(1, weight=1)
+        lines = [(title, ", ".join(names) or "none", number, size) for title, (names, number, size) in
+                 (("Your files", plan.group("inputs")), ("Finished pictures", plan.group("output")))]
+        for i, (title, names, number, size) in enumerate((*lines, ("Total", "", len(plan.files), plan.size))):
+            for j, text in enumerate((title, names, f"{number} file{'' if number == 1 else 's'}", megabytes(size))):
+                ctk.CTkLabel(table, text=text, font=F(12, "bold" if title == "Total" else "normal"),
+                             text_color=_DIM if j and title != "Total" else _TEXT, anchor="e" if j > 1 else "w", height=22,
+                             justify="left", wraplength=250 if j == 1 else 0,
+                             ).grid(row=i, column=j, sticky="new", padx=(14, 8))
+        notes = [(f"The new file goes to:  {plan.folder}", _TEXT)]
+        if any(not file.linked and file.name.startswith("inputs/") for file in plan.files):
+            notes.append(("Your covers and other files are deleted too. Only the ZIP file has them then.", _WARN))
+        if plan.kept:
+            more = len(plan.kept) - 4
+            notes.append(("These folders are behind a link. box3d copies their files, but does not delete them:\n"
+                          + "\n".join(plan.kept[:4]) + (f"\nand {more} more" if more > 0 else ""), _TEXT))
+        for i, (text, color) in enumerate(notes):
+            ctk.CTkLabel(self, text=text, font=F(13), text_color=color, justify="left", wraplength=520,
+                         ).pack(anchor="w", padx=28, pady=(4 if i else 14, 0))
+        line = ctk.CTkFrame(self, fg_color="transparent")
+        line.pack(anchor="e", padx=28, pady=(20, 22))
+        self.buttons["Archive"] = button(line, "Archive and delete", lambda: self._close(True), height=30,
                                          text_color=_ERROR)
         self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
                                          fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")

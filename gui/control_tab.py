@@ -31,10 +31,11 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import (                            # noqa: E402
-    WARP_KERNELS, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
+    WARP_KERNELS, ArchivePlan, ArchiveReport, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
-    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, profile_logo, render_thumbnail, save_profile_logo, scan_covers,
+    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, make_archive, plan_archive, profile_logo,
+    render_thumbnail, save_profile_logo, scan_covers, subfolders,
 )
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
@@ -49,12 +50,13 @@ from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
-    Choice, ColorField, CoverList, PreviewPane, ReplaceQuestion, ValueSlider, browse_folder, button, count_covers,
-    dropdown, fitted, path_row, row, section, set_active, show_file, switch, switches,
+    ArchiveQuestion, Choice, ColorField, CoverList, PreviewPane, ReplaceQuestion, ValueSlider, browse_folder,
+    button, count_covers, dropdown, fitted, megabytes, path_row, row, section, set_active, show_file, switch, switches,
 )
 
 log = logging.getLogger(__name__)
 
+_ALL_COVERS   = "All covers"   # in place of the name of a subfolder
 _SAMPLE_COVER = Path(__file__).with_name("sample_cover.webp")   # shown on the profile pictures
 _ART          = {"box": "Spines", "cartridge": "Labels", "disc": "Disc art"}   # the folder with the real art
 _FACE         = {"box": "spine", "cartridge": "label", "disc": "disc"}
@@ -118,6 +120,7 @@ class ControlTab:
 
         for var in (self._covers_var, self._marquees_var, *self._art_vars.values()):
             var.trace_add("write", self._scan)
+        self._subfolder_var.trace_add("write", lambda *_: self._start_scan())
         # Covers copied to the folder while the window is open appear when the user comes back to it.
         window = parent.winfo_toplevel()
         window.bind("<FocusIn>", lambda event: event.widget is window and self._scan(), add="+")
@@ -151,7 +154,14 @@ class ControlTab:
         # All folders with files of the user; the Mix tab adds the one with the screenshots.
         self.inputs        = {"marquees": self._marquees_var, "spines": self._art_vars["box"],
                               "labels":   self._art_vars["cartridge"], "discs": self._art_vars["disc"]}
+        # The folders with the finished pictures, by their names in data/output; the other tabs add theirs.
+        self.outputs       = {"3dboxes":    self._forms["box"].output, "cartridges": self._forms["cartridge"].output,
+                              "discs":      self._forms["disc"].output}
         self._names_var    = text()
+        self._subfolder_var = text(value=_ALL_COVERS)
+        self._subfolder_boxes: list[ctk.CTkComboBox] = []       # one in each tab
+        self.others_busy: list[Callable[[], bool]]   = []       # the other tabs that make pictures
+        self.archiving     = False                              # the files of a subfolder go away
 
         self._format_var      = text(value="webp")
         self._size_var        = text(value=SIZES[0])
@@ -164,6 +174,7 @@ class ControlTab:
         # Key in the config file → variable
         self._saved = {
             "covers_dir":    self._covers_var,
+            "subfolder":     self._subfolder_var,
             "marquees_dir":  self._marquees_var,
             "spines_dir":    self._art_vars["box"],
             "labels_dir":    self._art_vars["cartridge"],
@@ -209,6 +220,12 @@ class ControlTab:
         ]:
             kind = next((f.kind for f in self._forms.values() if f.output is var), "")
             self._path_rows[label + kind] = path_row(paths, label, var, browse)
+
+        self._subfolder_card = section(left, "Subfolder")
+        line = row(self._subfolder_card)
+        self._btn_archive = button(line, "Archive…", self._ask_archive, height=26)
+        self._btn_archive.pack(side="right", padx=(6, 0))
+        self.subfolder_box(line).pack(side="left", fill="x", expand=True)
 
         header = ctk.CTkFrame(left, fg_color="transparent")
         header.pack(fill="x", padx=12, pady=(8, 4))
@@ -420,6 +437,32 @@ class ControlTab:
     def folders(self) -> tuple[str, str]:
         """The folders of the covers and of the marquees, as typed."""
         return self._covers_var.get().strip(), self._marquees_var.get().strip()
+
+    @property
+    def subfolder(self) -> str:
+        """The subfolder of the covers to use, or ``""`` for all covers."""
+        name = self._subfolder_var.get()
+        return "" if name == _ALL_COVERS else name
+
+    def subfolder_box(self, parent: ctk.CTkFrame, on_change: Callable[[], object] | None = None) -> ctk.CTkComboBox:
+        """The list with the subfolders.  The choice is the same in all tabs."""
+        if on_change is not None:
+            self._subfolder_var.trace_add("write", lambda *_: on_change())
+        box = ctk.CTkComboBox(
+            parent, variable=self._subfolder_var, values=[_ALL_COVERS], width=86, height=26, state="readonly",
+            fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1, text_color=_TEXT,
+            dropdown_fg_color=_PANEL2, font=F(12))
+        self._subfolder_boxes.append(box)
+        return box
+
+    def _show_subfolders(self, names: list[str]) -> None:
+        for box in self._subfolder_boxes:
+            box.configure(values=[_ALL_COVERS, *names])
+        for box in self._subfolder_boxes[1:]:   # of the other tabs; the first one is in the card
+            set_active(box, bool(names))
+        set_active(self._subfolder_card, bool(names) and not self._rendering)
+        self._subfolder_card.reason.configure(text="" if names else "none in this folder")
+        set_active(self._btn_archive, bool(names and self.subfolder) and not self._rendering)
 
     def may_write(self, batches: Iterable[RenderPipeline | MixPipeline | GamepadPipeline]) -> bool:
         """Ask the user before a batch replaces files in one of the ``inputs``."""
@@ -738,6 +781,7 @@ class ControlTab:
         marquees = self._marquees_var.get().strip()
         kind     = self._kind
         art      = self._art_vars[kind].get().strip()
+        chosen   = self.subfolder
 
         def work() -> tuple[dict[Path, Path | None], ...]:
             if not covers or not Path(covers).is_dir():
@@ -748,17 +792,27 @@ class ControlTab:
             if number != self._scan_number:
                 return
             failed = isinstance(answer, Exception)
-            found  = covers, marquees, kind, art, str(answer) if failed else answer
+            found  = covers, marquees, kind, art, chosen, str(answer) if failed else answer
             if found == self._last_scan:
                 return
-            with_marquee, self._art_files[kind] = ({}, {}) if failed else answer
-            same = not failed and self._last_scan and self._last_scan[0] == covers and with_marquee == self._covers.marquees
+            if failed:
+                self._show_subfolders([])
+            else:
+                names = subfolders(answer[0])
+                if chosen and chosen not in names:   # a different covers folder, or the subfolder is gone
+                    self._subfolder_var.set(_ALL_COVERS)   # reads the folders again
+                    return
+                self._show_subfolders(names)
+            with_marquee, self._art_files[kind] = ({}, {}) if failed else (
+                {cover: path for cover, path in files.items() if not chosen or cover.parts[0] == chosen} for files in answer)
+            same = not failed and self._last_scan and self._last_scan[0] == covers and self._last_scan[4] == chosen \
+                and with_marquee == self._covers.marquees
             self._last_scan = found
             if same:   # only the real art is new
                 self._show_choices(self._kind)
                 self._request_preview()
                 return
-            self._covers.set_covers(with_marquee)
+            self._covers.set_covers(with_marquee, chosen)
             self._stems = {}   # two covers can differ only in the extension
             for cover in self._covers.marquees:
                 self._stems.setdefault(str(cover.with_suffix("")), []).append(cover)
@@ -775,7 +829,8 @@ class ControlTab:
         if self._rendering or not number:
             return
         plan = [f"{number} {form.plural if number > 1 else form.kind}" for form in self._forms.values() if form.make.get()]
-        self._bar.head.configure(text=f"{count_covers(number)}: {', '.join(plan) or 'nothing to make'}")
+        place = f"{self.subfolder}, " if self.subfolder else ""
+        self._bar.head.configure(text=f"{place}{count_covers(number)}: {', '.join(plan) or 'nothing to make'}")
 
     def _cover_chosen(self, _cover: Path) -> None:
         self._refresh_logos()
@@ -894,6 +949,7 @@ class ControlTab:
             art_dir      = Path(art) if art else None,
             no_game_logo = "game" in form.logos and not form.logos["game"].get(),
             only         = only,
+            subfolder    = "" if only else self.subfolder,   # a retry can have covers of the one chosen before
         )
 
     def _start_render(self, only: dict[str, set[str]] | None = None, again: bool = False) -> None:
@@ -930,7 +986,7 @@ class ControlTab:
         self._failed = {(kind, stem): why for (kind, stem), why in self._failed.items()   # still to be retried
                         if only and stem not in only.get(kind, ()) and stem in self._stems}
         self._bar.offer_retry(0)
-        self._log(f"▶  Covers: {self._covers_var.get().strip()}")
+        self._log(f"▶  Covers: {Path(self._covers_var.get().strip()) / self.subfolder}")
         for kind, pipeline in pipelines.items():
             self._log(f"▶  {self._forms[kind].title}: {pipeline.profile.name}  →  {pipeline.output_dir}")
         self._log(f"▶  Engine: {get_backend_label(self._warp_kernel_var.get())}")
@@ -978,14 +1034,16 @@ class ControlTab:
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
         self._btn_copy.configure(state="disabled")
+        set_active(self._subfolder_card, False)
         self._preview.allow_render(False)
         self._on_status(status, _WARN)
         self._bar.begin()
 
     def _set_idle(self) -> None:
-        self._rendering = False
+        self._rendering = self.archiving = False
         self._btn_check.configure(state="normal")
         self._btn_copy.configure(state="normal")
+        self._show_subfolders([name for name in self._subfolder_boxes[0].cget("values") if name != _ALL_COVERS])
         self._preview.allow_render(True)
         self._bar.show_start()
         if self._preview_stale:
@@ -1007,16 +1065,19 @@ class ControlTab:
             return
 
         self._set_busy("● CHECKING")
-        self._log(f"▶  Checking covers for {self._profile.name}: {covers}")
+        self._log(f"▶  Checking covers for {self._profile.name}: {Path(covers) / self.subfolder}")
         threading.Thread(
-            target=self._run_check, args=(self._profile, Path(covers), copy_small, self._form.art.get() == "cover"),
+            target=self._run_check,
+            args=(self._profile, Path(covers), copy_small, self._form.art.get() == "cover", self.subfolder),
         ).start()
         self._parent.after(100, self._poll_queue)
 
-    def _run_check(self, profile: Profile, covers_dir: Path, copy_small: Path | None, only_cover: bool) -> None:
+    def _run_check(self, profile: Profile, covers_dir: Path, copy_small: Path | None, only_cover: bool,
+                   subfolder: str) -> None:
         try:
             report = check_covers(
                 covers_dir, profile, stop_event=self._cancel_event, copy_small=copy_small, art="cover" if only_cover else "logo",
+                subfolder=subfolder,
                 on_progress=lambda done, total: self._queue.put(
                     {"type": "check_progress", "done": done, "total": total}),
             )
@@ -1025,11 +1086,76 @@ class ControlTab:
             return
         self._queue.put({"type": "checked", "report": report})
 
+    # ── Archive ──────────────────────────────────────────────────────────────
+
+    def _ask_archive(self) -> None:
+        """Find the files of the subfolder and ask before anything is deleted."""
+        inputs, outputs = ({name: Path(text) for name, var in folders.items() if (text := var.get().strip())}
+                           for folders in ({"covers": self._covers_var, **self.inputs}, self.outputs))
+        subfolder = self.subfolder
+        if not subfolder or "covers" not in inputs or not self._may_archive():
+            return
+        set_active(self._btn_archive, False)
+
+        def done(plan: object) -> None:
+            if not self._rendering:
+                set_active(self._btn_archive, bool(self.subfolder))
+            if isinstance(plan, Exception):
+                messagebox.showerror("Error", str(plan))
+            elif self._may_archive() and ArchiveQuestion(self._parent, plan).answer():
+                self._start_archive(plan)
+
+        in_background(self._parent, lambda: plan_archive(subfolder, inputs, outputs, _DATA / "output" / "archives"),
+                      done, daemon=True)
+
+    def _may_archive(self) -> bool:
+        """The other work must not read or write the files that go away."""
+        if self._rendering or any(busy() for busy in self.others_busy):
+            messagebox.showinfo("Info", "box3d is making pictures. Wait until this work is complete.")
+            return False
+        return True
+
+    def _start_archive(self, plan: ArchivePlan) -> None:
+        self.archiving = True
+        self._set_busy("● ARCHIVING")
+        self._bar.offer_retry(0)
+        self._log(f"▶  Archive of {plan.subfolder}: {len(plan.files)} files, {megabytes(plan.size)}")
+        threading.Thread(target=self._run_archive, args=(plan,)).start()
+        self._parent.after(100, self._poll_queue)
+
+    def _run_archive(self, plan: ArchivePlan) -> None:
+        try:
+            report = make_archive(plan, stop_event=self._cancel_event, on_progress=lambda done, total: self._queue.put(
+                {"type": "check_progress", "done": done, "total": total}))
+        except Exception as exc:
+            self._queue.put({"type": "fatal", "message": f"{exc}\nNo file was deleted."})
+            return
+        self._queue.put({"type": "archived", "plan": plan, "report": report})
+
+    def _show_archive(self, plan: ArchivePlan, report: ArchiveReport | None) -> None:
+        self._set_idle()
+        if report is None:
+            self._bar.head.configure(text="Archive cancelled")
+            self._log("The archive was cancelled. No file was deleted.", "warn")
+            self._on_status("● CANCELLED", _WARN)
+            return
+        self._bar.fill()
+        self._bar.note.configure(text=f"{plan.subfolder} is archived: {len(plan.files)} files, {megabytes(report.size)}")
+        self._log(f"✔  Archive ready and compared with the files: {report.path}")
+        self._log(f"✔  {report.deleted} files of {plan.subfolder} deleted. The other subfolders did not change")
+        for folder in plan.kept:
+            self._log(f"⚠  Behind a link, copied but not deleted: {folder}", "warn")
+        for problem in report.problems:
+            self._log(f"✘  Not deleted: {problem}", "error")
+        self._on_status("● DONE (ERRORS)" if report.problems else "● DONE", _ERROR if report.problems else _OK)
+        self._failed = {}   # the covers can be gone
+        self._start_scan()
+
     # ── Progress ─────────────────────────────────────────────────────────────
 
     @property
     def busy(self) -> bool:
-        """True during a render or a check."""
+        """True during a render, a check or an archive."""
         return self._rendering
 
     def stop(self) -> None:
@@ -1069,6 +1195,8 @@ class ControlTab:
             self._bar.set_progress(event["done"], event["total"])
         elif etype == "checked":
             self._show_check(event["report"])
+        elif etype == "archived":
+            self._show_archive(event["plan"], event["report"])
         elif etype in ("done", "cancelled"):
             self._show_summary(event["reports"], cancelled=etype == "cancelled")
         elif etype == "fatal":
