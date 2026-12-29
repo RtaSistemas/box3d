@@ -8,7 +8,8 @@ profiles.  Start it again after a change to the output or to a profile::
     python tools/make_doc_images.py                 # all pictures
     python tools/make_doc_images.py blur profiles   # some pictures
 
-The screenshots (``gui-*.webp``) are not made here.
+The screenshots (``gui-*.webp``) and the pictures of the README
+(``showcase-*.webp``, from ``docs/samples/``) are not made here.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ ASSETS   = ROOT / "tests" / "assets"
 OUT      = ROOT / "docs" / "images"
 REGISTRY = ProfileRegistry(ROOT / "profiles").load()
 
-_PAPER, _INK, _DIM, _ACCENT = "#eceff3", "#1d2530", "#5b6675", "#c2185b"
+_PAPER, _INK, _DIM = "#eceff3", "#1d2530", "#5b6675"
 _GAP = 24
 
 
@@ -111,22 +112,6 @@ def line(draw: Drawing, color: str, points: list[tuple[float, float]], width: in
 # ---------------------------------------------------------------------------
 # The pictures
 # ---------------------------------------------------------------------------
-
-def hero() -> Image:
-    page  = Image(width=1400, height=620, background=Color(_PAPER))
-    cover = fitted(art(), 330, 430)
-    page.composite(cover, left=50, top=60)
-    write(page, 50 + cover.width / 2, 602, "Flat cover", 34)
-    with Drawing() as draw:
-        draw.fill_color = Color(_ACCENT)
-        draw.polygon([(400, 250), (450, 250), (450, 220), (500, 275), (450, 330), (450, 300), (400, 300)])
-        draw(page)
-    for name, x, height in (("mvs", 520, 480), ("snes", 815, 325), ("switch", 1155, 480)):
-        img = fitted(box(name, logos=("game",), shadow=True, reflection=True), 400, height)
-        page.composite(img, left=x, top=475 - round(img.height * .8))
-    write(page, 950, 602, "3D boxes", 34)
-    return page
-
 
 def to_scale(cases: list[tuple[str, str, dict]], per_mm: float, **kwargs) -> Image:
     """Like ``variants()``, but the pieces have their real proportions."""
@@ -460,7 +445,7 @@ def steps() -> Image:
 
 
 PICTURES = {
-    "hero": hero, "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix, "gamepad": gamepad,
+    "profiles": profiles, "cartridges": cartridges, "discs": discs, "mix": mix, "gamepad": gamepad,
     "blur": options_blur, "darken": options_darken, "source": options_source,
     "fit": options_fit, "logos": options_logos, "spines": options_spines, "title": options_title, "ground": options_ground,
     "rgb": options_rgb, "plastic": plastic, "kernel": options_kernel, "check": cover_check, "files": game_files,

@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-![A flat cover becomes a 3D box](docs/images/hero.webp)
+![A flat cover becomes a 3D box, a cartridge and a disc](docs/images/showcase-hero.webp)
 
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
@@ -23,7 +23,15 @@ You can use a desktop window or the command line.
 - **Shadow and reflection.** The background of each picture is transparent.
 - **Cover check.** box3d finds small, blurry, blank and duplicate covers before the render.
 
-![The Control tab of the desktop window](docs/images/gui-control.webp)
+| | |
+|---|---|
+| ![The 16 included boxes](docs/images/showcase-boxes.webp) | ![The 12 cartridges and the 4 discs](docs/images/showcase-cartridges.webp) |
+| ![A mix with a box, a cartridge, a logo and a screenshot](docs/images/showcase-mix.webp) | ![A picture of the controls](docs/images/showcase-gamepad.webp) |
+
+![The Control tab of the desktop window](docs/images/showcase-window.webp)
+
+The games in these pictures are not real. Their covers, logos, labels and discs are in
+[docs/samples](docs/samples/README.md), and you can use them to try box3d.
 
 **Videos**, one for each tab of the window, with voice and subtitles in English:
 [Control](docs/videos/box3d-1-control.mp4), [Designer](docs/videos/box3d-2-designer.mp4),
