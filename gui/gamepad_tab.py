@@ -188,11 +188,7 @@ class GamepadTab(BatchTab):
     # =========================================================================
 
     def _build_paths(self, card: ctk.CTkFrame) -> None:
-        path_row(card, "Setups", self._setups_var, None, width=78)
-        line = row(card)
-        line.grid_columnconfigure((0, 1), weight=1, uniform="csv")
-        button(line, "Open CSV…", self._open_csv, height=26).grid(row=0, column=0, sticky="ew", padx=(0, 3))
-        button(line, "Save CSV as…", self._save_csv_as, height=26).grid(row=0, column=1, sticky="ew", padx=(3, 0))
+        path_row(card, "Setups", self._setups_var, self._open_csv, width=78, save=self._save_csv_as)
         path_row(card, "Output", self._output_var, browse_folder, width=78)
 
     def _build_options(self, right: ctk.CTkFrame) -> None:
@@ -312,9 +308,9 @@ class GamepadTab(BatchTab):
 
     _CSV = [("CSV files", "*.csv"), ("All files", "*")]
 
-    def _open_csv(self) -> None:
+    def _open_csv(self, var: ctk.StringVar) -> None:
         """Use the setups of a different file."""
-        old    = Path(self._setups_var.get().strip())
+        old    = Path(var.get().strip())
         chosen = filedialog.askopenfilename(title="Open a file with setups", initialdir=str(old.parent), filetypes=self._CSV)
         if not chosen:
             return
@@ -326,7 +322,7 @@ class GamepadTab(BatchTab):
         # The last words that the user wrote are for the old file.
         if (self._unsaved or self._hotkeys_unsaved) and not self._save_setups():
             return
-        self._setups_var.set(chosen)
+        var.set(chosen)
         if systems and self._system_var.get().strip().casefold() not in map(str.casefold, systems):
             self._system_var.set(systems[0])
         self._bar.log(f"✔  Setups open: {chosen}")

@@ -356,11 +356,12 @@ def open_folder(widget: tk.Misc, path: Path | None) -> None:
 
 
 def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
-             browse: Callable[[ctk.StringVar], None] | None, width: int = 66) -> ctk.CTkFrame:
+             browse: Callable[[ctk.StringVar], None], width: int = 66,
+             save: Callable[[], None] | None = None) -> ctk.CTkFrame:
     """
     A path: its name, the text, a button to choose it and one to open its folder.
 
-    Without *browse*, the path is a file and the caller has its own buttons to choose it.
+    With *save*, the path is a file of the user: the folder opens a file, and the diskette saves it.
     """
     def show() -> None:
         text = var.get().strip()
@@ -369,9 +370,11 @@ def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
 
     line = row(parent)
     ctk.CTkLabel(line, text=label, font=F(12), text_color=_DIM, width=width, anchor="w").pack(side="left")
-    button(line, "", show, width=28, height=26, image=folder_icon()).pack(side="right", padx=(4, 0))
-    if browse:
-        button(line, "…", lambda: browse(var), width=28, height=26).pack(side="right", padx=(6, 0))
+    choose = lambda: browse(var)
+    second, first = ((("", save, disk_icon()), ("", choose, folder_icon())) if save else
+                     (("", show, folder_icon()), ("…", choose, None)))
+    for (text, command, icon), gap in ((second, 4), (first, 6)):
+        button(line, text, command, width=28, height=26, image=icon).pack(side="right", padx=(gap, 0))
     entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
                          border_width=1, text_color=_TEXT, font=F(12))
     entry.pack(side="left", fill="x", expand=True)
@@ -795,6 +798,15 @@ def _type_picture(kind: str) -> Image.Image:
 def folder_icon() -> ctk.CTkImage:
     image = Image.new("RGBA", (64, 64))
     ImageDraw.Draw(image).polygon([(6, 12), (25, 12), (32, 20), (58, 20), (58, 53), (6, 53)], outline=_TEXT, width=5)
+    return ctk.CTkImage(image, size=(16, 16))
+
+
+def disk_icon() -> ctk.CTkImage:
+    image = Image.new("RGBA", (64, 64))
+    draw  = ImageDraw.Draw(image)
+    draw.polygon([(8, 8), (46, 8), (56, 18), (56, 56), (8, 56)], outline=_TEXT, width=5)
+    draw.rectangle((20, 8, 41, 23), outline=_TEXT, width=5)
+    draw.rectangle((18, 36, 46, 56), outline=_TEXT, width=5)
     return ctk.CTkImage(image, size=(16, 16))
 
 

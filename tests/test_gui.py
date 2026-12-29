@@ -1830,11 +1830,11 @@ class TestGamepad:
         tab._actions["button_top"].set("Throw")     # not in the file yet
         for path in ("", str(bad)):
             answer.append(path)
-            tab._open_csv()
+            tab._open_csv(tab._setups_var)
             assert tab._setups_var.get() == str(old)
         assert "bad.csv" in tab._bar.log_box.get("1.0", "end")
         answer.append(str(new))
-        tab._open_csv()
+        tab._open_csv(tab._setups_var)
         assert "Throw" in old.read_text("utf-8-sig") and new.read_text() == "system,game,start\nSaturn,,Pause\n"
         assert tab._setups_var.get() == str(new) and tab._system_var.get() == "Saturn"
         wait(app, lambda: tab._actions["start"].get() == "Pause")
