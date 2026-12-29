@@ -750,7 +750,8 @@ def megabytes(size: int) -> str:
 class ArchiveQuestion(Question):
     """Put the files of a subfolder in an archive and delete them?  ``True``: yes."""
 
-    def __init__(self, parent: tk.Misc, plan: ArchivePlan) -> None:
+    def __init__(self, parent: tk.Misc, plan: ArchivePlan, home: Path) -> None:
+        """*home* is the data folder of box3d; the question names the folders outside it."""
         super().__init__(parent, f"Archive “{plan.subfolder}” and delete its files?",
                          "box3d puts these files in one ZIP file, reads it again to make sure that it is good, "
                          "and then deletes them. The other subfolders do not change.")
@@ -768,10 +769,12 @@ class ArchiveQuestion(Question):
         notes = [(f"The new file goes to:  {plan.folder}", _TEXT)]
         if any(not file.linked and file.name.startswith("inputs/") for file in plan.files):
             notes.append(("Your covers and other files are deleted too. Only the ZIP file has them then.", _WARN))
-        if plan.kept:
-            more = len(plan.kept) - 4
-            notes.append(("These folders are behind a link. box3d copies their files, but does not delete them:\n"
-                          + "\n".join(plan.kept[:4]) + (f"\nand {more} more" if more > 0 else ""), _TEXT))
+        for text, folders, color in (
+                ("These folders are outside the box3d folder. Their files are deleted too:", plan.outside(home), _WARN),
+                ("These folders are behind a link. box3d copies their files, but does not delete them:", plan.kept, _TEXT)):
+            if folders:
+                more = [f"and {len(folders) - 4} more"] if len(folders) > 4 else []
+                notes.append(("\n".join((text, *folders[:4], *more)), color))
         for i, (text, color) in enumerate(notes):
             ctk.CTkLabel(self, text=text, font=F(13), text_color=color, justify="left", wraplength=520,
                          ).pack(anchor="w", padx=28, pady=(4 if i else 14, 0))

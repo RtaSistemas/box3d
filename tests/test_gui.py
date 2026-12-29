@@ -2097,7 +2097,7 @@ class TestSubfolder:
         """What the user answers to the question about the archive."""
         import gui.control_tab as ct
         box = SimpleNamespace(value=None, plans=[])
-        monkeypatch.setattr(ct, "ArchiveQuestion", lambda parent, plan: SimpleNamespace(
+        monkeypatch.setattr(ct, "ArchiveQuestion", lambda parent, plan, home: SimpleNamespace(
             answer=lambda: box.plans.append(plan) or box.value))
         return box
 
@@ -2209,9 +2209,11 @@ class TestSubfolder:
         (tmp_path / "out" / "one").symlink_to(tmp_path / "frontend")
         found = plan_archive("one", {"covers": tmp_path / "covers"}, {"3dboxes": tmp_path / "out"}, tmp_path / "zip")
         for name, expected in (("Cancel", None), ("Archive", True)):
-            question = ArchiveQuestion(app, found)
+            question = ArchiveQuestion(app, found, tmp_path / "data")
             texts = [w.cget("text") for w in question.winfo_children() if hasattr(w, "_text")]
             assert any("Only the ZIP file has them" in t for t in texts)
+            outside, = (t for t in texts if "outside the box3d folder" in t)
+            assert outside.splitlines()[1:] == [str(tmp_path / "covers" / "one")]
             assert any("behind a link" in t and str(tmp_path / "out" / "one") in t for t in texts)
             app.after(50, question.buttons[name].invoke)
             assert question.answer() is expected

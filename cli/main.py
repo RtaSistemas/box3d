@@ -686,6 +686,8 @@ def cmd_archive(args: argparse.Namespace) -> int:
         for title, top in (("Your files", "inputs"), ("Finished pictures", "output")):
             names, number, size = plan.group(top)
             print(f"  {title:<18}: {number} file(s), {size / 1e6:.1f} MB  ({', '.join(names) or 'none'})")
+        for folder in plan.outside(_DATA):
+            print(f"  Outside the box3d folder, deleted too: {folder}")
         for folder in plan.kept:
             print(f"  Behind a link, copied but not deleted: {folder}")
         if not args.yes:
