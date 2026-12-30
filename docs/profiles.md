@@ -105,6 +105,7 @@ finished pictures.
 | `switch-cart` | Switch game card |
 | `neogeo-cart` | Neo Geo cartridge (home console) |
 | `tg16-cart` | TurboGrafx-16 and PC Engine game card. For the games on CD, use `cd` and `cd-disc` |
+| `atomiswave-cart` | Atomiswave arcade cartridge. Its real height, 103 mm, is an estimate |
 
 The pictures of the cartridges and of the discs also have one scale each.
 

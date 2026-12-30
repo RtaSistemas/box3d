@@ -12,7 +12,7 @@
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
 
-- **16 box types, 12 cartridges and 4 discs.** Each one is a profile. You can make your own profiles.
+- **16 box types, 13 cartridges and 4 discs.** Each one is a profile. You can make your own profiles.
 - **Mixes.** One picture can show the box, the cartridge or the disc, the marquee and a screenshot of a game.
 - **Pictures of the controls.** A drawing of your controller shows the action of each button in a game.
 - **Many covers in one operation.** box3d can render thousands of covers and can skip the finished ones.
@@ -27,7 +27,7 @@ You can use a desktop window or the command line.
 
 | | |
 |---|---|
-| ![The 16 included boxes](docs/images/showcase-boxes.webp) | ![The 12 cartridges and the 4 discs](docs/images/showcase-cartridges.webp) |
+| ![The 16 included boxes](docs/images/showcase-boxes.webp) | ![The 13 cartridges and the 4 discs](docs/images/showcase-cartridges.webp) |
 | ![A mix with a box, a cartridge, a logo and a screenshot](docs/images/showcase-mix.webp) | ![A picture of the controls](docs/images/showcase-gamepad.webp) |
 
 ![The Control tab of the desktop window](docs/images/showcase-window.webp)
@@ -138,9 +138,9 @@ These 16 boxes are included:
 
 ![The 16 boxes](docs/images/profiles.webp)
 
-These 12 cartridges are also included. The label shows your picture, the game logo or the cover:
+These 13 cartridges are also included. The label shows your picture, the game logo or the cover:
 
-![Cartridges for SNES, Super Famicom, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo and TurboGrafx-16](docs/images/cartridges.webp)
+![Cartridges for SNES, Super Famicom, Nintendo 64, NES, Mega Drive, Game Boy, Game Boy Advance, DS, 3DS, Switch, Neo Geo, TurboGrafx-16 and Atomiswave](docs/images/cartridges.webp)
 
 These 4 discs are also included: CD, DVD or Blu-ray, the disc of 80 mm and the UMD. The disc shows your picture, the
 game logo or the cover:

@@ -159,7 +159,6 @@ def cartridges() -> Image:
         ("snes-cart", "No marquee: title", dict(profile="snes-cart", game=three, logo=False, title=three)),
         ("sfc-cart", "Your label", dict(profile="sfc-cart", game=three, folder="labels", logo=False)),
         ("n64-cart", "--art cover", dict(profile="n64-cart", game=box3d, cover_fit="stretch", **cover)),
-        ("n64-cart", "Cover and marquee", dict(profile="n64-cart", game=three)),
         ("nes-cart", "--art cover", dict(profile="nes-cart", game=one, **cover)),
         ("mega-cart", "--art cover", dict(profile="mega-cart", game=two, cover_fit="stretch", **cover)),
         ("gb-cart", "--art cover", dict(profile="gb-cart", game=three, **cover)),
@@ -169,6 +168,7 @@ def cartridges() -> Image:
         ("switch-cart", "--art cover", dict(profile="switch-cart", game=three, **cover)),
         ("neogeo-cart", "Your label", dict(profile="neogeo-cart", game=one, folder="labels", logo=False, cover_fit="stretch")),
         ("tg16-cart", "--art cover", dict(profile="tg16-cart", game=one, cover_fit="stretch", **cover)),
+        ("atomiswave-cart", "Cover and marquee", dict(profile="atomiswave-cart", game=three)),
         ("n64-cart", "--plastic-color d8a520", dict(profile="n64-cart", game=two, plastic="#d8a520", cover_fit="stretch", **cover)),
     ], 330 / 190, width=330, height=240, columns=4)
 
