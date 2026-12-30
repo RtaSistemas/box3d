@@ -470,6 +470,12 @@ class ArchivePlan:
         """The folders with files that are not deleted."""
         return list(dict.fromkeys(file.path.parent.as_posix() for file in self.files if file.linked))
 
+    def outside(self, home: Path) -> list[str]:
+        """The folders that lose files and are not in *home*, the data folder of box3d: other programs can use them."""
+        lost = [folder.absolute() for folder in self.empty if folder.parent not in self.empty
+                and any(file.path.is_relative_to(folder) for file in self.files if not file.linked)]
+        return [folder.as_posix() for folder in lost if not folder.resolve().is_relative_to(home.resolve())]
+
 
 @dataclass(frozen=True)
 class ArchiveReport:

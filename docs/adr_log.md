@@ -493,6 +493,8 @@ of box3d that deletes files of the user.
   error or a cancel, nothing is deleted.
 - **A file behind a link is copied, but never deleted.** The guide recommends links to the folders of a frontend, and those
   files belong to the frontend. A link above the folder of the user does not count: on some systems, `/home` is a link.
+- The user can select a folder outside `data/` that a different program also uses. There is no link, so box3d deletes its
+  files. The question names each such folder.
 - box3d refuses when one of its other folders is inside the subfolder.
 - The covers are deleted last. If the work stops in the middle, the user can still select the subfolder.
 - The command line cannot ask. It shows the plan, and does the work only with `--yes`.

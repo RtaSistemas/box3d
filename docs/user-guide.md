@@ -225,6 +225,8 @@ The ZIP file is `data/output/archives/snes.zip`. If this file exists, the new on
 - `setups.csv` and `hotkeys.csv` stay. They are for all systems.
 - A subfolder can be a link to a folder of your frontend. box3d copies these files to the ZIP file, but does not delete them.
   The question shows these folders.
+- If you selected a folder outside `data/` in **Paths**, box3d deletes the files of the subfolder there too, also when a
+  different program uses them. The question shows these folders.
 
 To get the files back, extract the ZIP file in the folder `data/`. It has the same folders: `inputs/covers/snes/`,
 `output/3dboxes/snes/` and the others.

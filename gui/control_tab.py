@@ -1102,7 +1102,7 @@ class ControlTab:
                 set_active(self._btn_archive, bool(self.subfolder))
             if isinstance(plan, Exception):
                 messagebox.showerror("Error", str(plan))
-            elif self._may_archive() and ArchiveQuestion(self._parent, plan).answer():
+            elif self._may_archive() and ArchiveQuestion(self._parent, plan, _DATA).answer():
                 self._start_archive(plan)
 
         in_background(self._parent, lambda: plan_archive(subfolder, inputs, outputs, _DATA / "output" / "archives"),

@@ -167,6 +167,22 @@ class TestArchive:
         home.symlink_to(data)
         assert not plan(home).kept and make_archive(plan(home)).deleted == 5
 
+    def test_folders_outside_the_data_folder(self, data, tmp_path_factory, capsys, monkeypatch):
+        """The question names each folder that loses files; not one behind a link, and none for the usual paths."""
+        assert plan(data).outside(data) == []
+        other = tmp_path_factory.mktemp("theirs")
+        for name in ("labels/snes/usa", "linked/snes"):
+            (other / name).mkdir(parents=True)
+            (other / name / "a.png").write_bytes(b"x")
+        (data / "link").symlink_to(other / "linked")
+        found = plan(data, labels=other / "labels", spines=data / "link")
+        assert found.outside(data) == [(other / "labels/snes").as_posix()] and len(found.kept) == 1
+        import cli.main
+        monkeypatch.setattr(cli.main, "_DATA", other)
+        cmd_archive(build_parser().parse_args(["archive", "--subfolder", "snes", "--inputs", str(data / "inputs"),
+                                               "--outputs", str(data / "output")]))
+        assert f"deleted too: {data / 'inputs/covers/snes'}" in capsys.readouterr().out
+
     def test_the_same_folder_twice(self, data):
         (data / "other").symlink_to(data / "inputs" / "marquees")
         found = plan(data, labels=data / "other", spines=data / "inputs" / "marquees")
