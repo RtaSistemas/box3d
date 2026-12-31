@@ -31,6 +31,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Designer** tab: a template from a photo that the camera rotated had its two sides swapped in the drawing.
 - **Designer** tab: with a new template of a different size, the old picture with the shape of the cover was saved, and
   the profile was then not good. Now the tab tells you to choose a different picture or shape.
+- After a new template of a different size, the reflections of the old plastic were in the wrong place. Now box3d does
+  not use them.
 
 ---
 

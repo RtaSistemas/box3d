@@ -3895,3 +3895,14 @@ class TestDamagedProfileFiles:
             setups=Setups("system,game,button_bottom\nSNES,,Jump\n"), covers_dir=tmp_path / "covers",
             output_dir=tmp_path / "out", options=GamepadOptions(system="SNES")).run()
         assert len(report.errors) == 1 and "base.png" in report.errors[0]
+
+    def test_reflections_for_a_template_of_another_size_are_not_used(self, tmp_path):
+        import shutil
+        from core.pipeline import load_template
+        shutil.copytree(PROFILES / "cartridges" / "snes-cart", tmp_path / "cartridges" / "snes-cart")
+        profile = ProfileRegistry(tmp_path).load().get("snes-cart")
+        shutil.copy(PROFILES / "boxes" / "dvd" / "light.png", profile.light_path)
+        with load_template(profile) as other:
+            profile.light_path.unlink()
+            with load_template(profile) as none:
+                assert other.make_blob("rgba") == none.make_blob("rgba")

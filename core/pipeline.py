@@ -182,7 +182,11 @@ def load_template(profile: Profile, color: str | None = None, data: bytes | None
         if not profile.light_path.exists():
             return paint_plastic(body, color)
         with _open_part(profile.light_path) as light:
-            return paint_plastic(body, color, light)
+            if light.size == body.size:
+                return paint_plastic(body, color, light)
+        # They are for the template that was here before, and would be in the wrong place.
+        log.warning("%s is not used: it does not have the size of the template", profile.light_path)
+        return paint_plastic(body, color)
 
 
 def _load_mask(profile: Profile, data: bytes | None = None, saved: bool = True) -> Image | None:

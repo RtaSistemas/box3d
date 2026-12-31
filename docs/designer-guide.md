@@ -431,7 +431,8 @@ For a plastic case, make a gray template. box3d then paints it with the color in
 sufficient for all colors.
 
 - Draw the plain plastic in the gray `#a0a0a0`. Draw the shadows darker, and the lit edges lighter.
-- Put the reflections in a second picture, `light.png`: white on black, with the size of the template.
+- Put the reflections in a second picture, `light.png`: white on black, with the size of the template. If the size is
+  different, box3d does not use it.
   They stay white on all colors. This picture is optional.
 - Copy `light.png` to the folder of the profile. The Designer keeps it.
 
