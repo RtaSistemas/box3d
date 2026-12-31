@@ -35,7 +35,7 @@ from .constants import (
 from .designer_engine import SLOTS, DesignerEngine
 from .fonts import F, get_scale, on_scale
 from .jobs import in_background
-from .widgets import Choice, PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switches
+from .widgets import Choice, PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switch, switches
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ _NUMBERS = {
     "cover_radius": ("Corner radius", float, 5), "cover_hole": ("Hole", float, 0),
 }
 _SHAPES = {"straight": "Straight", "rounded": "Rounded", "disc": "Disc", "image": "Image"}   # of the cover
+_CORNERS = {"tl": "Top left", "tr": "Top right", "bl": "Bottom left", "br": "Bottom right"}
 
 
 class DesignerTab:
@@ -236,7 +237,7 @@ class DesignerTab:
 
         self._help = ctk.CTkLabel(
             mid, fg_color=_PANEL, corner_radius=10, text_color=_DIM, font=F(11), height=28,
-            text="Drag a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
+            text="Drag or click a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
                  "Space + drag moves the view   ·   Delete removes   ·   Ctrl+Z / Ctrl+Y",
         )
         self._help.grid(row=2, column=0, sticky="ew", pady=(10, 0))
@@ -309,19 +310,25 @@ class DesignerTab:
         card = section(self._parts["corners"], "Corners")
         card.grid_columnconfigure((0, 1), weight=1)
         self._quad_vars: dict[str, dict[str, ctk.StringVar]] = {}
-        for i, (corner, text) in enumerate((("tl", "Top left"), ("tr", "Top right"),
-                                            ("bl", "Bottom left"), ("br", "Bottom right"))):
+        self._corner_entries: dict[str, list[ctk.CTkEntry]]  = {}
+        for i, (corner, text) in enumerate(_CORNERS.items()):
             cell = ctk.CTkFrame(card, fg_color="transparent")
             cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=10, pady=(3, 5))
             cell.grid_columnconfigure((0, 1), weight=1)
             ctk.CTkLabel(cell, text=text, font=F(11), text_color=_DIM, height=16).grid(
                 row=0, column=0, columnspan=2, sticky="w")
-            self._quad_vars[corner] = {}
+            self._quad_vars[corner], self._corner_entries[corner] = {}, []
             for axis in ("x", "y"):
-                var = self._quad_vars[corner][axis] = ctk.StringVar()
-                self._entry(cell, var).grid(row=1, column="xy".index(axis), sticky="ew",
-                                            padx=(0, 3) if axis == "x" else (3, 0))
+                var   = self._quad_vars[corner][axis] = ctk.StringVar()
+                entry = self._entry(cell, var)
+                entry.grid(row=1, column="xy".index(axis), sticky="ew", padx=(0, 3) if axis == "x" else (3, 0))
+                self._corner_entries[corner].append(entry)
                 var.trace_add("write", lambda *_, c=corner, a=axis: self._corner_typed(c, a))
+
+        self._group_var = ctk.BooleanVar(value=True)
+        self._group_switch = switch(card, "Group the cover and the spine", self._group_var)
+        self._group_var.trace_add(
+            "write", lambda *_: setattr(self._engine, "grouped", self._group_var.get()))
 
         card = section(self._parts["shape"], "Shape of the cover")
         self._shape_choice = Choice(card, self._form["cover_shape"], _SHAPES)
@@ -481,7 +488,7 @@ class DesignerTab:
             e.set_template(_picture(self._template))
         if resized:
             e.fit_to_screen()
-        e.select(e.selected)
+        e.select(e.selected, e.corner)
 
     def _start_history(self) -> None:
         """What is on screen now is an opened or new profile: nothing to undo or to save."""
@@ -599,20 +606,29 @@ class DesignerTab:
         if piece:
             title = piece["type"].capitalize()
             slot  = e.selected in SLOTS
-            self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {e.selected.capitalize()} logo" if slot else ""))
+            part  = f"{e.selected.capitalize()} logo" if slot else f"{_CORNERS[e.corner]} corner" if e.corner else ""
+            self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {part}" if part else ""))
             self._hint.configure(text=(f"Values of the {piece['type']}. " if slot else "") + "W × H: flat, no perspective")
             self._numbers.pack(fill="x", pady=(5, 0))
         else:
             self._selected_lbl.configure(text="Selected: nothing")
             self._hint.configure(text="Click a piece in the drawing or in the list")
         self._hint.pack(anchor="w", padx=10, pady=(0, 4))
+        for corner, entries in self._corner_entries.items():
+            for entry in entries:
+                entry.configure(border_color=_ACCENT if corner == e.corner else _BORDER)
+        if e.find("cover") and e.find("spine"):
+            self._group_switch.grid(row=2, column=0, columnspan=2, sticky="w", padx=10, pady=(4, 6))
+        else:
+            self._group_switch.grid_remove()
         for name, entries in self._slot_entries.items():
             self._slot_names[name].configure(text_color=_ACCENT if name == e.selected else _TEXT)
             for entry in entries:
                 entry.configure(border_color=_ACCENT if name == e.selected else _BORDER)
 
         wanted = [n for n in self._parts
-                  if (n != "corners" or piece) and (n != "shape" or (piece and piece["type"] == "cover")) and (n != "logos" or (piece and piece is e.face))]
+                  if (n != "corners" or piece) and (n != "shape" or (piece and piece["type"] == "cover"))
+                  and (n != "logos" or (piece and piece is e.face))]
         if wanted != [n for n, part in self._parts.items() if part.winfo_manager()]:
             for part in self._parts.values():
                 part.pack_forget()

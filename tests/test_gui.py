@@ -311,6 +311,100 @@ class TestDesigner:
         tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
 
+    # ── Exact corners ────────────────────────────────────────────────────────
+
+    @pytest.fixture
+    def quads(self, tab):
+        def corners():
+            geom = self.parsed(tab).geometry
+            return geom.cover_quad, geom.spine_quad
+        return corners
+
+    def test_a_group_moves_the_corners_that_touch(self, app, tab, quads):
+        tab.load_profile(PROFILES / "boxes" / "wii" / "profile.json")
+        e = tab._engine
+        cover, spine = quads()
+        e.select("cover")
+        assert tab._group_var.get() and tab._group_switch.winfo_manager()
+        x, y = cover.tl
+        tab.mouse.drag((x, y), (x + 40, y + 20))
+        cover2, spine2 = quads()
+        assert cover2.tl == pytest.approx((x + 40, y + 20), abs=1)
+        assert spine2.tr == pytest.approx((spine.tr[0] + 40, spine.tr[1] + 20), abs=1)
+        assert (spine2.tl, spine2.br, spine2.bl) == (spine.tl, spine.br, spine.bl)
+
+        e.select("spine")                          # a typed number and an arrow key too
+        tab._quad_vars["br"]["y"].set(str(spine2.br[1] - 30))
+        assert quads()[0].bl == (cover2.bl[0], cover2.bl[1] - 30)
+        e.select("spine", "br")
+        e._key(SimpleNamespace(keysym="Left", state=0))
+        assert quads()[0].bl == (cover2.bl[0] - 1, cover2.bl[1] - 30)
+        e.select("spine", "tl")                    # not a corner between the two
+        cover3 = quads()[0]
+        e._key(SimpleNamespace(keysym="Left", state=0))
+        assert quads()[0] == cover3
+
+    @pytest.mark.parametrize("name", ["mvs", "cd"])   # the cd has a hinge between the two pieces
+    def test_a_group_moves_as_one(self, app, tab, quads, name):
+        """Both keep their shape.  Without the group, each piece moves alone."""
+        tab.load_profile(PROFILES / "boxes" / name / "profile.json")
+        before = quads()
+        moved  = lambda quad, dx: [(x + dx, y) for x, y in (quad.tl, quad.tr, quad.br, quad.bl)]   # noqa: E731
+        points = lambda quad: moved(quad, 0)                                                       # noqa: E731
+        tab._engine.select("cover")
+        tab._engine._key(SimpleNamespace(keysym="Right", state=1))
+        assert [points(q) for q in quads()] == [moved(q, 10) for q in before]
+        tab._prop_vars["x"].set(str(int(tab._prop_vars["x"].get()) - 10))
+        assert quads() == before
+        tab._group_switch.toggle()
+        assert quads() == before and not tab.dirty   # the switch itself changes nothing
+        tab._engine._key(SimpleNamespace(keysym="Right", state=1))
+        assert points(quads()[0]) == moved(before[0], 10) and quads()[1] == before[1]
+        tab._group_switch.toggle()
+
+    def test_a_corner_leaves_a_piece_that_it_does_not_touch(self, tab, quads):
+        tab.load_profile(PROFILES / "boxes" / "cd" / "profile.json")
+        spine = quads()[1]
+        tab._engine.select("cover", "tl")
+        tab._engine._key(SimpleNamespace(keysym="Down", state=1))
+        assert quads()[1] == spine
+
+    @pytest.mark.parametrize("first, second", [("cover", "spine"), ("spine", "cover")])
+    def test_a_new_piece_touches_the_other_one(self, tab, first, second):
+        e = tab._engine
+        e.add_object(first)
+        assert not tab._group_switch.winfo_manager()
+        x, y = e.quad_of(e.find(first))["tl"]
+        tab.mouse.drag((x, y), (x + 5, y - 60))
+        e.add_object(second)
+        cover, spine = e.quad_of(e.find("cover")), e.quad_of(e.find("spine"))
+        assert (cover["tl"], cover["bl"]) == (spine["tr"], spine["br"])
+        assert all(0 <= p[0] <= e.template_w for q in (cover, spine) for p in q.values())
+        w = e.slots["game"]["max_w"]
+        tab.mouse.drag(cover["tl"], (cover["tl"][0] + 80, cover["tl"][1]))
+        assert e.slots["game"]["max_w"] > w        # the spine became wider with it
+
+    def test_the_arrows_move_the_chosen_corner(self, app, tab):
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        e, before = tab._engine, self.parsed(tab).geometry.cover_quad
+        e.select("cover")
+        tab.mouse.drag(before.tr, (before.tr[0] + 1, before.tr[1] + 1))   # a click with an unsteady hand
+        assert not tab.dirty and tab._selected_lbl.cget("text") == "Selected: Cover › Top right corner"
+        assert len(e.canvas.find_withtag("lens")) == 2
+        e._key(SimpleNamespace(keysym="Right", state=0))
+        e._key(SimpleNamespace(keysym="Down", state=1))
+        after = self.parsed(tab).geometry.cover_quad
+        assert after.tr == (before.tr[0] + 1, before.tr[1] + 10)
+        assert (after.tl, after.br, after.bl) == (before.tl, before.br, before.bl)
+        tab.undo()
+        assert e.corner == "tr" and self.parsed(tab).geometry.cover_quad == before
+
+        e.set_zoom(4)                              # large enough without the magnifier
+        assert not e.canvas.find_withtag("lens")
+        e.fit_to_screen()
+        tab.mouse.drag((before.tl[0] + 300, before.tl[1] + 700), (before.tl[0] + 300, before.tl[1] + 700))
+        assert e.corner is None and e.selected == "cover" and not e.canvas.find_withtag("lens")
+
     def test_the_arrows_move_a_piece_of_the_list(self, app, tab):
         tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
         tab._items["cover"].invoke()
@@ -550,7 +644,7 @@ class TestDesigner:
         x, y = 400, 500
         e._lmb_down(tab.mouse.event(x, y))
         for i in range(8):
-            e._lmb_move(tab.mouse.event(x + i, y))
+            e._lmb_move(tab.mouse.event(x + 4 * i, y))
             app.update()
             time.sleep(.06)
         assert len(tab._history) == 1

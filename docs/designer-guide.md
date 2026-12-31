@@ -116,13 +116,19 @@ To move the full shape, drag it in the middle.
 
 ### Step 4: Make the corners exact
 
-1. Turn the mouse wheel to go nearer to a corner.
-2. Hold the space bar and drag to move the view.
+1. Click a corner. Its square becomes white, and a magnifier shows the pixels around it. The circle is the corner.
+2. Press the arrow keys to move only this corner, 1 pixel each time. With Shift, it moves 10 pixels.
 3. Put the corner a little below the frame of the box. Then there is no gap.
+4. Click the middle of the part to close the magnifier. The arrow keys then move the full part.
+
+![The magnifier beside the selected corner](images/gui-designer-lens.webp)
+
+You can also make the drawing larger: turn the mouse wheel, and hold the space bar and drag to move the view.
+At 200 % and more, there is no magnifier, because the drawing is large enough.
 
 ![The drawing is larger, and the corner is exactly on the frame](images/gui-designer-zoom.webp)
 
-You can also type the position in **Corners**, or press the arrow keys to move the selected part.
+You can also type the position in **Corners**.
 
 If the finished box shows the message **two corners of the cover are in the wrong place**, two corners changed places.
 Click **Undo** and try again.
@@ -131,15 +137,17 @@ Click **Undo** and try again.
 
 ### Step 5: Put the spine in position
 
-Click **+ Spine** and drag its four corners to the side of the box. The right side of the spine touches the left side of
-the cover.
+Click **+ Spine**. The spine appears beside the cover and touches it. Drag its two corners on the left side to the box.
+
+The two parts are a group. If you move a corner between them, the corner of the other part moves too.
+Refer to [Corners](#corners).
 
 ![The cover and the spine are in position](images/gui-designer-spine.webp)
 
 ### Use a photo
 
-A photo of a box is not transparent. Thus it hides the cover and the spine, or the two pictures mix. Do this after step 5, when the two parts are
-in position:
+A photo of a box is not transparent. Thus it hides the cover and the spine, or the two pictures mix. Do this after step 5,
+when the two parts are in position:
 
 1. If the real cover has round corners, select its [shape](#shape-of-the-cover) first.
 2. Click **Cut out the cover and the spine**. box3d makes holes in the template with the shape of these parts.
@@ -329,8 +337,16 @@ If you select a logo space, these fields show the values of its spine or cover.
 ### Corners
 
 Two numbers for each corner: the distance from the left side and from the top of the template, in pixels.
+The numbers of the selected corner have a blue frame.
 
-![The numbers of the selected cover](images/gui-designer-numbers.webp)
+![The numbers of the selected corner, and the switch for the group](images/gui-designer-numbers.webp)
+
+**Group the cover and the spine** shows when the box has the two parts. It is only for your work in the drawing: they stay
+two parts, and the profile does not change.
+
+- **On**: if you move one part, the other part moves with it. If you move a corner that touches the other part, the two
+  corners move together. This is true for the mouse, the arrow keys and the numbers.
+- **Off**: each part moves alone.
 
 ### Shape
 
@@ -378,8 +394,9 @@ The contents of `profile.json`, exactly as box3d writes it. You cannot change th
 |---|---|
 | Select a part | Click it |
 | Move a part or a corner | Drag it |
-| Move the selected part 1 pixel | Arrow keys |
-| Move the selected part 10 pixels | Shift + arrow keys |
+| Select a corner | Click its square. To select the full part again, click its middle |
+| Move the selected part or corner 1 pixel | Arrow keys |
+| Move the selected part or corner 10 pixels | Shift + arrow keys |
 | Zoom | Mouse wheel |
 | Move the view | Space + drag, or drag with the middle button |
 | Remove the selected cover or spine | Delete or Backspace |
@@ -442,7 +459,7 @@ Before you share a profile, make sure that you can share its picture and its log
 |---|---|
 | The cover is not visible | The front of the picture is white or opaque. Make it transparent or black |
 | "two corners of the cover are in the wrong place" | Two corners changed places. Click **Undo**, or put each corner in its place |
-| There is a thin gap at the edge | Zoom in and put the corner a little below the frame |
+| There is a thin gap at the edge | Click the corner and use the arrow keys. Put it a little below the frame |
 | "A 3D box needs a spine" | Click **+ Spine**. For a design without a spine, start a new **Cartridge** or **Disc** |
 | "Load the template image first" | Click **Load image…** |
 | "already has this name" | A profile of a different type has the name. Use a different name |

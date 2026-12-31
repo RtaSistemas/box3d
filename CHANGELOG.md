@@ -13,6 +13,13 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Cut out the cover**, in the **Designer** tab: makes holes in the template where the cover and the spine show. Thus you can
   use a photo of a box as a template.
 - `cover_shape` in `profile.json`, for the round corners and the discs.
+- **Exact corners**, in the **Designer** tab: click a corner, and the arrow keys move only this one. A magnifier shows the
+  pixels around it.
+- **Group the cover and the spine**, in the **Designer** tab: the two parts move together, and so do the corners where they
+  touch. It does not change the profile. A new spine starts beside the cover.
+
+### Changed
+- A click on a corner in the **Designer** tab does not move it. Before, a small movement of the mouse was sufficient.
 
 ---
 
