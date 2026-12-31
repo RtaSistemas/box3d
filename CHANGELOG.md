@@ -20,6 +20,17 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ### Changed
 - A click on a corner in the **Designer** tab does not move it. Before, a small movement of the mouse was sufficient.
+- Boxes are ready in less time: 15 % to 30 % less in our measurements. The pictures are the same.
+
+### Fixed
+- One wrong value in the `profile.json` of a profile stopped box3d. Now it skips only this profile and tells the reason.
+- A damaged picture in a profile stopped the command line, or gave a message without the name of the file.
+- A damaged logo in the **Control** tab gave no message.
+- A damaged settings file, `gui_config.json`, could keep the window from opening.
+- A spine or a cover with a strong perspective could have a gray area beside it.
+- **Designer** tab: a template from a photo that the camera rotated had its two sides swapped in the drawing.
+- **Designer** tab: with a new template of a different size, the old picture with the shape of the cover was saved, and
+  the profile was then not good. Now the tab tells you to choose a different picture or shape.
 
 ---
 

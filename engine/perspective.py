@@ -13,6 +13,9 @@ Quad edges are anti-aliased by the distort itself, so no feathering is needed.
 
 from __future__ import annotations
 
+import math
+
+from wand.color import Color
 from wand.image import Image
 from wand.version import MAGICK_VERSION
 
@@ -85,9 +88,22 @@ def warp(
     src_pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     out.virtual_pixel = "transparent"
     out.artifacts["filter:b"], out.artifacts["filter:c"] = _FILTERS[kernel]
-    out.artifacts["distort:viewport"] = f"{canvas_w}x{canvas_h}+0+0"
-    out.distort("perspective", [
-        float(v) for s, d in zip(src_pts, dst_pts) for v in (*s, *d)
-    ])
-    out.reset_coords()
-    return out
+    # With a strong perspective the canvas can reach behind the horizon, which is gray by default.
+    out.matte_color = Color("#00000000")
+    # Only the area of the quad: a spine is a small part of the canvas.  The soft edge of a small picture is larger.
+    margin = 2 + math.ceil(max(
+        max(math.dist(dst_pts[0], dst_pts[1]), math.dist(dst_pts[3], dst_pts[2])) / (x1 - x0),
+        max(math.dist(dst_pts[0], dst_pts[3]), math.dist(dst_pts[1], dst_pts[2])) / (y1 - y0)))
+    xs, ys = zip(*dst_pts)
+    left, right = max(0, math.floor(min(xs)) - margin), min(canvas_w, math.ceil(max(xs)) + margin)
+    top, bottom = max(0, math.floor(min(ys)) - margin), min(canvas_h, math.ceil(max(ys)) + margin)
+    canvas = Image(width=canvas_w, height=canvas_h, background=Color("#00000000"))
+    if left < right and top < bottom:
+        out.artifacts["distort:viewport"] = f"{right - left}x{bottom - top}+{left}+{top}"
+        out.distort("perspective", [
+            float(v) for s, d in zip(src_pts, dst_pts) for v in (*s, *d)
+        ])
+        out.reset_coords()
+        canvas.composite(out, left=left, top=top, operator="copy")
+    out.close()
+    return canvas

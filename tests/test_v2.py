@@ -401,6 +401,21 @@ class TestPerspective:
         out = warp(img, 400, 600, dst)
         assert out.size == (400, 600)
 
+    def test_a_strong_perspective_leaves_the_rest_of_the_canvas_empty(self):
+        """The part of the canvas behind the horizon was gray."""
+        with solid((60, 90), (200, 40, 40, 255)) as img:
+            out = warp(img, 1000, 1200, [(300, 100), (420, 300), (420, 900), (300, 1100)])
+        with out:
+            assert out[360, 600].alpha == 1.0
+            for x, y in ((10, 10), (500, 600), (700, 600), (990, 1190)):
+                assert out[x, y].alpha == 0.0
+
+    @pytest.mark.parametrize("quad", [
+        [(300, 0), (400, 0), (400, 90), (300, 90)], [(-90, -90), (-20, -90), (-20, -20), (-90, -20)]])
+    def test_a_quad_outside_the_canvas_draws_nothing(self, quad):
+        with solid((60, 90), (200, 40, 40, 255)) as img, warp(img, 200, 300, quad) as out:
+            assert out.size == (200, 300) and out[199, 40].alpha == 0.0
+
     def test_warp_output_is_rgba(self):
         img = solid((50,100), (0,255,0,200))
         out = warp(img, 200, 300, [(0,0),(200,0),(200,300),(0,300)])
