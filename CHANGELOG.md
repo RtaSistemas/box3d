@@ -7,6 +7,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.3.0] — 2026-12
+
 ### Added
 - **Shape of the cover**, in the **Designer** tab: round corners, a disc with a hole, or a picture for all other shapes. Before,
   you had to paint a mask in a different program and copy it to the folder. A new disc is round from the start.
@@ -819,7 +823,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.3.0_box3d...HEAD
+[3.3.0]:      https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...v3.3.0_box3d
 [3.2.0]:      https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...v3.2.0_box3d
 [3.1.1]:      https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...v3.1.1_box3d
 [3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d

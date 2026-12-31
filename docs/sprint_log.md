@@ -33,6 +33,9 @@ timeline
             : Archive of a subfolder
             : Setups for arcade games
             : Version 3.2.0
+            : Shapes and exact corners in the Designer
+            : Smaller images of the user
+            : Version 3.3.0
 ```
 
 | Step | Result |
