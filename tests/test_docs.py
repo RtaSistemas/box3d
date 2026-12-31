@@ -11,6 +11,7 @@ import pytest
 
 from cli.main import build_parser
 from core.registry import parse_profile
+from core.setups import Setups
 
 ROOT  = Path(__file__).parent.parent
 PAGES = [ROOT / name for name in ("README.md", "ARCHITECTURE.md", "CONTRIBUTING.md")] + sorted((ROOT / "docs").glob("*.md"))
@@ -69,3 +70,15 @@ def test_the_profile_example_is_correct():
 def test_the_index_of_the_decisions_is_complete():
     text = (ROOT / "docs" / "adr_log.md").read_text(encoding="utf-8")
     assert re.findall(r"^\| \[(\d+)\]", text, re.M) == re.findall(r"^## ADR-(\d+)", text, re.M)
+
+
+@pytest.mark.parametrize("name", ["setups-arcade.csv", "setups-arcade-modern.csv"])
+def test_the_finished_setups_are_correct(name):
+    text   = (ROOT / "docs" / "setups" / name).read_text(encoding="utf-8")
+    setups = Setups(text)
+    named  = re.search(r"The systems are (.*?)\. Use", GUIDE)[1]
+    assert set(setups.systems) == set(re.findall(r"`(.+?)`", named))
+    rows = [tuple(line.split(",")[:2]) for line in text.splitlines()[1:]]
+    assert len(rows) == len(set(rows))                           # no game is there two times
+    assert all(setups.own(system, game) for system, game in rows)
+    assert all((system, "") in rows for system in setups.systems)

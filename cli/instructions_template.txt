@@ -230,6 +230,9 @@ OPTIONS OF "GAMEPAD"
   "game" is the file name of the cover, without the extension. A line with an
   empty "game" is for all other games of the system.
 
+  Finished setups for arcade games (Neo Geo, CPS1 to CPS3, Atomiswave, Naomi):
+    https://github.com/RtaSistemas/box3d/tree/main/docs/setups
+
   The hotkeys are in hotkeys.csv, beside the setups file. Maximum: four lines.
     buttons,action
     select+r1,Save state

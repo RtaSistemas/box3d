@@ -20,6 +20,8 @@ The entries for version 3.0.7RC and older keep their initial text.
   than one file, for example one for each system. After you save to a new file, box3d uses that one,
   and the old file stays as it was.
 - **A new cartridge: `atomiswave-cart`**, for the Atomiswave arcade system. It is red, and you can change the color.
+- **Finished setups for arcade games**, for the pictures of the controls: Neo Geo, CPS1, CPS2, CPS3, Atomiswave, Naomi and
+  Naomi 2, for the cores FBNeo and Flycast of RetroArch. The two files are in `docs/setups/`.
 - **A folder button** beside each path, in the **Control**, the **Mix** and the **Gamepad** tab. It opens the folder in the
   file manager.
 - New pictures in the README, the manuals and the window, with new art: a new cover and new logos for box3d, and an

@@ -200,6 +200,7 @@ python tests/run_visual_tests.py --covers <dir>   # own covers: <dir>/<profile>/
 | `docs/designer-guide.md` | Manual of the Designer tab: steps, all buttons and fields |
 | `docs/profiles.md` | Included profiles, files of a profile, `profile.json` reference |
 | `docs/samples/` | Covers, wide covers, labels, marquees, discs and screenshots of Box3D and Iron Lion I to III (invented games), for pictures and to try box3d. `logos/` has the cube for the spine, `original/` the first art. `docs/images/showcase-*.webp` use them |
+| `docs/setups/` | Setups of the arcade systems for the users: `setups-arcade.csv` (FBNeo Classic) and `setups-arcade-modern.csv` (FBNeo Modern) |
 | `docs/videos/` | Four videos, one for each tab, with their subtitles. Each new version of a video adds its full size to the repository |
 | `ARCHITECTURE.md` | Layers, flows and mermaid diagrams |
 | `CONTRIBUTING.md` | Tests, rules, how to make a release |
