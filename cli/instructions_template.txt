@@ -39,6 +39,10 @@ QUICK START
   data/inputs/setups.csv, which a spreadsheet program can also open.
   The hotkeys, for example SELECT + R1 = Save state, are in hotkeys.csv.
 
+  To make your covers, logos and spines smaller, click "Prepare images...". It
+  converts them to WebP, and can cut the same border off all of them. The new
+  files replace the old ones, and you cannot undo it.
+
   If you have one subfolder for each system, for example covers/snes and
   marquees/snes, select it in "Subfolder", or use --subfolder snes.
   "Archive..." puts all files of this subfolder in data/output/archives/snes.zip
@@ -91,6 +95,7 @@ COMMANDS
   box3d mix --box <profile>   Make one picture with all the pieces of a game
   box3d gamepad -p <name>     Make one picture with the controls of a game
   box3d check  -p <profile>   Find covers that give a bad result
+  box3d prepare --folder <name>     Convert or crop your covers, logos or spines
   box3d archive --subfolder <name>  Put a system in a ZIP file and delete its files
   box3d profiles list         Show the profiles
   box3d profiles validate     Find the profiles that have a problem
@@ -245,6 +250,20 @@ OPTIONS OF "CHECK"
         --subfolder <name>     Examine only the covers in this subfolder
     -w, --workers <n>          Covers at the same time, or "auto" (default: 4)
         --copy-small <dir>     Copy the small covers to this folder
+
+OPTIONS OF "PREPARE"
+--------------------
+
+        --folder <name>        covers, marquees or spines (necessary)
+        --subfolder <name>     Change only the images in this subfolder
+        --inputs <dir>         Folder with covers, marquees and spines
+                               (default: data/inputs)
+        --crop <L,T,R,B>       Percent to cut off the left, the top, the right
+                               and the bottom, for example 3.3,3.5,3.3,3.5
+        --no-convert           Only crop: each file keeps its format
+    -w, --workers <n>          Images at the same time, or "auto" (default: 4)
+        --yes                  Replace the files. Without it, the command only
+                               shows what it finds. You cannot undo it
 
 OPTIONS OF "ARCHIVE"
 --------------------

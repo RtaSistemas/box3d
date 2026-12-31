@@ -45,12 +45,12 @@ class CanvasProtocol(Protocol):
     def cget(self, key: str) -> str: ...
     def create_text(self, x: float, y: float, **kwargs) -> int: ...
     def delete(self, *args) -> None: ...
-    def tag_bind(self, tag: str, sequence: str, func) -> None: ...
     def bind(self, sequence: str, func, add: bool = False) -> None: ...
     def winfo_width(self) -> int: ...
     def winfo_height(self) -> int: ...
 
-from core.models import COVER_SLOTS, default_cover_slot
+from core.models import COVER_SLOTS, CoverShape, default_cover_slot
+from engine.shape import Plane, outlines
 
 from .constants import (
     _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_UI, _HANDLE_SIZE, _MIN_DIM,
@@ -59,38 +59,12 @@ from .constants import (
 CORNERS = ("tl", "tr", "br", "bl")
 SLOTS   = ("top", "game", "bottom")
 
+# The corners where the cover and the spine meet: (of the cover, of the spine).
+_JOINTS = (("tl", "tr"), ("bl", "br"))
 
-class Plane:
-    """The perspective that puts a flat *w* × *h* rectangle on a quad."""
-
-    def __init__(self, quad: dict, w: float, h: float) -> None:
-        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = (quad[k] for k in CORNERS)
-        dx1, dx2, sx = x1 - x2, x3 - x2, x0 - x1 + x2 - x3
-        dy1, dy2, sy = y1 - y2, y3 - y2, y0 - y1 + y2 - y3
-        den = dx1 * dy2 - dx2 * dy1
-        if not den or w <= 0 or h <= 0:
-            raise ValueError("the quad has no area")
-        g, i = (sx * dy2 - dx2 * sy) / den, (dx1 * sy - sx * dy1) / den
-        self._m = (x1 - x0 + g * x1, x3 - x0 + i * x3, x0,
-                   y1 - y0 + g * y1, y3 - y0 + i * y3, y0, g, i)
-        self.w, self.h = w, h
-
-    def to_quad(self, x: float, y: float) -> list[float]:
-        a, b, c, d, e, f, g, i = self._m
-        u, v = x / self.w, y / self.h
-        z    = g * u + i * v + 1
-        if z <= 0:
-            raise ValueError("behind the horizon of the perspective")
-        return [(a * u + b * v + c) / z, (d * u + e * v + f) / z]
-
-    def to_flat(self, x: float, y: float) -> tuple[float, float]:
-        a, b, c, d, e, f, g, i = self._m
-        a, b, d, e = a - g * x, b - i * x, d - g * y, e - i * y
-        den = a * e - b * d
-        if not den:
-            raise ValueError("on the horizon of the perspective")
-        u, v = ((x - c) * e - b * (y - f)) / den, (a * (y - f) - (x - c) * d) / den
-        return u * self.w, v * self.h
+_LENS      = 170   # px (canvas space): size of the magnifier
+_LENS_ZOOM = 4.0
+_CLICK     = 3     # px (canvas space): a click may move the mouse this much
 
 
 class DesignerEngine:
@@ -115,6 +89,11 @@ class DesignerEngine:
         self.has_spine = True                   # a box; False: a cartridge or a disc
         self.slots:    dict[str, dict] = {}     # logo spaces: on the spine of a box, else on the cover
         self.selected: str | None   = None      # "spine", "cover" or one of SLOTS
+        self.corner:   str | None   = None      # of the selected piece: the arrow keys move only this one
+        self.grouped = True                     # cover and spine move together; only here, not in the profile
+
+        self.shape:  CoverShape | None = None   # of the cover; None: plain, or a picture has it
+        self.aspect: float | None      = None   # real width / height of the cover
 
         self.zoom  = 1.0
         self.pan_x = 0.0
@@ -122,6 +101,7 @@ class DesignerEngine:
 
         self.template_img: Image.Image | None      = None
         self._photo: ImageTk.PhotoImage | None = None
+        self._lens:  ImageTk.PhotoImage | None = None
         self._base:  tuple[tuple, Image.Image] | None = None   # template as last drawn
 
         self.template_w = 703
@@ -184,8 +164,9 @@ class DesignerEngine:
         """The piece with the logos: the spine of a box, the cover of a cartridge or a disc."""
         return self.find("spine" if self.has_spine else "cover")
 
-    def select(self, name: str | None) -> None:
+    def select(self, name: str | None, corner: str | None = None) -> None:
         self.selected = name if name in self.slots or self.find(name) else None
+        self.corner   = corner if self.find(name) else None
         self.redraw()
         self._on_select()
 
@@ -194,12 +175,19 @@ class DesignerEngine:
             return
         w = max(_MIN_DIM, int(self.template_w * 0.35))
         h = max(_MIN_DIM, int(self.template_h * 0.40))
-        self.objects.append({
+        if self.shape and self.shape.kind == "disc":
+            w = h = min(w, h)
+        obj = {
             "type": obj_type,
             "x": (self.template_w - w) // 2,
             "y": (self.template_h - h) // 2,
             "w": w, "h": h,
-        })
+        }
+        if self.grouped and self.objects:
+            obj["quad"] = self._beside(self.quad_of(self.objects[0]), obj_type)
+            self._update_bbox(obj)
+            w, h = obj["w"], obj["h"]
+        self.objects.append(obj)
         if obj_type == "spine":
             self.slots = default_slots(w, h)
         elif not self.has_spine:
@@ -217,6 +205,46 @@ class DesignerEngine:
         self.select(None)
         self._on_change()
 
+    # ── Cover and spine together ──────────────────────────────────────────────
+
+    def _beside(self, quad: dict, obj_type: str) -> dict:
+        """Corners of a new piece that touches the other one, which has the corners *quad*."""
+        if obj_type == "spine":
+            top, bottom = quad["tl"], quad["bl"]
+            w = max(_MIN_DIM, min(self.template_w * .15, top[0], bottom[0]))
+            return {"tl": [top[0] - w, top[1]], "tr": list(top), "br": list(bottom), "bl": [bottom[0] - w, bottom[1]]}
+        top, bottom = quad["tr"], quad["br"]
+        w = max(_MIN_DIM, min(self.template_w * .35, self.template_w - top[0], self.template_w - bottom[0]))
+        return {"tl": list(top), "tr": [top[0] + w, top[1]], "br": [bottom[0] + w, bottom[1]], "bl": list(bottom)}
+
+    def _quads(self) -> dict[str, dict]:
+        return {o["type"]: copy.deepcopy(self.quad_of(o)) for o in self.objects}
+
+    def _follow(self, obj: dict, before: dict[str, dict]) -> None:
+        """
+        *obj* changed: move the other piece of the group too.  *before* are the quads as they were.
+
+        A piece that moves takes the whole other piece along.  A corner takes only the corner that it touches.
+        """
+        name  = "spine" if obj["type"] == "cover" else "cover"
+        other = self.find(name)
+        if not self.grouped or other is None:
+            return
+        old, new, quad = before[obj["type"]], self.quad_of(obj), copy.deepcopy(before[name])
+        moves = {k: (new[k][0] - old[k][0], new[k][1] - old[k][1]) for k in CORNERS}
+        if all(math.dist(moves[k], moves["tl"]) < 1e-6 for k in CORNERS):
+            follow = moves
+        else:
+            joints = _JOINTS if name == "spine" else [joint[::-1] for joint in _JOINTS]
+            follow = {theirs: moves[mine] for mine, theirs in joints
+                      if math.dist(old[mine], quad[theirs]) <= self.template_h / 100}
+        for corner, (dx, dy) in follow.items():
+            if dx or dy:
+                quad[corner] = [quad[corner][0] + dx, quad[corner][1] + dy]
+        if quad != self.quad_of(other):
+            other["quad"] = quad
+            self._update_bbox(other)
+
     @staticmethod
     def flat_size(obj: dict) -> tuple[float, float]:
         """Size without perspective: given by the user, or as drawn."""
@@ -233,7 +261,7 @@ class DesignerEngine:
         """The perspective of the logo spaces."""
         face = self.face
         try:
-            return Plane(self.quad_of(face), *self.flat_size(face)) if face else None
+            return _plane_of(face) if face else None
         except ValueError:
             return None
 
@@ -251,6 +279,16 @@ class DesignerEngine:
                     for k, x, y in (("tl", x0, y0), ("tr", x1, y0), ("br", x1, y1), ("bl", x0, y1))}
         except ValueError:
             return None
+
+    def cover_lines(self) -> list[list[tuple[float, float]]]:
+        """The shape of the cover in the template: its outer line, and the hole of a disc.  Empty: it is plain."""
+        cover = self.find("cover")
+        if cover is None or self.shape is None:
+            return []
+        try:
+            return outlines(self.shape, _plane_of(cover), self.aspect, spine=self.find("spine") is not None)
+        except ValueError:
+            return []
 
     # ── Zoom / Pan ────────────────────────────────────────────────────────────
 
@@ -302,11 +340,16 @@ class DesignerEngine:
         shapes += [(name, q) for name in self.slots if (q := self.slot_quad(name))]
         shapes = [(name, {k: self.to_canvas(*q[k]) for k in CORNERS}) for name, q in shapes]
 
+        lines  = [[self.to_canvas(*p) for p in line] for line in self.cover_lines()]
+
         picture = self._visible_template(cw, ch).copy()
         paint   = ImageDraw.Draw(picture, "RGBA")
         for name, quad in shapes:   # Tk cannot draw anything translucent
             alpha = "50" if name == self.selected else "28"
-            paint.polygon([quad[k] for k in CORNERS], fill=self._color(name) + alpha)
+            area  = [quad[k] for k in CORNERS]
+            if name == "cover" and lines:   # one path that goes around the hole too
+                area = [p for line in lines for p in (*line, line[0])] + [lines[0][0]]
+            paint.polygon(area, fill=self._color(name) + alpha)
         self._photo = ImageTk.PhotoImage(picture)
         self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
         if self.template_img is None:
@@ -315,6 +358,8 @@ class DesignerEngine:
             self._draw_grid()
         for name, quad in shapes:
             self._draw_shape(name, quad)
+        for line in lines:
+            self.canvas.create_polygon([v for p in line for v in p], fill="", outline=self._color("cover"), width=2)
         if self.zoom != self._drawn_zoom:
             self._drawn_zoom = self.zoom
             self._on_zoom()
@@ -323,6 +368,8 @@ class DesignerEngine:
         for name, quad in shapes:
             if name in with_handles:
                 self._draw_handles(name, quad)
+        if self.corner and self.current and self.zoom <= _LENS_ZOOM / 2:
+            self._draw_lens(cw, ch)
 
     @staticmethod
     def _color(name: str) -> str:
@@ -333,23 +380,51 @@ class DesignerEngine:
         background = self.canvas.cget("bg")
         key = (cw, ch, self.zoom, self.pan_x, self.pan_y, background, self.template_w, self.template_h)
         if self._base is None or self._base[0] != key:
-            base = Image.new("RGB", (cw, ch), background)
-            if self.template_img is not None:
-                x0, y0 = self.to_canvas(0, 0)
-                x1, y1 = self.to_canvas(self.template_w, self.template_h)
-                left, top     = max(0, round(x0)), max(0, round(y0))
-                right, bottom = min(cw, round(x1)), min(ch, round(y1))
-                if right > left and bottom > top:
-                    sx = self.template_img.width  / (x1 - x0)
-                    sy = self.template_img.height / (y1 - y0)
-                    box = (max(0, (left - x0) * sx), max(0, (top - y0) * sy),
-                           min(self.template_img.width,  (right - x0) * sx),
-                           min(self.template_img.height, (bottom - y0) * sy))
-                    part = self.template_img.resize((right - left, bottom - top), Image.BILINEAR, box=box,
-                                                    reducing_gap=2)
-                    base.paste(part, (left, top), part)
-            self._base = (key, base)
+            self._base = (key, self._template_part(cw, ch, self.zoom, self.pan_x, self.pan_y, Image.BILINEAR))
         return self._base[1]
+
+    def _template_part(self, w: int, h: int, zoom: float, x0: float, y0: float, resample: int) -> Image.Image:
+        """The template at that zoom, with its top left corner at (*x0*, *y0*) of a picture of *w* × *h*."""
+        base = Image.new("RGB", (w, h), self.canvas.cget("bg"))
+        if self.template_img is not None:
+            x1, y1 = x0 + self.template_w * zoom, y0 + self.template_h * zoom
+            left, top     = max(0, round(x0)), max(0, round(y0))
+            right, bottom = min(w, round(x1)), min(h, round(y1))
+            if right > left and bottom > top:
+                sx = self.template_img.width  / (x1 - x0)
+                sy = self.template_img.height / (y1 - y0)
+                box = (max(0, (left - x0) * sx), max(0, (top - y0) * sy),
+                       min(self.template_img.width,  (right - x0) * sx),
+                       min(self.template_img.height, (bottom - y0) * sy))
+                part = self.template_img.resize((right - left, bottom - top), resample, box=box, reducing_gap=2)
+                base.paste(part, (left, top), part)
+        return base
+
+    def _draw_lens(self, cw: int, ch: int) -> None:
+        """The magnifier: the pixels around the selected corner, beside it."""
+        x, y   = self.quad_of(self.current)[self.corner]
+        cx, cy = self.to_canvas(x, y)
+        if not (0 <= cx <= cw and 0 <= cy <= ch):
+            return
+        half, z = _LENS / 2, _LENS_ZOOM
+        x0, y0  = half - x * z, half - y * z
+        picture = self._template_part(_LENS, _LENS, z, x0, y0, Image.NEAREST)
+        paint   = ImageDraw.Draw(picture)
+        for obj in self.objects:
+            quad  = self.quad_of(obj)
+            lines = [[quad[k] for k in CORNERS]] + (self.cover_lines() if obj["type"] == "cover" else [])
+            for line in lines:
+                points = [(px * z + x0, py * z + y0) for px, py in line]
+                paint.line([*points, points[0]], fill=self._color(obj["type"]), width=2)
+        paint.ellipse((half - 5, half - 5, half + 5, half + 5), outline="#ffffff", width=2)
+        self._lens = ImageTk.PhotoImage(picture)
+        # Towards the middle of the drawing, where there is space.
+        left = cx + 30 if cx < cw / 2 else cx - 30 - _LENS
+        top  = cy + 30 if cy < ch / 2 else cy - 30 - _LENS
+        left, top = max(4, min(left, cw - _LENS - 4)), max(4, min(top, ch - _LENS - 4))
+        self.canvas.create_image(left, top, anchor="nw", image=self._lens, tags="lens")
+        self.canvas.create_rectangle(left - 1, top - 1, left + _LENS, top + _LENS, fill="", tags="lens",
+                                     outline=self._color(self.selected), width=2)
 
     def _draw_empty(self) -> None:
         x1, y1 = self.to_canvas(0, 0)
@@ -382,10 +457,11 @@ class DesignerEngine:
     def _draw_shape(self, name: str, quad: dict) -> None:
         color    = self._color(name)
         selected = name in (self.selected, self.current and self.current["type"])
+        plain    = name != "cover" or not self.cover_lines()   # else its shape has the full line
         points   = [quad[k] for k in CORNERS]
         self.canvas.create_polygon(
             [v for p in points for v in p], fill="", outline=color,
-            width=2 if selected else 1, dash=() if selected else (4, 3),
+            width=2 if selected and plain else 1, dash=() if selected and plain else (4, 3),
         )
         if self.face is None or name != self.face["type"]:   # the logo spaces are written there
             self.canvas.create_text(
@@ -395,9 +471,10 @@ class DesignerEngine:
 
     def _draw_handles(self, name: str, quad: dict) -> None:
         hs = _HANDLE_SIZE / 2
-        for x, y in quad.values():
-            self.canvas.create_rectangle(x - hs, y - hs, x + hs, y + hs,
-                                         fill=self._color(name), outline=_BG, width=1)
+        for corner, (x, y) in quad.items():
+            chosen = name == self.selected and corner == self.corner
+            self.canvas.create_rectangle(x - hs, y - hs, x + hs, y + hs, width=1, outline=_BG,
+                                         fill="#ffffff" if chosen else self._color(name))
 
     # ── Hit testing ───────────────────────────────────────────────────────────
 
@@ -443,6 +520,7 @@ class DesignerEngine:
 
     def set_property(self, obj: dict, key: str, value: float) -> None:
         """Set x, y, w or h.  With a quad, x and y move it; w and h are the flat size."""
+        before = self._quads()
         if not obj.get("quad"):
             obj[key] = value
         elif key in ("x", "y"):
@@ -454,13 +532,20 @@ class DesignerEngine:
             size = list(obj.get("size") or (obj["w"], obj["h"]))
             size["wh".index(key)] = value
             obj["size"] = size
+        self._follow(obj, before)
         self.redraw()
 
     def set_corner(self, obj: dict, corner: str, axis: str, value: float) -> None:
-        obj["quad"] = copy.deepcopy(self.quad_of(obj))
-        obj["quad"][corner]["xy".index(axis)] = value
-        self._update_bbox(obj)
+        point = list(self.quad_of(obj)[corner])
+        point["xy".index(axis)] = value
+        self._set_corner(obj, corner, point)
         self.redraw()
+
+    def _set_corner(self, obj: dict, corner: str, point: list[float]) -> None:
+        before = self._quads()
+        obj["quad"] = copy.deepcopy(self.quad_of(obj)) | {corner: point}
+        self._update_bbox(obj)
+        self._follow(obj, before)
 
     # ── Mouse / keyboard events ───────────────────────────────────────────────
 
@@ -497,12 +582,12 @@ class DesignerEngine:
 
         tx, ty = self.to_template(cx, cy)
         name, corner = self._hit_handle(tx, ty) or (self._hit_shape(tx, ty), None)
-        if corner is None:
-            self.select(name)
+        self.select(name, corner)
         if name:
             self._drag = {
-                "name": name, "corner": corner, "start": (tx, ty), "plane": self._plane(),
-                "obj": copy.deepcopy(self.find(name)), "slots": copy.deepcopy(self.slots),
+                "name": name, "corner": corner, "start": (tx, ty), "at": (cx, cy), "moved": False,
+                "plane": self._plane(), "quads": self._quads(), "slots": copy.deepcopy(self.slots),
+                "face": self.face and (self.face["w"], self.face["h"]),
             }
 
     def _lmb_move(self, e) -> None:
@@ -512,8 +597,11 @@ class DesignerEngine:
             return
         if not self._drag:
             return
+        if not self._drag["moved"] and math.dist(self._drag["at"], (cx, cy)) < _CLICK:
+            return   # a click on a corner must not move it
+        self._drag["moved"] = True
         tx, ty = self.to_template(cx, cy)
-        if self._drag["obj"]:
+        if self.find(self._drag["name"]):
             self._drag_object(tx, ty)
         else:
             self._drag_slot(tx, ty)
@@ -523,17 +611,21 @@ class DesignerEngine:
     def _drag_object(self, tx: float, ty: float) -> None:
         d    = self._drag
         obj  = self.find(d["name"])
-        quad = copy.deepcopy(self.quad_of(d["obj"]))
+        quad = copy.deepcopy(d["quads"][d["name"]])
+        dx, dy = tx - d["start"][0], ty - d["start"][1]
         if d["corner"]:
-            quad[d["corner"]] = [self._snap(tx), self._snap(ty)]
+            x, y = quad[d["corner"]]
+            quad[d["corner"]] = [self._snap(x + dx), self._snap(y + dy)]
         else:
-            dx, dy = self._snap(tx - d["start"][0]), self._snap(ty - d["start"][1])
+            dx, dy = self._snap(dx), self._snap(dy)
             quad   = {k: [x + dx, y + dy] for k, (x, y) in quad.items()}
         obj["quad"] = quad
         self._update_bbox(obj)
-        if obj is self.face and not obj.get("size"):
+        self._follow(obj, d["quads"])
+        face = self.face
+        if face and not face.get("size"):
             # A new piece: its flat size is the size drawn, and the logo spaces follow it.
-            fx, fy = obj["w"] / max(1, d["obj"]["w"]), obj["h"] / max(1, d["obj"]["h"])
+            fx, fy = face["w"] / max(1, d["face"][0]), face["h"] / max(1, d["face"][1])
             for name, s in d["slots"].items():
                 self.slots[name] = s | {
                     "max_w": max(1, round(s["max_w"] * fx)), "max_h": max(1, round(s["max_h"] * fy)),
@@ -611,10 +703,14 @@ class DesignerEngine:
             slot["center_y"] = round(min(max(0, slot["center_y"] + dy), h))
             if "center_x" in slot:
                 slot["center_x"] = round(min(max(0, slot["center_x"] + dx), w))
+        elif self.corner:
+            x, y = self.quad_of(self.current)[self.corner]
+            self._set_corner(self.current, self.corner, [x + dx, y + dy])
         else:
-            obj = self.current
+            obj, before = self.current, self._quads()
             obj["quad"] = {k: [x + dx, y + dy] for k, (x, y) in self.quad_of(obj).items()}
             self._update_bbox(obj)
+            self._follow(obj, before)
         self.redraw()
         self._on_change()
 
@@ -647,7 +743,7 @@ class DesignerEngine:
                     "w": s["width"], "h": s["height"],
                 })
         self.objects  = objects
-        self.selected = None
+        self.selected = self.corner = None
         self.slots    = {}
         spine = self.find("spine")
         self.has_spine = spine is not None
@@ -712,11 +808,19 @@ class DesignerEngine:
             out["plastic_color"] = extras["plastic_color"]
         if extras.get("spine_darken", 180) != 180:
             out["spine_darken"] = extras["spine_darken"]
+        if extras.get("cover_shape") in ("rounded", "disc"):
+            key = {"rounded": "radius", "disc": "hole"}[extras["cover_shape"]]
+            out["cover_shape"] = {"kind": extras["cover_shape"], key: round(extras[f"cover_{key}"] / 100, 4)}
         if extras.get("description"):
             out["description"] = extras["description"]
         if extras.get("author") and extras["author"] != "box3d":
             out["author"] = extras["author"]
         return out
+
+
+def _plane_of(obj: dict) -> Plane:
+    quad = DesignerEngine.quad_of(obj)
+    return Plane([quad[k] for k in CORNERS], *DesignerEngine.flat_size(obj))
 
 
 def default_slots(w: float, h: float) -> dict[str, dict]:

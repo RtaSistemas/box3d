@@ -41,7 +41,7 @@ profiles/
 │   └── my-cart/
 │       ├── profile.json      position of the label
 │       ├── template.png      picture of the empty cartridge
-│       ├── cover_mask.png    shape of the art (optional)
+│       ├── cover_mask.png    special shape of the art (optional)
 │       └── light.png         reflections on the plastic (optional)
 └── discs/
     └── my-disc/              the same files as a cartridge
@@ -215,6 +215,7 @@ Each corner is `[x, y]`. The point `[0, 0]` is the top left corner of the templa
 | `spine_darken` | Dark layer on the spine, 0 to 255 | 180 |
 | `spine_color` | Plain color for the spine, for example `"#ee2016"` | Blurred cover |
 | `plastic_color` | Color of the plastic of a case or a cartridge, for example `"#c02020"` | Colors of `template.png` |
+| `cover_shape` | Round corners or a disc. Refer to [Shape of the cover](#shape-of-the-cover) | Straight, or `cover_mask.png` |
 | `spine_layout` | The three logo spaces | Default spaces |
 | `cover_logo` | Space for the game logo on a label or a disc | Always the cover |
 | `cover_top`, `cover_bottom` | Spaces for the top and bottom logos on a label or a disc | Default spaces |
@@ -230,26 +231,36 @@ Values in each logo space:
 
 `logo_alpha` is one value for the three logos of a spine, from 0.0 (not visible) to 1.0. The default is 0.85.
 
-### Boxes with a curve
+### Shape of the cover
 
-A box can also have a **`cover_mask.png`**. It has the size of the template. The cover and the spine are visible only
-where the mask is white. The profile `neogeo` uses it for the curved ends of its round spine.
+The Designer writes the shape in one of two ways:
+
+- **`cover_shape`**, for the two usual shapes. The numbers are fractions: 0.05 is 5 %.
+
+  | Shape | Value |
+  |---|---|
+  | Round corners | `{ "kind": "rounded", "radius": 0.05 }`. The radius is a part of the width of the cover, 0.5 maximum |
+  | Disc | `{ "kind": "disc", "hole": 0.125 }`. The hole is a part of the diameter of the disc. Not for a box |
+
+- **`cover_mask.png`**, for all other shapes. It has the size of the template. The cover and the spine are visible only where
+  the mask is white. The profile `neogeo` uses it for the curved ends of its round spine.
+
+If a profile has the two, box3d uses `cover_shape`. Versions 3.2.0 and older do not know `cover_shape`: they show the cover
+with straight sides.
 
 ### Cartridges
 
 A cartridge has no `spine` and no `spine_quad`. In the Designer, do not add a spine.
 
-- **`cover_mask.png`** gives the label its shape. It has the size of the template.
-  The cover is visible where the mask is white. It is not visible where the mask is black.
+- `cover_shape` or `cover_mask.png` gives the label its shape. The included cartridges have a mask.
 - In `template.png`, make the area of the label black and opaque.
 - **`cover_logo`** is the space for the marquee or the title on the blurred cover.
-- You can change the mask only outside the Designer. The Designer keeps it.
 
 ### Discs
 
 A disc has the same files as a cartridge, but its folder is in `profiles/discs/`.
 
-- **`cover_mask.png`** is white where the picture is printed. The ring in the center and the edge are black.
+- `cover_shape` or `cover_mask.png` tells where the picture is printed. The ring in the center and the edge have no picture.
 - In `template.png`, the hole is transparent. The clear ring is partly transparent.
 - **`cover_logo`** is the space for the marquee, above the ring.
 - `spine_darken` is the dark layer on the blurred cover. `plastic_color` is the color of the ring.

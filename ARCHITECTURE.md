@@ -42,7 +42,8 @@ Each layer has one task:
 - **`engine/`** draws. Its functions receive images and return new images. They do not change their arguments,
   and they do not know files.
 
-A layer does not call a layer above it. `engine/` uses only the data types of `core/models.py`. The GUI uses four small
+A layer does not call a layer above it. `engine/` uses only the data types of `core/models.py`. The drawing of the Designer
+uses the lines of `engine/shape.py`, so it shows the same shape as the finished box. The GUI uses four small
 modules of `cli/`, because the first start, the search for ImageMagick, its report and the search for logos are the same
 for the two programs.
 
@@ -89,6 +90,7 @@ flowchart TD
     pipeline --> meas["measure.py<br/>cover check"]
     compositor --> spine["spine_builder.py<br/>spine and label"]
     compositor --> persp["perspective.py"]
+    pipeline --> shape["shape.py<br/>shape of the cover"] --> blend
     compositor --> title["title.py"]
     compositor --> ground["ground.py<br/>shadow, reflection"]
     mix & pad --> pieces["pieces.py<br/>size and shadow of a piece"]
@@ -109,7 +111,7 @@ The diagram shows only the main arrows. All modules of `engine/` use `blending.p
 | `cli/utils.py` | Finds the logos of a profile, and reads an RGB value |
 | `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `Gamepad`, `CoverResult`, `RenderSummary` |
 | `core/registry.py` | Finds the profiles and the gamepads, and examines each `profile.json` and `gamepad.json` |
-| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, archive of a subfolder, and all reads and writes of images |
+| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, archive of a subfolder, preparation of the images of the user, and all reads and writes of images |
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/setups.py` | The actions of the buttons: reads and writes the text of `setups.csv` and `hotkeys.csv` |
 | `core/triage.py` | Contains the limits of the cover check |
@@ -117,6 +119,7 @@ The diagram shows only the main arrows. All modules of `engine/` use `blending.p
 | `engine/spine_builder.py` | `build_spine()` draws the flat spine. `build_label()` draws the label of a cartridge or the face of a disc |
 | `engine/perspective.py` | `warp()` puts a flat image on four points |
 | `engine/blending.py` | `screen_over()` puts the template on the box. `paint_plastic()` gives a gray template its color. `soft_blur()` is the blur of the spine, the label and the shadows |
+| `engine/shape.py` | `shape_mask()` draws round corners or a disc for the cover. `cut_faces()` makes holes in a template. `outlines()` gives the lines to the Designer |
 | `engine/title.py` | `render_title()` draws the game title |
 | `engine/ground.py` | `add_ground()` draws the shadow and the reflection |
 | `engine/mix.py` | `compose_mix()` puts the finished pieces of one game on one picture |
@@ -149,7 +152,7 @@ flowchart TD
     GROUND --> BOX[/Finished box/]
 ```
 
-A cartridge and a disc have no spine. `--art` selects what they show, and `cover_mask.png` cuts it to its shape:
+A cartridge and a disc have no spine. `--art` selects what they show, and `cover_shape` or `cover_mask.png` cuts it to its shape:
 
 ```mermaid
 flowchart TD
@@ -158,7 +161,7 @@ flowchart TD
     HAS -- No --> LOGO
     ART -- logo --> LOGO["Blurred cover with the marquee or the title<br/>build_label()"] --> FIXED
     ART -- cover --> COVER[The cover] --> FIXED["Top and bottom logos<br/>build_cover_logos()"]
-    FIXED --> MASK["Perspective, then cover_mask.png"]
+    FIXED --> MASK["Perspective, then the shape<br/>shape_mask() or cover_mask.png"]
     MASK --> SCREEN["Template, as for a box"]
 ```
 
@@ -375,6 +378,7 @@ classDiagram
         spine_source, spine_source_frac
         spine_color, spine_darken
         plastic_color
+        cover_shape
     }
     class Quad {
         tl, tr, br, bl

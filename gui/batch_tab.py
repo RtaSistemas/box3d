@@ -331,7 +331,7 @@ class BatchTab:
         if self._rendering:
             return
         if self._control.archiving:
-            messagebox.showinfo("Info", "The Control tab archives a subfolder. Wait until this work is complete.")
+            messagebox.showinfo("Info", "The Control tab changes your files. Wait until this work is complete.")
             return
         try:
             pipeline = self._build_pipeline(only)

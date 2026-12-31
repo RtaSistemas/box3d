@@ -19,26 +19,6 @@ from typing import Literal, get_args
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Rect:
-    """Axis-aligned bounding rectangle in template pixel coordinates."""
-    x:      int
-    y:      int
-    width:  int
-    height: int
-
-    @property
-    def x2(self) -> int:
-        return self.x + self.width
-
-    @property
-    def y2(self) -> int:
-        return self.y + self.height
-
-    def as_tuple(self) -> tuple[int, int, int, int]:
-        return (self.x, self.y, self.x2, self.y2)
-
-
-@dataclass(frozen=True)
 class Quad:
     """
     Four corner points (clockwise: TL → TR → BR → BL) in template
@@ -86,6 +66,8 @@ class LogoSlot:
 # ---------------------------------------------------------------------------
 
 # Logo on a label or a disc → its space in ``profile.json`` and in ``ProfileGeometry``.
+MAX_DIM = 8192   # px, width or height: a larger picture can use all the memory
+
 COVER_SLOTS = {"top": "cover_top", "game": "cover_logo", "bottom": "cover_bottom"}
 
 
@@ -98,6 +80,7 @@ def default_cover_slot(name: str, w: int, h: int) -> LogoSlot:
 SpineSource = Literal["left", "right", "center"]
 CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
+ShapeKind   = Literal["rounded", "disc"]
 
 # Width and height of the finished picture, in percent; the first is the default.
 OUTPUT_SIZES: tuple[int, ...] = (100, 75, 50, 25)
@@ -106,6 +89,22 @@ OUTPUT_SIZES: tuple[int, ...] = (100, 75, 50, 25)
 def _check_color(label: str, color: str | None) -> None:
     if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
         raise ValueError(f"{label}={color!r} is not a #rrggbb color")
+
+
+@dataclass(frozen=True)
+class CoverShape:
+    """A cover that is not a plain rectangle.  The numbers are fractions, so they fit any size."""
+    kind:   ShapeKind
+    radius: float = 0.0   # rounded: radius of the corners ÷ width of the cover
+    hole:   float = 0.0   # disc: diameter of the hole ÷ diameter of the disc
+
+    def __post_init__(self) -> None:
+        if self.kind not in get_args(ShapeKind):
+            raise ValueError(f"cover_shape: {self.kind!r} is not one of {', '.join(get_args(ShapeKind))}")
+        if self.kind == "rounded" and not 0 < self.radius <= .5:
+            raise ValueError(f"cover_shape: radius={self.radius} is out of bounds (0, 0.5]")
+        if not 0 <= self.hole < 1:
+            raise ValueError(f"cover_shape: hole={self.hole} is out of bounds [0, 1)")
 
 
 @dataclass(frozen=True)
@@ -159,6 +158,9 @@ class ProfileGeometry:
     cover_top:         LogoSlot | None = None
     cover_bottom:      LogoSlot | None = None
 
+    # Round corners or a disc.  None = cover_mask.png, or else the plain shape of the quad.
+    cover_shape:       CoverShape | None = None
+
     def __post_init__(self):
         """Reject values that would exhaust the memory or fail on every cover."""
         for label, w, h in (("template", self.template_w, self.template_h),
@@ -172,15 +174,14 @@ class ProfileGeometry:
                                     ("cover_fit",    self.cover_fit,    get_args(CoverFit))):
             if value not in valid:
                 raise ValueError(f"{label}={value!r} is not one of {', '.join(valid)}")
-        max_dim = 8192
-        if self.template_w > max_dim or self.template_h > max_dim:
+        if self.template_w > MAX_DIM or self.template_h > MAX_DIM:
             raise ValueError(
                 f"Template resolution {self.template_w}x{self.template_h} "
-                f"exceeds hard limit of {max_dim}px."
+                f"exceeds hard limit of {MAX_DIM}px."
             )
-        if self.spine_w > max_dim or self.spine_h > max_dim:
+        if self.spine_w > MAX_DIM or self.spine_h > MAX_DIM:
             raise ValueError("Spine resolution exceeds hard limit.")
-        if self.cover_w > max_dim or self.cover_h > max_dim:
+        if self.cover_w > MAX_DIM or self.cover_h > MAX_DIM:
             raise ValueError("Cover resolution exceeds hard limit.")
         for label, quad in (("spine", self.spine_quad), ("cover", self.cover_quad)):
             if quad is not None and not quad.is_convex:
@@ -191,13 +192,15 @@ class ProfileGeometry:
             raise ValueError(f"real_height={self.real_height} is out of bounds [5, 2000] mm")
         for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
             _check_color(label, color)
+        if self.cover_shape and self.cover_shape.kind == "disc" and self.spine_quad is not None:
+            raise ValueError("cover_shape: a box cannot be a disc")
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
         for key in COVER_SLOTS.values():
             if (slot := getattr(self, key)) is None:
                 continue
-            if slot.max_w < 1 or slot.max_h < 1:
-                raise ValueError(f"{key}: max_w and max_h must be positive")
+            if not (1 <= slot.max_w <= MAX_DIM and 1 <= slot.max_h <= MAX_DIM):
+                raise ValueError(f"{key}: max_w and max_h must be from 1 to {MAX_DIM}")
             for axis, value, size in (("center_x", slot.center_x, self.cover_w), ("center_y", slot.center_y, self.cover_h)):
                 if value is not None and not 0 <= value <= size:
                     raise ValueError(f"{key}: {axis}={value} is outside the cover (0 to {size})")
@@ -238,7 +241,7 @@ class Profile:
 
     @property
     def mask_path(self) -> Path:
-        """Optional: white where the cover shows, black where it does not."""
+        """Optional: white where the cover shows, black where it does not.  Not used with a ``cover_shape``."""
         return self.root / "cover_mask.png"
 
     @property
@@ -422,19 +425,6 @@ class RenderSummary:
     errors:          list[str]   # "<stem>: <message>" per failed cover
     breaker_tripped: bool = False
 
-    def to_dict(self) -> dict:
-        """Serialize to a JSON-compatible dictionary."""
-        return {
-            "total":           self.total,
-            "succeeded":       self.succeeded,
-            "skipped":         self.skipped,
-            "failed":          self.failed,
-            "dry":             self.dry,
-            "elapsed_time":    round(self.elapsed_time, 3),
-            "breaker_tripped": self.breaker_tripped,
-            "errors":          self.errors,
-        }
-
 
 # ---------------------------------------------------------------------------
 # Archive of a subfolder
@@ -483,3 +473,64 @@ class ArchiveReport:
     size:     int
     deleted:  int
     problems: list[str]   # files that could not be deleted
+
+
+# ---------------------------------------------------------------------------
+# Preparation of the images of the user
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Crop:
+    """What to cut off each side of an image, in percent of its width or height."""
+    left:   float = 0
+    top:    float = 0
+    right:  float = 0
+    bottom: float = 0
+
+    def __post_init__(self) -> None:
+        if not all(0 <= side <= 90 for side in (self.left, self.top, self.right, self.bottom)):
+            raise ValueError("Each side of the crop must be a number from 0 to 90 %.")
+        if self.left + self.right > 90 or self.top + self.bottom > 90:
+            raise ValueError("The crop must keep 10 % of the image or more.")
+
+    def __bool__(self) -> bool:
+        return any((self.left, self.top, self.right, self.bottom))
+
+    def box(self, width: int, height: int) -> tuple[int, int, int, int]:
+        """The part that stays of an image of this size: left, top, right and bottom, in pixels."""
+        x0, y0 = round(width * self.left / 100), round(height * self.top / 100)
+        return (x0, y0, max(x0 + 1, width - round(width * self.right / 100)),
+                max(y0 + 1, height - round(height * self.bottom / 100)))
+
+
+@dataclass(frozen=True)
+class PrepareOptions:
+    convert: bool = True      # to WebP
+    crop:    Crop = Crop()
+
+
+@dataclass(frozen=True)
+class PreparePlan:
+    """The images of one folder, before they change."""
+    folder: Path
+    files:  dict[Path, int]      # that can change → size in bytes
+    linked: tuple[Path, ...]     # behind a link: they belong to a different program and never change
+    twins:  tuple[Path, ...]     # two files with one name, for example a.png and a.webp: they stay too
+
+    @property
+    def size(self) -> int:
+        return sum(self.files.values())
+
+    def chosen(self, options: PrepareOptions) -> list[Path]:
+        """The files that *options* change."""
+        return [path for path in self.files if options.crop or options.convert and path.suffix.lower() != ".webp"]
+
+
+@dataclass(frozen=True)
+class PrepareReport:
+    changed:  int
+    kept:     int         # WebP does not make them smaller
+    before:   int         # bytes of the changed files
+    after:    int
+    problems: list[str]   # files that stay as they were, and why
+    stopped:  bool

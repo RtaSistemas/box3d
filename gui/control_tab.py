@@ -31,11 +31,12 @@ from cli.bootstrap import _DATA, _PROFILES          # noqa: E402
 from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic  # noqa: E402
 from cli.utils import auto_logo as _auto_logo        # noqa: E402
 from core.models import (                            # noqa: E402
-    WARP_KERNELS, ArchivePlan, ArchiveReport, CoverResult, Gamepad, Profile, RenderOptions, RenderSummary,
+    WARP_KERNELS, ArchivePlan, ArchiveReport, CoverResult, Gamepad, PrepareOptions, PreparePlan, PrepareReport, Profile,
+    RenderOptions, RenderSummary,
 )
 from core.pipeline import (                          # noqa: E402
-    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, make_archive, plan_archive, profile_logo,
-    render_thumbnail, save_profile_logo, scan_covers, subfolders,
+    GamepadPipeline, MixPipeline, RenderPipeline, check_covers, make_archive, plan_archive, prepare_images,
+    profile_logo, render_thumbnail, save_profile_logo, scan_covers, subfolders,
 )
 from core.registry import ProfileRegistry            # noqa: E402
 from engine.perspective import get_backend_label     # noqa: E402
@@ -48,6 +49,7 @@ from .constants import (                             # noqa: E402
 from .forms import MISSING_CHOICES, SIZES, Form, size_percent       # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
 from .jobs import in_background                      # noqa: E402
+from .prepare_question import PrepareQuestion        # noqa: E402
 from .profile_picker import ProfilePicker            # noqa: E402
 from .widgets import (                               # noqa: E402
     ArchiveQuestion, Choice, ColorField, CoverList, PreviewPane, ReplaceQuestion, ValueSlider, browse_folder,
@@ -161,7 +163,7 @@ class ControlTab:
         self._subfolder_var = text(value=_ALL_COVERS)
         self._subfolder_boxes: list[ctk.CTkComboBox] = []       # one in each tab
         self.others_busy: list[Callable[[], bool]]   = []       # the other tabs that make pictures
-        self.archiving     = False                              # the files of a subfolder go away
+        self.archiving     = False                              # files of the user go away: an archive or new images
 
         self._format_var      = text(value="webp")
         self._size_var        = text(value=SIZES[0])
@@ -220,6 +222,10 @@ class ControlTab:
         ]:
             kind = next((f.kind for f in self._forms.values() if f.output is var), "")
             self._path_rows[label + kind] = path_row(paths, label, var, browse)
+        line = row(paths)
+        line.pack(side="bottom")   # the lines above change with the type
+        self._btn_prepare = button(line, "Prepare images…", self._ask_prepare, height=26)
+        self._btn_prepare.pack(side="right")
 
         self._subfolder_card = section(left, "Subfolder")
         line = row(self._subfolder_card)
@@ -1034,6 +1040,7 @@ class ControlTab:
         self._cancel_event.clear()
         self._btn_check.configure(state="disabled")
         self._btn_copy.configure(state="disabled")
+        self._btn_prepare.configure(state="disabled")
         set_active(self._subfolder_card, False)
         self._preview.allow_render(False)
         self._on_status(status, _WARN)
@@ -1043,6 +1050,7 @@ class ControlTab:
         self._rendering = self.archiving = False
         self._btn_check.configure(state="normal")
         self._btn_copy.configure(state="normal")
+        self._btn_prepare.configure(state="normal")
         self._show_subfolders([name for name in self._subfolder_boxes[0].cget("values") if name != _ALL_COVERS])
         self._preview.allow_render(True)
         self._bar.show_start()
@@ -1151,11 +1159,61 @@ class ControlTab:
         self._failed = {}   # the covers can be gone
         self._start_scan()
 
+    # ── Prepare ──────────────────────────────────────────────────────────────
+
+    def _ask_prepare(self) -> None:
+        """Convert or crop the covers, the marquees or the spines, after a question."""
+        if not self._may_archive():
+            return
+        folders = {name: Path(text) for name, var in (
+            ("Covers", self._covers_var), ("Marquees", self._marquees_var), ("Spines", self._art_vars["box"]))
+            if (text := var.get().strip())}
+        if folders and (answer := PrepareQuestion(self._parent, folders, self.subfolder, _DATA).answer()):
+            if self._may_archive():
+                self._start_prepare(*answer)
+
+    def _start_prepare(self, plan: PreparePlan, options: PrepareOptions) -> None:
+        self.archiving = True
+        self._set_busy("● PREPARING")
+        self._bar.offer_retry(0)
+        self._log(f"▶  Prepare {len(plan.chosen(options))} images: {plan.folder / self.subfolder}")
+        threading.Thread(target=self._run_prepare, args=(plan, options)).start()
+        self._parent.after(100, self._poll_queue)
+
+    def _run_prepare(self, plan: PreparePlan, options: PrepareOptions) -> None:
+        try:
+            report = prepare_images(plan, options, stop_event=self._cancel_event,
+                                    on_progress=lambda done, total: self._queue.put(
+                                        {"type": "check_progress", "done": done, "total": total}))
+        except Exception as exc:
+            self._queue.put({"type": "fatal", "message": str(exc)})
+            return
+        self._queue.put({"type": "prepared", "report": report})
+
+    def _show_prepared(self, report: PrepareReport) -> None:
+        self._set_idle()
+        ready = f"{report.changed} images ready: {megabytes(report.before)} before, {megabytes(report.after)} now"
+        self._bar.head.configure(text="Prepare cancelled" if report.stopped else "Images ready")
+        self._bar.note.configure(text=ready)
+        self._log(f"✔  {ready}")
+        if report.kept:
+            self._log(f"⊘  Not changed, because WebP is not smaller: {report.kept}")
+        for problem in report.problems:
+            self._log(f"✘  Not changed: {problem}", "error")
+        if report.stopped:
+            self._log("Cancelled. The other images did not change.", "warn")
+            self._on_status("● CANCELLED", _WARN)
+        else:
+            self._bar.fill()
+            self._on_status("● DONE (ERRORS)" if report.problems else "● DONE", _ERROR if report.problems else _OK)
+        self._bar.offer_retry(len(self._failed))
+        self._start_scan()
+
     # ── Progress ─────────────────────────────────────────────────────────────
 
     @property
     def busy(self) -> bool:
-        """True during a render, a check or an archive."""
+        """True during a render, a check, an archive or the preparation of images."""
         return self._rendering
 
     def stop(self) -> None:
@@ -1197,6 +1255,8 @@ class ControlTab:
             self._show_check(event["report"])
         elif etype == "archived":
             self._show_archive(event["plan"], event["report"])
+        elif etype == "prepared":
+            self._show_prepared(event["report"])
         elif etype in ("done", "cancelled"):
             self._show_summary(event["reports"], cancelled=etype == "cancelled")
         elif etype == "fatal":

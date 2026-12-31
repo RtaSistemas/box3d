@@ -25,8 +25,8 @@ from cli.diagnostics import imagemagick_error, write_imagemagick_diagnostic
 from cli.imagemagick import ensure_imagemagick
 from cli.utils import auto_logo as _auto_logo, parse_rgb_str
 from core.models   import (
-    ART_MODES, CoverResult, GamepadOptions, MISSING_LOGO, MixOptions, OUTPUT_SIZES, Profile, RenderOptions, RenderSummary,
-    WARP_KERNELS,
+    ART_MODES, Crop, CoverResult, GamepadOptions, MISSING_LOGO, MixOptions, OUTPUT_SIZES, PrepareOptions, Profile,
+    RenderOptions, RenderSummary, WARP_KERNELS,
 )
 from core.registry import ProfileRegistry, ProfileError
 from core.version  import __version__
@@ -54,6 +54,15 @@ def _workers_type(value: str) -> int:
     return n
 
 
+def _crop(value: str) -> Crop:
+    try:
+        left, top, right, bottom = (float(side) for side in value.split(","))
+        return Crop(left, top, right, bottom)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"'{value}' is not four numbers with commas between them, or it cuts off "
+                                         f"too much. Example: 3.3,3.5,3.3,3.5") from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="box3d",
@@ -68,6 +77,7 @@ Examples:
   box3d gamepad --controller xbox360 --system "Super Nintendo" --cartridge snes-cart
   box3d render -p snes --subfolder snes
   box3d check -p mvs
+  box3d prepare --folder covers --subfolder snes
   box3d archive --subfolder snes
   box3d profiles list
 
@@ -251,6 +261,25 @@ The program with windows is box3d-gui. It also has the profile editor.
     check_p.add_argument("--copy-small", type=Path, metavar="DIR",
                          help="Copy the small covers to DIR. Then you can enlarge them with a different program. "
                               "Files that are already in DIR do not change")
+
+    # --- Prepare ---
+    prepare_p = subparsers.add_parser(
+        "prepare", help="Make your images smaller: convert them to WebP, and cut the same part off all of them")
+    prepare_p.add_argument("--folder", choices=("covers", "marquees", "spines"), required=True,
+                           help="Which images to change")
+    prepare_p.add_argument("--subfolder", metavar="NAME", default="",
+                           help="Only the images in this subfolder of the folder, for example snes")
+    prepare_p.add_argument("--inputs", type=Path, metavar="DIR", default=_DATA / "inputs",
+                           help="Folder with covers, marquees and spines (default: data/inputs)")
+    prepare_p.add_argument("--crop", type=_crop, metavar="L,T,R,B", default=Crop(),
+                           help="Percent to cut off the left, the top, the right and the bottom of each image, "
+                                "for example 3.3,3.5,3.3,3.5")
+    prepare_p.add_argument("--no-convert", action="store_true",
+                           help="Only crop: each file keeps its format")
+    prepare_p.add_argument("--workers", "-w", type=_workers_type, default=4, metavar="N|auto",
+                           help="Number of images at the same time (default: 4)")
+    prepare_p.add_argument("--yes", action="store_true",
+                           help="Replace the files. Without this option, the command only shows what it finds")
 
     # --- Archive ---
     archive_p = subparsers.add_parser(
@@ -674,6 +703,41 @@ def cmd_check(args: argparse.Namespace, registry: ProfileRegistry) -> int:
     return 0 if report.clean else 1
 
 
+def cmd_prepare(args: argparse.Namespace) -> int:
+    from core.pipeline import plan_prepare, prepare_images
+
+    options = PrepareOptions(convert=not args.no_convert, crop=args.crop)
+    if not options.convert and not options.crop:
+        log.error("--no-convert needs --crop: there is nothing to do")
+        return 1
+    try:
+        plan = plan_prepare(args.inputs / args.folder, args.subfolder)
+    except (OSError, ValueError) as exc:
+        log.error("%s", exc)
+        return 1
+    chosen = plan.chosen(options)
+    print(f"  Images in {plan.folder / args.subfolder}: {len(plan.files)}, {plan.size / 1e6:.1f} MB\n"
+          f"  To change: {len(chosen)}")
+    if plan.linked:
+        print(f"  Behind a link, not changed: {len(plan.linked)}")
+    if plan.twins:
+        print(f"  Two files with the same name, not changed: {', '.join(p.name for p in plan.twins)}")
+    if not chosen:
+        print("There is nothing to do.")
+        return 0
+    if not args.yes:
+        print("Nothing changed. To replace these files, add --yes. You cannot undo it.")
+        return 0
+    report = prepare_images(plan, options, args.workers, on_progress=lambda done, total: print(
+        f"\r  Prepare: {done}/{total}", end="" if done < total else "\n", file=sys.stderr, flush=True))
+    print(f"Ready: {report.changed} file(s), {report.before / 1e6:.1f} MB before, {report.after / 1e6:.1f} MB now")
+    if report.kept:
+        print(f"Not changed, because WebP is not smaller: {report.kept}")
+    for problem in report.problems:
+        log.error("Not changed: %s", problem)
+    return 1 if report.problems else 0
+
+
 def cmd_archive(args: argparse.Namespace) -> int:
     from core.pipeline import make_archive, plan_archive
 
@@ -769,7 +833,7 @@ def main() -> None:
         sys.exit(0)
 
     _setup_logging(args.verbose, args.log_file)
-    _check_imagemagick(required=args.command in ("render", "mix", "gamepad", "check", "archive")
+    _check_imagemagick(required=args.command in ("render", "mix", "gamepad", "check", "prepare", "archive")
                        or getattr(args, "profiles_cmd", None) == "validate")
 
     registry = None
@@ -791,6 +855,9 @@ def main() -> None:
 
     elif args.command == "check":
         sys.exit(cmd_check(args, registry))
+
+    elif args.command == "prepare":
+        sys.exit(cmd_prepare(args))
 
     elif args.command == "archive":
         sys.exit(cmd_archive(args))

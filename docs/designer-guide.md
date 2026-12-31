@@ -36,7 +36,8 @@ A profile is a picture of an empty box, and the position of its parts:
 | Game logo | Blue | Space for the logo or the title of each game |
 | Bottom logo | Blue | Space for a second logo that is the same on all boxes |
 
-The Designer sets the position of these parts. It does not draw the box: you make the picture in a different program.
+The Designer sets the position and the shape of these parts. It does not draw the box: you make the picture in a
+different program, or you use a photo.
 The logo files are not a part of the Designer. You add them in the **Control** tab.
 
 A profile is a folder. The [profile guide](profiles.md) describes its files, for persons who want to change them with a
@@ -59,7 +60,7 @@ You need a picture of the empty box, the empty cartridge or the empty disc:
 | Transparent | Good. The cover is visible |
 | Black | Good. The light of the template stays on the cover |
 | Partly transparent | Good for light and reflections |
-| White | Wrong. The white area hides the cover |
+| White, or a photo with a cover on it | The area hides the cover. Click **Cut out the cover**: refer to [Use a photo](#use-a-photo) |
 
 ---
 
@@ -115,13 +116,19 @@ To move the full shape, drag it in the middle.
 
 ### Step 4: Make the corners exact
 
-1. Turn the mouse wheel to go nearer to a corner.
-2. Hold the space bar and drag to move the view.
+1. Click a corner. Its square becomes white, and a magnifier shows the pixels around it. The circle is the corner.
+2. Press the arrow keys to move only this corner, 1 pixel each time. With Shift, it moves 10 pixels.
 3. Put the corner a little below the frame of the box. Then there is no gap.
+4. Click the middle of the part to close the magnifier. The arrow keys then move the full part.
+
+![The magnifier beside the selected corner](images/gui-designer-lens.webp)
+
+You can also make the drawing larger: turn the mouse wheel, and hold the space bar and drag to move the view.
+At 200 % and more, there is no magnifier, because the drawing is large enough.
 
 ![The drawing is larger, and the corner is exactly on the frame](images/gui-designer-zoom.webp)
 
-You can also type the position in **Corners**, or press the arrow keys to move the selected part.
+You can also type the position in **Corners**.
 
 If the finished box shows the message **two corners of the cover are in the wrong place**, two corners changed places.
 Click **Undo** and try again.
@@ -130,10 +137,27 @@ Click **Undo** and try again.
 
 ### Step 5: Put the spine in position
 
-Click **+ Spine** and drag its four corners to the side of the box. The right side of the spine touches the left side of
-the cover.
+Click **+ Spine**. The spine appears beside the cover and touches it. Drag its two corners on the left side to the box.
+
+The two parts are a group. If you move a corner between them, the corner of the other part moves too.
+Refer to [Corners](#corners).
 
 ![The cover and the spine are in position](images/gui-designer-spine.webp)
+
+### Use a photo
+
+A photo of a box is not transparent. Thus it hides the cover and the spine, or the two pictures mix. Do this after step 5,
+when the two parts are in position:
+
+1. If the real cover has round corners, select its [shape](#shape-of-the-cover) first.
+2. Click **Cut out the cover and the spine**. box3d makes holes in the template with the shape of these parts.
+3. Look at the finished box. If a part is not in the correct position, click **Undo**, move it, and click the button again.
+
+![A photo of a box before and after the button](images/gui-designer-cut.webp)
+
+- The holes are a little smaller than the parts, so a thin edge of the photo stays and there is no gap.
+- The light on the front of the photo goes away with the hole.
+- The background around the box must be transparent before you load the photo. The Designer cannot remove it.
 
 ### Step 6: Put the logos in position
 
@@ -189,24 +213,34 @@ box3d copies the files to the profile. The game logo comes from the folder with 
 
 ### Disc
 
-A disc works in the same way. The cover is a square around the disc.
+A disc works in the same way. The cover is a square around the disc, and **Shape of the cover** is on **Disc**: box3d cuts
+the cover to a circle with a hole. Enter the size of the hole in **Hole**.
 
 ![A disc: the game logo is above the hole](images/gui-designer-disc.webp)
 
 In the picture of the disc, the hole is transparent.
 
-### Round labels and discs
+### Shape of the cover
 
-The four corners make a shape with straight sides. For round corners or a disc, the profile needs one more picture,
-`cover_mask.png`:
+The four corners make a shape with straight sides. Select the cover, then a different shape in **Shape of the cover**:
+
+| Shape | Use it for | Number |
+|---|---|---|
+| **Straight** | Most boxes | |
+| **Rounded** | Labels, and boxes with round corners | **Radius** of the corners, in % of the width of the cover |
+| **Disc** | Discs. Not for a box | **Hole**, in % of the diameter of the disc. 0 is no hole. The hole of a CD is 12.5 % |
+| **Image** | All other shapes | A picture, refer to the steps below |
+
+On a box, only the two corners on the right side become round. The other two touch the spine.
+
+For a special shape, for example the label of a Super Nintendo cartridge:
 
 1. In a drawing program, make a picture with the size of the template.
-2. Paint the area where the cover shows white. Paint all other areas black.
-3. Save the profile in the Designer.
-4. Copy `cover_mask.png` to the folder of the profile.
-5. In the **Control** tab, click **Change**, then **↻ Reload**.
+2. Paint the area where the cover shows white. Paint all other areas black. On a box, the area of the spine is also white.
+3. Click **Image** and select the picture. To use a different one, click **Choose…**.
 
-The Designer keeps this file when you save the profile again.
+box3d saves this picture as `cover_mask.png` in the folder of the profile. If you select a different shape and save, box3d
+removes it. The other shapes need no picture: they are numbers in `profile.json`.
 
 ---
 
@@ -217,7 +251,7 @@ This is the fastest method. You start with a profile that is almost correct.
 1. Click **Open…** and select a profile. The boxes, the cartridges and the discs are in three groups.
 2. Enter a new name in **Name**. Thus the initial profile does not change.
 3. Change what you want, for example the color in **Plastic**.
-4. Click **Save**. box3d also copies the logos, `cover_mask.png` and `light.png` to the new profile.
+4. Click **Save**. box3d also copies the logos and `light.png` to the new profile.
 
 ![A copy of the DVD case with green plastic](images/gui-designer-copy.webp)
 
@@ -248,6 +282,7 @@ On the page of **Open…**, **↻ Reload** reads the profiles folder again. **Cl
 | Text | The size of the picture in pixels |
 | **Load image…** | Loads the picture of the empty box. PNG is the best format |
 | **Fix alpha** | Makes the edges of the transparent parts smooth |
+| **Cut out the cover**, **Cut out the cover and the spine** | Makes holes in the picture where these parts show. Refer to [Use a photo](#use-a-photo) |
 
 ### Objects
 
@@ -302,8 +337,21 @@ If you select a logo space, these fields show the values of its spine or cover.
 ### Corners
 
 Two numbers for each corner: the distance from the left side and from the top of the template, in pixels.
+The numbers of the selected corner have a blue frame.
 
-![The numbers of the selected cover](images/gui-designer-numbers.webp)
+![The numbers of the selected corner, and the switch for the group](images/gui-designer-numbers.webp)
+
+**Group the cover and the spine** shows when the box has the two parts. It is only for your work in the drawing: they stay
+two parts, and the profile does not change.
+
+- **On**: if you move one part, the other part moves with it. If you move a corner that touches the other part, the two
+  corners move together. This is true for the mouse, the arrow keys and the numbers.
+- **Off**: each part moves alone.
+
+### Shape
+
+**Shape of the cover** shows when you select the cover: **Straight**, **Rounded**, **Disc** or **Image**.
+Refer to [Shape of the cover](#shape-of-the-cover).
 
 ### Logos on the spine, on the label or on the disc
 
@@ -346,8 +394,9 @@ The contents of `profile.json`, exactly as box3d writes it. You cannot change th
 |---|---|
 | Select a part | Click it |
 | Move a part or a corner | Drag it |
-| Move the selected part 1 pixel | Arrow keys |
-| Move the selected part 10 pixels | Shift + arrow keys |
+| Select a corner | Click its square. To select the full part again, click its middle |
+| Move the selected part or corner 1 pixel | Arrow keys |
+| Move the selected part or corner 10 pixels | Shift + arrow keys |
 | Zoom | Mouse wheel |
 | Move the view | Space + drag, or drag with the middle button |
 | Remove the selected cover or spine | Delete or Backspace |
@@ -382,7 +431,8 @@ For a plastic case, make a gray template. box3d then paints it with the color in
 sufficient for all colors.
 
 - Draw the plain plastic in the gray `#a0a0a0`. Draw the shadows darker, and the lit edges lighter.
-- Put the reflections in a second picture, `light.png`: white on black, with the size of the template.
+- Put the reflections in a second picture, `light.png`: white on black, with the size of the template. If the size is
+  different, box3d does not use it.
   They stay white on all colors. This picture is optional.
 - Copy `light.png` to the folder of the profile. The Designer keeps it.
 
@@ -410,7 +460,7 @@ Before you share a profile, make sure that you can share its picture and its log
 |---|---|
 | The cover is not visible | The front of the picture is white or opaque. Make it transparent or black |
 | "two corners of the cover are in the wrong place" | Two corners changed places. Click **Undo**, or put each corner in its place |
-| There is a thin gap at the edge | Zoom in and put the corner a little below the frame |
+| There is a thin gap at the edge | Click the corner and use the arrow keys. Put it a little below the frame |
 | "A 3D box needs a spine" | Click **+ Spine**. For a design without a spine, start a new **Cartridge** or **Disc** |
 | "Load the template image first" | Click **Load image…** |
 | "already has this name" | A profile of a different type has the name. Use a different name |

@@ -15,16 +15,17 @@ import json
 import logging
 import tkinter as tk
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageOps
 
 from cli.bootstrap import _PROFILES
-from core.models import KIND_FOLDERS, Profile
+from core.models import KIND_FOLDERS, CoverShape, Profile
 from core.pipeline import (
-    profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
+    cut_template, profile_logo, render_thumbnail, save_profile, save_profile_logo, smooth_template, write_atomic,
 )
 from core.registry import ProfileError, parse_profile
 
@@ -35,7 +36,7 @@ from .constants import (
 from .designer_engine import SLOTS, DesignerEngine
 from .fonts import F, get_scale, on_scale
 from .jobs import in_background
-from .widgets import PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switches
+from .widgets import Choice, PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switch, switches
 
 log = logging.getLogger(__name__)
 
@@ -51,13 +52,16 @@ _MAX_UNDO     = 100
 _NEW = {
     "name": "my_profile", "description": "", "spine_source": "left", "cover_fit": "stretch",
     "spine_source_frac": "0.2", "cover_aspect": "", "real_height": "", "spine_color": "", "plastic_color": "",
-    "spine_darken": "180", "logo_alpha": "1.0",
+    "spine_darken": "180", "logo_alpha": "1.0", "cover_shape": "straight", "cover_radius": "5", "cover_hole": "12.5",
 }
 _NUMBERS = {
     "spine_source_frac": ("Spine fraction", float, .2), "cover_aspect": ("Cover aspect", float, None),
     "real_height": ("Real height", float, None),
     "spine_darken": ("Spine darken", int, 180), "logo_alpha": ("Logo opacity", float, .85),
+    "cover_radius": ("Corner radius", float, 5), "cover_hole": ("Hole", float, 0),
 }
+_SHAPES = {"straight": "Straight", "rounded": "Rounded", "disc": "Disc", "image": "Image"}   # of the cover
+_CORNERS = {"tl": "Top left", "tr": "Top right", "bl": "Bottom left", "br": "Bottom right"}
 
 
 class DesignerTab:
@@ -87,6 +91,7 @@ class DesignerTab:
         self._kind   = "box"                  # type of the profile: a key of KIND_FOLDERS
         self._author = ""                     # not shown; kept from an opened profile
         self._template: bytes | None = None   # contents of the image file
+        self._mask:     bytes | None = None   # picture with the shape of the cover, for "image"
         self._folder:   Path | None  = None   # of the opened profile; its logos are there
         self._replaced  = ""                  # the profile that the user agreed to replace
         self._cover: Path | None = None       # for the finished box; None = the sample
@@ -101,6 +106,7 @@ class DesignerTab:
         self._commit_timer:  str | None = None
         self._preview_running = False
         self._preview_stale   = False
+        self._drawn: tuple | None = None   # what the finished box on screen was made from
 
         parent.grid_columnconfigure(1, weight=1)
         parent.grid_rowconfigure(0, weight=1)
@@ -113,6 +119,7 @@ class DesignerTab:
 
         for var in self._form.values():
             var.trace_add("write", self._touched)
+        self._form["cover_shape"].trace_add("write", self._shape_chosen)
         top = parent.winfo_toplevel()
         for keys, action in (("<Control-z>", self.undo), ("<Control-y>", self.redo),
                              ("<Control-Z>", self.redo)):   # Z: with Shift
@@ -143,6 +150,8 @@ class DesignerTab:
         self._template_lbl = ctk.CTkLabel(card, text="", font=F(12), text_color=_DIM, height=20)
         self._template_lbl.pack(anchor="w", padx=12, pady=(6, 0))
         self._pair(card, ("Load image…", self._load_template), ("Fix alpha", self._fix_alpha))
+        self._btn_cut = button(row(card), "", self._cut_out, height=26, text_color_disabled="#4a5268")
+        self._btn_cut.pack(fill="x")
 
         card = section(left, "Objects")
         self._btn_remove = button(card.header, "Remove selected", lambda: self._engine.remove_selected(),
@@ -230,7 +239,7 @@ class DesignerTab:
 
         self._help = ctk.CTkLabel(
             mid, fg_color=_PANEL, corner_radius=10, text_color=_DIM, font=F(11), height=28,
-            text="Drag a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
+            text="Drag or click a corner or the whole piece   ·   Arrows 1 px, Shift 10 px   ·   Wheel zooms   ·   "
                  "Space + drag moves the view   ·   Delete removes   ·   Ctrl+Z / Ctrl+Y",
         )
         self._help.grid(row=2, column=0, sticky="ew", pady=(10, 0))
@@ -285,7 +294,7 @@ class DesignerTab:
     def _build_right(self, parent: ctk.CTkFrame) -> None:
         right = self._right = self._panel(parent, 2)
         self._parts = {name: ctk.CTkFrame(right, fg_color="transparent")
-                       for name in ("selected", "corners", "logos", "render", "json")}
+                       for name in ("selected", "corners", "shape", "logos", "render", "json")}
 
         card = section(self._parts["selected"], "Selected")
         self._selected_lbl = card.title
@@ -303,19 +312,39 @@ class DesignerTab:
         card = section(self._parts["corners"], "Corners")
         card.grid_columnconfigure((0, 1), weight=1)
         self._quad_vars: dict[str, dict[str, ctk.StringVar]] = {}
-        for i, (corner, text) in enumerate((("tl", "Top left"), ("tr", "Top right"),
-                                            ("bl", "Bottom left"), ("br", "Bottom right"))):
+        self._corner_entries: dict[str, list[ctk.CTkEntry]]  = {}
+        for i, (corner, text) in enumerate(_CORNERS.items()):
             cell = ctk.CTkFrame(card, fg_color="transparent")
             cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=10, pady=(3, 5))
             cell.grid_columnconfigure((0, 1), weight=1)
             ctk.CTkLabel(cell, text=text, font=F(11), text_color=_DIM, height=16).grid(
                 row=0, column=0, columnspan=2, sticky="w")
-            self._quad_vars[corner] = {}
+            self._quad_vars[corner], self._corner_entries[corner] = {}, []
             for axis in ("x", "y"):
-                var = self._quad_vars[corner][axis] = ctk.StringVar()
-                self._entry(cell, var).grid(row=1, column="xy".index(axis), sticky="ew",
-                                            padx=(0, 3) if axis == "x" else (3, 0))
+                var   = self._quad_vars[corner][axis] = ctk.StringVar()
+                entry = self._entry(cell, var)
+                entry.grid(row=1, column="xy".index(axis), sticky="ew", padx=(0, 3) if axis == "x" else (3, 0))
+                self._corner_entries[corner].append(entry)
                 var.trace_add("write", lambda *_, c=corner, a=axis: self._corner_typed(c, a))
+
+        self._group_var = ctk.BooleanVar(value=True)
+        self._group_switch = switch(card, "Group the cover and the spine", self._group_var)
+        self._group_var.trace_add(
+            "write", lambda *_: setattr(self._engine, "grouped", self._group_var.get()))
+
+        card = section(self._parts["shape"], "Shape of the cover")
+        self._shape_choice = Choice(card, self._form["cover_shape"], _SHAPES)
+        self._shape_choice.pack(fill="x", padx=10, pady=(8, 4))
+        self._shape_lines = {}   # only the one of the chosen shape shows
+        for shape, key, text, after in (("rounded", "cover_radius", "Radius", "% of the width"),
+                                        ("disc",    "cover_hole",   "Hole",   "% of the disc")):
+            line = self._shape_lines[shape] = row(card)
+            self._label(line, text, 52).pack(side="left")
+            self._entry(line, self._form[key], 60, center=True).pack(side="left")
+            self._label(line, after, 100).pack(side="left", padx=8)
+        line = self._shape_lines["image"] = row(card)
+        self._label(line, "White: the cover shows", 150).pack(side="left")
+        button(line, "Choose…", self._choose_mask, height=24).pack(side="right")
 
         card = section(self._parts["logos"], "Logos on the spine")
         self._logos_title = card.title
@@ -440,7 +469,7 @@ class DesignerTab:
         e = self._engine
         return {
             "objects": copy.deepcopy(e.objects), "slots": copy.deepcopy(e.slots),
-            "size": (e.template_w, e.template_h), "template": self._template,
+            "size": (e.template_w, e.template_h), "template": self._template, "mask": self._mask,
             "form": {key: var.get() for key, var in self._form.items()},
         }
 
@@ -455,12 +484,13 @@ class DesignerTab:
         e.objects, e.slots = copy.deepcopy(state["objects"]), copy.deepcopy(state["slots"])
         resized = (e.template_w, e.template_h) != state["size"]
         e.template_w, e.template_h = state["size"]
+        self._mask = state["mask"]
         if state["template"] is not self._template:
             self._template = state["template"]
             e.set_template(_picture(self._template))
         if resized:
             e.fit_to_screen()
-        e.select(e.selected)
+        e.select(e.selected, e.corner)
 
     def _start_history(self) -> None:
         """What is on screen now is an opened or new profile: nothing to undo or to save."""
@@ -523,6 +553,9 @@ class DesignerTab:
         self._template_lbl.configure(
             text=f"template.png  ·  {e.template_w} × {e.template_h} px" if self._template else "No image yet")
         self._show_objects()
+        if (e.shape, e.aspect) != (look := self._shape()):
+            e.shape, e.aspect = look
+            e.redraw()
         try:
             text = json.dumps(self._data(), indent=2, ensure_ascii=False)
         except ValueError as exc:
@@ -565,6 +598,9 @@ class DesignerTab:
         self._type_lbl.configure(text=KIND_TITLES[self._kind])
         self._btn_remove.configure(state="normal" if e.selected in ("cover", "spine") else "disabled")
 
+        self._btn_cut.configure(state="normal" if self._template and e.find("cover") else "disabled",
+                                text="Cut out the cover" + (" and the spine" if e.find("spine") else ""))
+        self._show_shape()
         self._show_face(e.has_spine)
         piece = e.current
         self._numbers.pack_forget()
@@ -572,25 +608,98 @@ class DesignerTab:
         if piece:
             title = piece["type"].capitalize()
             slot  = e.selected in SLOTS
-            self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {e.selected.capitalize()} logo" if slot else ""))
+            part  = f"{e.selected.capitalize()} logo" if slot else f"{_CORNERS[e.corner]} corner" if e.corner else ""
+            self._selected_lbl.configure(text=f"Selected: {title}" + (f" › {part}" if part else ""))
             self._hint.configure(text=(f"Values of the {piece['type']}. " if slot else "") + "W × H: flat, no perspective")
             self._numbers.pack(fill="x", pady=(5, 0))
         else:
             self._selected_lbl.configure(text="Selected: nothing")
             self._hint.configure(text="Click a piece in the drawing or in the list")
         self._hint.pack(anchor="w", padx=10, pady=(0, 4))
+        for corner, entries in self._corner_entries.items():
+            for entry in entries:
+                entry.configure(border_color=_ACCENT if corner == e.corner else _BORDER)
+        if e.find("cover") and e.find("spine"):
+            self._group_switch.grid(row=2, column=0, columnspan=2, sticky="w", padx=10, pady=(4, 6))
+        else:
+            self._group_switch.grid_remove()
         for name, entries in self._slot_entries.items():
             self._slot_names[name].configure(text_color=_ACCENT if name == e.selected else _TEXT)
             for entry in entries:
                 entry.configure(border_color=_ACCENT if name == e.selected else _BORDER)
 
         wanted = [n for n in self._parts
-                  if (n != "corners" or piece) and (n != "logos" or (piece and piece is e.face))]
+                  if (n != "corners" or piece) and (n != "shape" or (piece and piece["type"] == "cover"))
+                  and (n != "logos" or (piece and piece is e.face))]
         if wanted != [n for n, part in self._parts.items() if part.winfo_manager()]:
             for part in self._parts.values():
                 part.pack_forget()
             for name in wanted:
                 self._parts[name].pack(fill="x", pady=(0, 10 if name == "json" else 0))
+
+    def _show_shape(self) -> None:
+        """The line below the shapes: the number, or the file, of the chosen one."""
+        names = [name for key, name in _SHAPES.items() if key != "disc" or self._kind != "box"]
+        if self._shape_choice.cget("values") != names:
+            self._shape_choice.configure(values=names)
+            self._shape_choice.grid_columnconfigure(3, weight=len(names) - 3)   # no empty place for "Disc"
+            self._shape_choice.refresh()
+        for shape, line in self._shape_lines.items():
+            if shape != self._form["cover_shape"].get():
+                line.pack_forget()
+            elif not line.winfo_manager():
+                line.pack(fill="x", padx=10, pady=4)
+
+    def _shape(self) -> tuple[CoverShape | None, float | None]:
+        """Shape and real proportions of the cover, for the drawing."""
+        try:
+            data = {key: float(self._form[key].get().replace(",", ".") or 0)
+                    for key in ("cover_radius", "cover_hole", "cover_aspect")}
+            kind = self._form["cover_shape"].get()
+            if kind not in ("rounded", "disc"):
+                return None, None
+            return (CoverShape(kind, data["cover_radius"] / 100 if kind == "rounded" else 0,
+                               data["cover_hole"] / 100 if kind == "disc" else 0),
+                    data["cover_aspect"] or None)
+        except ValueError:   # a number that is not complete yet
+            return None, None
+
+    def _shape_chosen(self, *_) -> None:
+        """"Image" needs a file; without one, the shape does not change."""
+        if self._filling:
+            return
+        if self._form["cover_shape"].get() == "image" and self._mask is None:
+            self._set_shape(self._history[self._position]["form"]["cover_shape"])
+            self._choose_mask()
+        else:
+            self._show_shape()
+
+    def _set_shape(self, shape: str) -> None:
+        self._filling = True
+        try:
+            self._form["cover_shape"].set(shape)
+        finally:
+            self._filling = False
+        self._show_shape()
+
+    def _choose_mask(self) -> None:
+        if self._template is None:
+            messagebox.showwarning("Shape of the cover", "Load a template image first.")
+            return
+        path = filedialog.askopenfilename(title="Shape of the cover: white where it shows", filetypes=_IMAGE_TYPES)
+        if not path:
+            return
+        try:
+            mask = Path(path).read_bytes()
+            size, needed = _picture(mask).size, (self._engine.template_w, self._engine.template_h)
+            if size != needed:
+                raise ValueError("it is {} × {} px, and the template is {} × {} px".format(*size, *needed))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Shape of the cover", f"Cannot use this image:\n{exc}")
+            return
+        self._mask = mask
+        self._set_shape("image")
+        self._commit()
 
     def _show_face(self, spine: bool) -> None:
         """The logos are on the spine; on a cartridge or a disc they are on the cover, and move sideways too."""
@@ -684,10 +793,13 @@ class DesignerTab:
             return
         self._preview_stale = False
         try:
-            profile = self._parsed(self._data(), self._folder or _PROFILES / "new")
+            data    = self._data()
+            profile = self._parsed(data, self._folder or _PROFILES / "new")
             if self._template is None:
                 raise ValueError("Load the template image to see the box")
+            mask    = self._used_mask()
         except (ValueError, ProfileError) as exc:
+            self._drawn = None
             self._box.say(str(exc).split("profile.json: ")[-1])
             return
 
@@ -697,18 +809,24 @@ class DesignerTab:
         elif profile.geometry.cover_logo:
             logos = {"game": _SAMPLE_LOGO} | logos
         cover, template = self._cover or _SAMPLE_COVER, self._template
+        files = [cover, *logos.values(), profile.light_path]
+        wanted = (data, template, mask, logos, [path.stat().st_mtime_ns if path.exists() else 0 for path in files])
+        if wanted == self._drawn:
+            return   # for example only a different corner is selected
 
         def done(answer: object) -> None:
             self._preview_running = False
             if self._preview_stale:
                 self._start_preview()
             elif isinstance(answer, Exception):
+                self._drawn = None
                 self._box.say(f"The box cannot be drawn: {answer}")
             else:
+                self._drawn = wanted
                 self._box.show(Image.frombytes("RGBA", *answer), "Finished box")
 
         self._preview_running = True
-        in_background(self._parent, lambda: render_thumbnail(profile, cover, _BOX_SIZE, template, logos), done)
+        in_background(self._parent, lambda: render_thumbnail(profile, cover, _BOX_SIZE, template, logos, mask), done)
 
     def _cover_menu(self) -> None:
         menu = tk.Menu(self._parent, tearoff=False, bg=_PANEL2, fg=_TEXT, activebackground="#0d5563",
@@ -763,6 +881,28 @@ class DesignerTab:
         except Exception as exc:
             messagebox.showerror("Fix alpha", f"Cannot change this image:\n{exc}")
 
+    def _cut_out(self) -> None:
+        """Make holes in the template where the cover and the spine show, for example in a photo."""
+        try:
+            profile = self._parsed(self._data(), _PROFILES / "new")
+            self._set_template(cut_template(self._template, profile, self._used_mask()))
+        except Exception as exc:
+            messagebox.showerror("Cut out", f"Cannot change this image:\n{str(exc).split('profile.json: ')[-1]}")
+
+    def _used_mask(self) -> bytes | None:
+        """
+        The picture of the shape.  It stays in the memory while the user tries a different shape.
+
+        Raises ``ValueError`` when it is for a template of a different size.
+        """
+        if self._form["cover_shape"].get() != "image" or self._mask is None:
+            return None
+        size, needed = _size_of(self._mask), (self._engine.template_w, self._engine.template_h)
+        if size != needed:
+            raise ValueError("The image with the shape of the cover is {} × {} px, and the template is {} × {} px. "
+                             "Choose a different image or shape.".format(*size, *needed))
+        return self._mask
+
     # =========================================================================
     # Profile: open, new, save, import, export
     # =========================================================================
@@ -803,7 +943,8 @@ class DesignerTab:
         self._kind, self._engine.has_spine = kind, kind == "box"
         self._author, self._folder, self._replaced = "", None, ""
         self._engine.selected = None
-        self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "form": _NEW})
+        self._apply({"objects": [], "slots": {}, "size": (703, 1000), "template": None, "mask": None,
+                     "form": _NEW | ({"cover_shape": "disc"} if kind == "disc" else {})})
         self._start_history()
 
     def _import_profile(self) -> None:
@@ -820,6 +961,9 @@ class DesignerTab:
             image    = path.with_name("template.png")
             template = image.read_bytes() if image.is_file() else None
             picture  = _picture(template)
+            image    = path.with_name("cover_mask.png")
+            shape    = data.get("cover_shape") or {}
+            mask     = image.read_bytes() if image.is_file() and not shape else None
         except (OSError, ValueError, ProfileError) as exc:
             messagebox.showerror("Open profile", f"Cannot open this profile:\n{exc}")
             return
@@ -833,11 +977,16 @@ class DesignerTab:
         self._folder   = path.parent if path.name == "profile.json" else None
         self._replaced = path.parent.name if path.parent.parent.parent == _PROFILES else ""
         self._template = template
+        self._mask     = mask
         e.set_template(picture)
         e.import_profile(data)
         layout = data.get("spine_layout") or {}
         form   = {key: data.get(key) for key in _NEW} | {
-            "name": data.get("name", path.parent.name), "logo_alpha": layout.get("logo_alpha", .85)}
+            "name": data.get("name", path.parent.name), "logo_alpha": layout.get("logo_alpha", .85),
+            "cover_shape": shape.get("kind", "image" if mask else "straight")}
+        for key in ("radius", "hole"):
+            if key in shape:
+                form[f"cover_{key}"] = f"{shape[key] * 100:g}"
         self._filling = True
         try:
             for key, value in form.items():
@@ -871,6 +1020,7 @@ class DesignerTab:
                     raise ValueError(f"The {other} “{name}” already has this name. A {kind} needs a different name.")
             if self._template is None and not (folder / "template.png").is_file():
                 raise ValueError("Load the template image first")
+            mask = self._used_mask()
         except (ValueError, ProfileError) as exc:
             messagebox.showerror("Cannot save the profile", str(exc).split("profile.json: ")[-1])
             return False
@@ -878,15 +1028,15 @@ class DesignerTab:
                 "Replace?", f"The profile “{name}” already exists.\nReplace it?"):
             return False
         try:
-            save_profile(folder, data, self._template)
+            save_profile(folder, data, self._template, mask)
             if self._folder and self._folder != folder:   # saved as another one: the logos go along
                 source, target = self._parsed(data, self._folder), self._parsed(data, folder)
                 for slot in SLOTS:
                     if logo := profile_logo(source, slot):
                         save_profile_logo(target, slot, logo)
-                for old, new in ((source.mask_path, target.mask_path), (source.light_path, target.light_path)):
-                    if old.exists():
-                        write_atomic(new, old.read_bytes(), f".{new.name}.tmp")
+                if source.light_path.exists():
+                    light = target.light_path
+                    write_atomic(light, source.light_path.read_bytes(), f".{light.name}.tmp")
         except Exception as exc:
             messagebox.showerror("Cannot save the profile", str(exc))
             return False
@@ -982,4 +1132,9 @@ def _picture(data: bytes | None) -> Image.Image | None:
     with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
         if max(img.size) > 8192:
             raise ValueError("larger than 8192 px")
-        return img.convert("RGBA")
+        return ImageOps.exif_transpose(img).convert("RGBA")   # as core.pipeline does: a photo can be rotated
+
+
+@lru_cache(maxsize=2)
+def _size_of(data: bytes) -> tuple[int, int]:
+    return _picture(data).size

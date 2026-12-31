@@ -29,6 +29,8 @@ Each record tells you the problem, the decision and the result.
 | [022](#adr-022-ask-before-a-picture-replaces-a-file-of-the-user) | Ask before a picture replaces a file of the user | In use |
 | [023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question) | box3d adds itself to the Linux menu, after a question | In use |
 | [024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe) | Archive a subfolder, and delete only what is safe | In use |
+| [025](#adr-025-the-usual-shapes-of-a-cover-are-numbers) | The usual shapes of a cover are numbers | In use |
+| [026](#adr-026-box3d-can-replace-the-images-of-the-user) | box3d can replace the images of the user | In use |
 
 ---
 
@@ -228,7 +230,7 @@ cover was always a full quadrilateral.
 
 - The profiles that users made do not change.
 - A mask can have all shapes. Thus discs do not need a different function.
-- The Designer cannot change the mask.
+- The Designer cannot change the mask. [ADR-025](#adr-025-the-usual-shapes-of-a-cover-are-numbers) changes this.
 
 ---
 
@@ -505,3 +507,58 @@ of box3d that deletes files of the user.
 - box3d finds a link when the real path of a folder is not the one that its name gives. This also finds the junctions of
   Windows, which Python 3.11 does not show as links.
 - The ZIP file grows on the disk under a temporary name, because a collection does not fit in the memory.
+
+---
+
+## ADR-025: The usual shapes of a cover are numbers
+
+**Date:** 2026-12
+
+**Problem.** Round corners and discs needed `cover_mask.png`. The user had to paint it in a different program and copy it to
+the folder. All included cartridges and discs have such a mask, but the Designer could not make one. A photo as a template
+needed a different program too, because it hides the cover.
+
+**Decision.**
+
+- `profile.json` has an optional `cover_shape`: round corners with a radius, or a disc with a hole. `cover_mask.png` stays, for
+  all other shapes.
+- The engine draws the shape for each batch. box3d does not write a mask for it, because then two places could tell different
+  things.
+- The numbers are fractions of the cover. They stay correct when the user moves a corner.
+- On a box, the corners beside the spine stay square.
+- **Cut out the cover** makes holes in the template with the same shape. They are a little smaller than the parts, so the
+  template hides the joint. It changes only the picture in the memory, and **Undo** brings it back.
+- The Designer has no brush and no layers. A drawing program does this better.
+
+**Result.**
+
+- The included profiles do not change.
+- `engine/shape.py` has the lines for the drawing in the Designer and for the finished box. They are always the same.
+- An older version of box3d ignores `cover_shape`.
+
+---
+
+## ADR-026: box3d can replace the images of the user
+
+**Date:** 2026-12
+
+**Problem.** The covers and the logos of one system can use 1 GB or 2 GB as PNG files. The user converted them in a
+different program, and sometimes cut the same border off all of them.
+
+**Decision.**
+
+- **Prepare images…** converts one folder to WebP, crops it, or both. The new files replace the old ones, because the
+  function is there to free space on the disk.
+- box3d writes the new file under a temporary name, reads it again and compares its size in pixels. Only then does it
+  replace the old one. Each file is complete before the next one, so an error or a cancel leaves no broken file.
+- **A file behind a link never changes**, as in [ADR-024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe).
+- Two files with one name stay: box3d cannot know which one is correct.
+- The crop is in percent, because the images of one folder can have different sizes. The window does not keep it for the
+  next time, because a second crop would remove a part of the art.
+- The window shows the images with unusual proportions first. A crop for all is probably wrong for these.
+- The function does not enlarge, download or correct images. Other programs do this better.
+
+**Result.**
+
+- `plan_prepare()` and `prepare_images()` are in `core/pipeline.py`. The window and the command line use the same functions.
+- A converted file keeps the date of the old one. Thus `--skip-existing` does not make the boxes again. After a crop, it does.

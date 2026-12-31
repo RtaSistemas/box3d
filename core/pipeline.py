@@ -31,11 +31,13 @@ from threading import Event, Lock
 from typing import IO, TYPE_CHECKING, TypeVar
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from wand.exceptions import WandException
 from wand.image import Image
 from wand.resource import limits
 
 from core.models import (
-    ArchiveFile, ArchivePlan, ArchiveReport, ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, Profile, RenderOptions, RenderSummary,
+    ArchiveFile, ArchivePlan, ArchiveReport, ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, PrepareOptions,
+    PreparePlan, PrepareReport, Profile, RenderOptions, RenderSummary,
 )
 from core.registry import parse_profile
 from core.setups import HOTKEYS_FILE, Hotkey, Setups, hotkeys_text, parse_hotkeys
@@ -89,14 +91,33 @@ def _safe_open(path: Path) -> Image:
     return _decode(path.read_bytes(), path.name)
 
 
+def _open_part(path: Path) -> Image:
+    """Load a picture of the profile.  All covers need it, so the error tells which file it is."""
+    try:
+        return _safe_open(path)
+    except Exception as exc:
+        raise ValueError(f"{path} cannot be read: {exc}") from exc
+
+
 def _decode(data: bytes, name: str) -> Image:
     """
     Decode the contents of an image file as sRGB + alpha, applying OOM Hardening.
 
+    Raises ``ValueError`` for everything that is not a good image: the errors of
+    ImageMagick have many types, and some are neither ``ValueError`` nor ``OSError``.
+    """
+    fmt = _detect_format(data)
+    try:
+        return _read(data, name, fmt)
+    except WandException as exc:
+        raise ValueError(f"damaged or too large image ({exc})") from exc
+
+
+def _read(data: bytes, name: str, fmt: str) -> Image:
+    """
     Dimensions are read from the header first.  Oversized JPEGs are then
     decoded at reduced scale; other formats are downscaled right after decode.
     """
-    fmt = _detect_format(data)
 
     # ImageMagick 6 decodes a truncated JPEG without any error, so require an
     # end-of-image marker after the last start-of-scan marker.
@@ -133,7 +154,7 @@ def template_problem(profile: Profile) -> str | None:
     """Why one of the template pictures does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
     for path in (profile.template_path, profile.mask_path, profile.light_path):
-        if path != profile.template_path and not path.exists():
+        if path != profile.template_path and not path.exists() or path == profile.mask_path and geom.cover_shape:
             continue
         try:
             with _share_cpu(), _safe_open(path) as img:
@@ -154,34 +175,48 @@ def load_template(profile: Profile, color: str | None = None, data: bytes | None
     """
     from engine.blending import paint_plastic
 
-    body  = _decode(data, "template") if data else _safe_open(profile.template_path)
+    body  = _decode(data, "template") if data else _open_part(profile.template_path)
     color = color or profile.geometry.plastic_color
     if color is None:
         return body
     with body:
         if not profile.light_path.exists():
             return paint_plastic(body, color)
-        with _safe_open(profile.light_path) as light:
-            return paint_plastic(body, color, light)
+        with _open_part(profile.light_path) as light:
+            if light.size == body.size:
+                return paint_plastic(body, color, light)
+        # They are for the template that was here before, and would be in the wrong place.
+        log.warning("%s is not used: it does not have the size of the template", profile.light_path)
+        return paint_plastic(body, color)
 
 
-def _load_mask(profile: Profile) -> Image | None:
-    """The mask of the cover, when the profile has one."""
+def _load_mask(profile: Profile, data: bytes | None = None, saved: bool = True) -> Image | None:
+    """
+    The mask of the cover, when the profile has a shape or a picture of it.
+
+    *data* is an image file already in memory.  Not *saved*: the one on the disk does not count.
+    """
     from engine.blending import grey_to_alpha
+    from engine.shape import shape_mask
 
-    if not profile.mask_path.exists():
+    if profile.geometry.cover_shape:
+        return shape_mask(profile.geometry)
+    if data is None and not (saved and profile.mask_path.exists()):
         return None
-    with _safe_open(profile.mask_path) as img:
+    with _decode(data, "mask") if data else _open_part(profile.mask_path) as img:
         return grey_to_alpha(img)
 
 
 def _encode(img: Image, output_format: str) -> bytes:
-    """Encode the finished render as WebP or 8-bit PNG."""
+    """Encode an image as WebP or 8-bit PNG, or in another format of ``_SIGNATURES``."""
     img.depth = 8
     if output_format == "webp":
         img.compression_quality = 95
         img.options["webp:method"] = "4"
         return img.make_blob("webp")
+    if output_format != "png":   # only a file of the user that stays in its format
+        img.compression_quality = 95
+        return img.make_blob(output_format)
     img.options["png:exclude-chunks"] = "date,time"
     return img.make_blob("png32")
 
@@ -241,9 +276,11 @@ def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
             old.unlink()
 
 
-def save_profile(directory: Path, data: dict, template: bytes | None) -> None:
+def save_profile(directory: Path, data: dict, template: bytes | None, mask: bytes | None) -> None:
     """
     Write ``profile.json`` and, when given, ``template.png`` to *directory*.
+
+    *mask* is the picture with the shape of the cover.  ``None``: the profile has none, and an old one is removed.
 
     Raises ``ProfileError``, before writing anything, when *data* is not a usable profile.
     """
@@ -253,6 +290,10 @@ def save_profile(directory: Path, data: dict, template: bytes | None) -> None:
         write_atomic(directory / "template.png", template, ".template.png.tmp")
     write_atomic(directory / "profile.json", json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"),
                  ".profile.json.tmp")
+    if mask is not None:
+        write_atomic(directory / "cover_mask.png", mask, ".cover_mask.png.tmp")
+    else:
+        (directory / "cover_mask.png").unlink(missing_ok=True)
 
 
 def smooth_template(template: bytes) -> bytes:
@@ -261,6 +302,15 @@ def smooth_template(template: bytes) -> bytes:
 
     with _share_cpu():
         return _encode(smooth_alpha(_decode(template, "template")), "png")
+
+
+def cut_template(template: bytes, profile: Profile, mask: bytes | None = None) -> bytes:
+    """The image file *template* with holes where the cover and the spine of *profile* show, as PNG."""
+    from engine.shape import cut_faces
+
+    with _share_cpu():
+        return _encode(cut_faces(_decode(template, "template"), profile.geometry,
+                                 _load_mask(profile, mask, saved=False)), "png")
 
 
 def _is_font(path: Path) -> bool:
@@ -341,12 +391,12 @@ def _stem(cover: Path, covers_dir: Path) -> str:
 
 def render_thumbnail(
     profile: Profile, cover: Path, size: int,
-    template: bytes | None = None, logos: dict[str, Path] | None = None,
+    template: bytes | None = None, logos: dict[str, Path] | None = None, mask: bytes | None = None,
 ) -> tuple[tuple[int, int], bytes]:
     """
     The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``.
 
-    *template* is an image file already in memory, for a profile not saved yet.
+    *template* and *mask* are image files already in memory, for a profile not saved yet.
     *logos* maps ``top``, ``game`` and ``bottom`` to image files.
     """
     from engine.compositor import compose_cover
@@ -355,7 +405,7 @@ def render_thumbnail(
         box = compose_cover(
             _safe_open(cover), profile, RenderOptions(),
             template_img=load_template(profile, data=template),
-            mask_img=_load_mask(profile),
+            mask_img=_load_mask(profile, mask, saved=template is None),
             **{f"{slot}_logo": _safe_open(path) for slot, path in (logos or {}).items()})
         box.transform(resize=f"{size}x{size}>")
         box.depth = 8
@@ -593,6 +643,132 @@ def _same_contents(a: IO[bytes], b: IO[bytes]) -> bool:
             return True
 
 
+# ---------------------------------------------------------------------------
+# Preparation of the images of the user
+# ---------------------------------------------------------------------------
+
+def plan_prepare(folder: Path, subfolder: str = "") -> PreparePlan:
+    """
+    Find the images of *folder*, or only of its *subfolder*, for ``prepare_images``.  Nothing is written.
+
+    Raises ``ValueError`` when there is no such folder.
+    """
+    if not folder.is_dir():
+        raise ValueError(f"Folder not found: {folder}")
+    # A cover and its marquee are found without regard to upper and lower case: see _asset_key.
+    tops = [entry.name for entry in os.scandir(folder) if entry.name.lower() == subfolder.lower()
+            and os.path.isdir(folder / entry.name)] if subfolder else [""]
+    if not tops:
+        raise ValueError(f"No subfolder '{subfolder}' in {folder}")
+
+    found  = [path for top in sorted(tops) for path in _find_covers(folder, top)]
+    names  = Counter(path.with_suffix("").as_posix().lower() for path in found)
+    home, all_linked = folder.resolve(), _is_link(folder)
+    files:  dict[Path, int] = {}
+    linked: list[Path]      = []
+    twins:  list[Path]      = []
+    for path in found:
+        # Behind a link, the real path is not the one that the name gives.
+        if all_linked or not _same_path(path.resolve(), home / path.relative_to(folder)):
+            linked.append(path)
+        elif names[path.with_suffix("").as_posix().lower()] > 1:
+            twins.append(path)
+        else:
+            files[path] = path.stat().st_size
+    return PreparePlan(folder, files, tuple(linked), tuple(twins))
+
+
+def prepare_images(
+    plan:        PreparePlan,
+    options:     PrepareOptions,
+    workers:     int = 4,
+    on_progress: Callable[[int, int], None] | None = None,
+    stop_event:  Event | None = None,
+) -> PrepareReport:
+    """
+    Convert the files of *plan* to WebP, crop them, or both.  The new files replace the old ones.
+
+    Each file is complete before the next one: after an error or a stop, a file is the
+    old one or the new one.  box3d reads the new file again before it deletes the old one.
+    """
+    chosen   = plan.chosen(options)
+    problems: list[str]             = []
+    sizes:    list[tuple[int, int]] = []   # of the changed files: before, after
+    kept     = done = 0
+
+    def work(path: Path) -> tuple[int, int] | None:
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError
+        return _prepare_image(path, options)
+
+    with _share_cpu(workers), ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(work, path): path for path in chosen}
+        for future in as_completed(futures):
+            try:
+                if changed := future.result():
+                    sizes.append(changed)
+                else:
+                    kept += 1
+            except InterruptedError:
+                continue
+            except Exception as exc:
+                problems.append(f"{futures[future].relative_to(plan.folder)}: {str(exc).strip()}")
+            done += 1
+            if on_progress is not None:
+                on_progress(done, len(chosen))
+    return PrepareReport(len(sizes), kept, sum(old for old, _ in sizes), sum(new for _, new in sizes),
+                         sorted(problems), stopped=done < len(chosen))
+
+
+def _prepare_image(path: Path, options: PrepareOptions) -> tuple[int, int] | None:
+    """Change one file.  Returns its old and its new size, or ``None`` when it stays because WebP is not smaller."""
+    old    = path.read_bytes()
+    before = path.stat()
+    fmt    = _detect_format(old)
+    with Image.ping(blob=old, format=fmt) as header:
+        if len(header.sequence) > 1:
+            raise ValueError("the file has more than one picture")
+    with _decode(old, path.name) as img:
+        if options.crop:
+            x0, y0, x1, y1 = options.crop.box(*img.size)
+            img.crop(x0, y0, x1, y1)
+            img.reset_coords()
+        size = img.size
+        target = path
+        if options.convert:
+            fmt = "webp"
+            if path.suffix.lower() != ".webp":   # "A.WEBP" and "A.webp" can be the same file
+                target = path.with_suffix(".webp")
+        new = _encode(img, fmt)
+    if not options.crop and len(new) >= len(old):
+        return None
+
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        with tmp.open("wb") as out:
+            out.write(new)
+            out.flush()
+            os.fsync(out.fileno())
+        written = tmp.read_bytes()
+        with _decode(written, path.name) as check:
+            if written != new or check.size != size:
+                raise ValueError("the new file is not good")
+        if not options.crop:   # the same picture: --skip-existing does not make the boxes again
+            os.utime(tmp, ns=(before.st_atime_ns, before.st_mtime_ns))
+        if path.stat().st_mtime_ns != before.st_mtime_ns or target != path and target.exists():
+            raise ValueError("the file changed during the work")
+        tmp.replace(target)
+        if target != path:
+            try:
+                path.unlink()
+            except OSError:   # for example open in another program: the old one is still the only one
+                target.unlink()
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    return len(old), len(new)
+
+
 _jobs      = 0        # jobs using ImageMagick now
 _jobs_lock = Lock()
 
@@ -824,7 +1000,6 @@ class _Batch:
         -------
         RenderSummary
             Structured result with counters, timing, and per-error details.
-            Call ``.to_dict()`` for JSON serialisation.
         """
         t_start = time.perf_counter()
         errors: list[str] = []
@@ -1324,11 +1499,11 @@ class GamepadPipeline(_Batch):
         if missing := missing_glyphs(texts, str(self.options.title_font or DEFAULT_FONT)):
             log.warning("The font has no %s: choose another with --title-font", " ".join(missing))
 
-        self._base   = _safe_open(self.gamepad.picture())
+        self._base   = _open_part(self.gamepad.picture())
         self._lights = {}   # of each button that a cover uses: only the part that is not empty
         for button in self.gamepad.buttons:
             if any(button in actions for actions in setups):
-                light = _safe_open(self.gamepad.picture(button))
+                light = _open_part(self.gamepad.picture(button))
                 light.trim()
                 self._lights[button] = light
 

@@ -193,6 +193,34 @@ folder that contains the file.
 | **Spines**, **Labels** or **Disc art** | Your real pictures for this type. It is active only with **My picture** |
 | **Names list** | A `gamelist.xml` or MAME DAT file with the full names of the games, for the titles |
 
+### Make your images smaller
+
+![The question before box3d changes the images, with the frame of the crop](images/gui-prepare.webp)
+
+Covers, logos and spines from the internet are often PNG files, which are large. **Prepare images…**, in **Paths**, converts
+them to WebP. In our measurements, the files were 85 % smaller or more. It can also cut the same part off all images, for
+example the border of a scan.
+
+1. If you have subfolders, select one in **Subfolder**. box3d then changes only the images in it.
+2. Click **Prepare images…** and select **Covers**, **Marquees** or **Spines**.
+3. To cut off a border, turn on **Crop all the images**. Drag the sides or the corners of the frame on the image. The
+   dark part goes away.
+4. Click **‹** and **›** to see the same frame on the other images. Those with an unusual shape are first, because the
+   crop is probably wrong for them. If it is, cancel and move these images to a different subfolder.
+5. Click **Prepare**.
+
+**You cannot undo it.** The new files replace the old ones. If you want to keep the initial files, copy them first.
+
+- WebP removes a little detail. The difference in a finished box is approximately 1 %. With ImageMagick 7, the quality of
+  the files is 95. ImageMagick 6 makes smaller files, with a quality of 75. The log shows which version you have.
+- The crop is in percent, so it removes the same part from small and large images.
+- If you do not crop, a file that is smaller than its WebP stays as it is.
+- box3d writes the new file and reads it again before it deletes the old one. If there is a problem, the old file stays,
+  and the log shows the cause.
+- Two files with the same name, for example `Contra.png` and `Contra.webp`, stay as they are.
+- Files behind a link, for example in the folder of your frontend, stay as they are.
+- If you click **Cancel** during the work, the images that are ready stay ready. The others do not change.
+
 ### Use one subfolder
 
 If the covers folder has subfolders, for example one for each system, **Subfolder** selects one of them.
@@ -984,6 +1012,23 @@ These options are the same as for `box3d render`. Most of them apply to the piec
 | `--subfolder <name>` | Use only the covers in this subfolder of the covers folder, for example `snes` | All covers |
 | `-w`, `--workers <n>` | Covers at the same time, or `auto` | 4 |
 | `--copy-small <dir>` | Copy the small covers to this folder | Off |
+
+### `box3d prepare`
+
+Converts your images to WebP, and can cut the same part off all of them. Refer to
+[Make your images smaller](#make-your-images-smaller). Without `--yes`, it only shows what it finds.
+
+| Option | Function | Default |
+|---|---|---|
+| `--folder <name>` | `covers`, `marquees` or `spines` | Necessary |
+| `--subfolder <name>` | Change only the images in this subfolder | All |
+| `--inputs <dir>` | Folder with `covers`, `marquees` and `spines` | `data/inputs` |
+| `--crop <L,T,R,B>` | Percent to cut off the left, the top, the right and the bottom | No crop |
+| `--no-convert` | Only crop. Each file keeps its format | Off |
+| `--workers <n\|auto>`, `-w` | Number of images at the same time | 4 |
+| `--yes` | Replace the files. You cannot undo it | Off |
+
+Example: `box3d prepare --folder covers --subfolder snes --crop 3.3,3.5,3.3,3.5 --yes`.
 
 ### `box3d archive`
 

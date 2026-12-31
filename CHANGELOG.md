@@ -5,6 +5,44 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+---
+
+## [3.3.0] — 2026-12
+
+### Added
+- **Shape of the cover**, in the **Designer** tab: round corners, a disc with a hole, or a picture for all other shapes. Before,
+  you had to paint a mask in a different program and copy it to the folder. A new disc is round from the start.
+- **Cut out the cover**, in the **Designer** tab: makes holes in the template where the cover and the spine show. Thus you can
+  use a photo of a box as a template.
+- `cover_shape` in `profile.json`, for the round corners and the discs.
+- **Exact corners**, in the **Designer** tab: click a corner, and the arrow keys move only this one. A magnifier shows the
+  pixels around it.
+- **Group the cover and the spine**, in the **Designer** tab: the two parts move together, and so do the corners where they
+  touch. It does not change the profile. A new spine starts beside the cover.
+- **Prepare images…**, in the **Control** tab: converts your covers, marquees or spines to WebP, which makes the files much
+  smaller. It can also cut the same part off all images, with a frame that you drag. The new files replace the old
+  ones. In the command line, it is `box3d prepare`.
+
+### Changed
+- A click on a corner in the **Designer** tab does not move it. Before, a small movement of the mouse was sufficient.
+- Boxes are ready in less time: 15 % to 30 % less in our measurements. The pictures are the same.
+
+### Fixed
+- One wrong value in the `profile.json` of a profile stopped box3d. Now it skips only this profile and tells the reason.
+- A damaged picture in a profile stopped the command line, or gave a message without the name of the file.
+- A damaged logo in the **Control** tab gave no message.
+- A damaged settings file, `gui_config.json`, could keep the window from opening.
+- A spine or a cover with a strong perspective could have a gray area beside it.
+- **Designer** tab: a template from a photo that the camera rotated had its two sides swapped in the drawing.
+- **Designer** tab: with a new template of a different size, the old picture with the shape of the cover was saved, and
+  the profile was then not good. Now the tab tells you to choose a different picture or shape.
+- After a new template of a different size, the reflections of the old plastic were in the wrong place. Now box3d does
+  not use them.
+
+---
+
 ## [3.2.0] — 2026-12
 
 ### Added
@@ -785,7 +823,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.3.0_box3d...HEAD
+[3.3.0]:      https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...v3.3.0_box3d
 [3.2.0]:      https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...v3.2.0_box3d
 [3.1.1]:      https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...v3.1.1_box3d
 [3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d

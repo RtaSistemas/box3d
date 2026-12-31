@@ -15,11 +15,16 @@ _CONFIG_PATH: Path = _DATA / "gui_config.json"
 
 
 def load_config() -> dict:
-    """Return saved GUI settings, or {} on missing/corrupt file."""
+    """
+    Return the saved settings, or {} when the file is missing or damaged.
+
+    All settings are texts, numbers and switches.  Anything else is left out: it would keep the window from opening.
+    """
     try:
-        return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    return {k: v for k, v in data.items() if isinstance(v, (str, int, float))} if isinstance(data, dict) else {}
 
 
 def save_config(data: dict) -> None:

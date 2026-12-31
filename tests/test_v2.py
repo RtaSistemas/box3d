@@ -26,9 +26,9 @@ from wand.image import Image
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.models    import LogoSlot, ProfileGeometry, Quad, RenderOptions, SpineLayout
-from core.pipeline  import load_template
-from core.registry  import ProfileRegistry, ProfileError, _load_profile
+from core.models    import CoverShape, LogoSlot, ProfileGeometry, Quad, RenderOptions, SpineLayout
+from core.pipeline  import RenderPipeline, load_template, template_problem
+from core.registry  import ProfileRegistry, ProfileError, _load_profile, parse_profile
 from engine.blending    import apply_color_matrix, is_rgba, scale_alpha, screen_over
 from engine.perspective import fit_box, warp
 from tests.helpers      import load, pixels, px, solid, solid_rgb
@@ -332,6 +332,30 @@ class TestRegistry:
         reg = ProfileRegistry(tmp_path).load()
         assert len(reg) == 0
 
+    @pytest.mark.parametrize("change", [
+        {"cover_quad": {"tl": [12], "tr": [9, 0], "br": [9, 9], "bl": [0, 9]}},
+        {"cover_logo": 5}, {"cover": []}, {"spine_darken": 1e999}, {"spine_layout": {"top": {"max_w": 1e9}}},
+        {"spine_layout": {"top": {"max_w": 9000, "max_h": 90, "center_y": 90}}},
+    ])
+    def test_a_wrong_value_skips_only_this_profile(self, tmp_path, change):
+        """A corner with one number stopped the program, also for all the other profiles."""
+        import shutil
+        for name in ("mvs", "dvd"):
+            shutil.copytree(PROFILES / "boxes" / name, tmp_path / "boxes" / name)
+        path = tmp_path / "boxes" / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | change), encoding="utf-8")
+        reg = ProfileRegistry(tmp_path).load()
+        assert reg.names() == ["mvs"] and list(reg.skipped) == ["dvd"]
+
+    def test_a_wrong_value_skips_only_this_gamepad(self, tmp_path):
+        import shutil
+        for name in ("xbox360", "8bitdo-pro3"):
+            shutil.copytree(PROFILES / "gamepads" / name, tmp_path / "gamepads" / name)
+        path = tmp_path / "gamepads" / "xbox360" / "gamepad.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"position": [1e999, 0]}), encoding="utf-8")
+        reg = ProfileRegistry(tmp_path).load()
+        assert list(reg.gamepads) == ["8bitdo-pro3"] and list(reg.skipped) == ["xbox360"]
+
     def test_custom_profile_loaded(self, tmp_path):
         """A custom profile.json is loaded correctly."""
         prof_dir = tmp_path / "boxes" / "custom"
@@ -376,6 +400,21 @@ class TestPerspective:
         dst = [(0,0),(300,0),(300,500),(0,500)]
         out = warp(img, 400, 600, dst)
         assert out.size == (400, 600)
+
+    def test_a_strong_perspective_leaves_the_rest_of_the_canvas_empty(self):
+        """The part of the canvas behind the horizon was gray."""
+        with solid((60, 90), (200, 40, 40, 255)) as img:
+            out = warp(img, 1000, 1200, [(300, 100), (420, 300), (420, 900), (300, 1100)])
+        with out:
+            assert out[360, 600].alpha == 1.0
+            for x, y in ((10, 10), (500, 600), (700, 600), (990, 1190)):
+                assert out[x, y].alpha == 0.0
+
+    @pytest.mark.parametrize("quad", [
+        [(300, 0), (400, 0), (400, 90), (300, 90)], [(-90, -90), (-20, -90), (-20, -20), (-90, -20)]])
+    def test_a_quad_outside_the_canvas_draws_nothing(self, quad):
+        with solid((60, 90), (200, 40, 40, 255)) as img, warp(img, 200, 300, quad) as out:
+            assert out.size == (200, 300) and out[199, 40].alpha == 0.0
 
     def test_warp_output_is_rgba(self):
         img = solid((50,100), (0,255,0,200))
@@ -1143,7 +1182,7 @@ class TestPipelineEngineIoPurge:
             blob = img.make_blob(fmt)
         path = tmp_path / "half.img"
         path.write_bytes(blob[:len(blob) // 2])
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             load(path)
 
     def test_safe_open_accepts_jpeg_with_trailing_data(self, tmp_path):
@@ -3115,9 +3154,9 @@ print("done")
 
         assert not profile.root.exists()
         with pytest.raises(ProfileError):
-            save_profile(profile.root, data | {"name": "../out"}, template)
+            save_profile(profile.root, data | {"name": "../out"}, template, None)
         assert not profile.root.exists()
-        save_profile(profile.root, data, template)
+        save_profile(profile.root, data, template, None)
         assert [f.name for f in sorted(profile.root.iterdir())] == ["profile.json", "template.png"]
         assert render_thumbnail(ProfileRegistry(tmp_path).load().get("mine"), cover, 200) == box
 
@@ -3698,3 +3737,172 @@ class TestOutputSize:
         for options in (RenderOptions, MixOptions):
             with pytest.raises(ValueError, match="output_size=33"):
                 options(output_size=33)
+
+
+class TestCoverShape:
+    """Round corners, discs, and holes in the template: ``cover_shape`` and ``cut_template``."""
+
+    @staticmethod
+    def profile(root, shape=None, spine=False, kind=None):
+        def quad(x0, x1):
+            return {"tl": [x0, 20], "tr": [x1, 20], "br": [x1, 380], "bl": [x0, 380]}
+        data = {"name": "p", "template_size": {"width": 400, "height": 400},
+                "cover": {"width": 300, "height": 360}, "cover_quad": quad(80, 380)}
+        if spine:
+            data |= {"spine": {"width": 60, "height": 360}, "spine_quad": quad(20, 80)}
+        if shape:
+            data["cover_shape"] = shape
+        return parse_profile(data, root, kind)
+
+    @staticmethod
+    def alpha(img):
+        from engine.blending import alpha_bytes
+        return np.frombuffer(alpha_bytes(img), np.uint8).reshape(img.height, img.width)
+
+    def shown(self, profile):
+        """What the mask leaves of a full picture.  ImageMagick 7 does not write the alpha of the mask itself."""
+        from engine.shape import shape_mask
+        full = solid((400, 400), (255, 0, 0, 255))
+        full.composite(shape_mask(profile.geometry), operator="dst_in")
+        return self.alpha(full)
+
+    @pytest.mark.parametrize("shape, reason", [
+        ({"kind": "star"}, "star"), ({"kind": "rounded", "radius": 0}, "radius"), ({"kind": "rounded", "radius": .6}, "radius"),
+        ({"kind": "disc", "hole": 1}, "hole"), ({}, "kind"), ("disc", "JSON object"), ({"kind": "rounded", "radius": float("nan")}, "radius"),
+    ])
+    def test_a_wrong_shape_is_refused(self, tmp_path, shape, reason):
+        data = {"name": "p", "template_size": {"width": 9, "height": 9}, "cover": {"width": 9, "height": 9},
+                "cover_quad": {"tl": [0, 0], "tr": [9, 0], "br": [9, 9], "bl": [0, 9]}, "cover_shape": shape}
+        with pytest.raises(ProfileError, match=reason):
+            parse_profile(data, tmp_path)
+
+    def test_a_box_is_no_disc(self, tmp_path):
+        with pytest.raises(ProfileError, match="disc"):
+            self.profile(tmp_path, {"kind": "disc"}, spine=True)
+
+    def test_round_corners(self, tmp_path):
+        a = self.shown(self.profile(tmp_path, {"kind": "rounded", "radius": .1}))   # 30 px
+        for y, x in ((22, 82), (22, 377), (377, 82), (377, 377)):
+            assert a[y, x] == 0
+        for y, x in ((22, 115), (55, 82), (32, 92), (200, 82), (20, 200)):   # the sides and what is in the arc
+            assert a[y, x] == 255
+
+    def test_the_corners_beside_the_spine_stay_square(self, tmp_path):
+        a = self.shown(self.profile(tmp_path, {"kind": "rounded", "radius": .1}, spine=True))
+        assert (a[:, :340] == 255).all() and a[22, 377] == a[377, 377] == 0
+
+    def test_corners_are_round_on_the_real_cover(self, tmp_path):
+        """A flat cover drawn at half its real width: the corner is two times higher than wide."""
+        from engine.shape import Plane, outlines
+        plane = Plane([(0, 0), (100, 0), (100, 400), (0, 400)], 100, 400)
+        [line] = outlines(CoverShape("rounded", radius=.1), plane, aspect=.5)
+        assert min(y for x, y in line if x == 0) == pytest.approx(20)
+        assert min(x for x, y in line if y == 0) == pytest.approx(10)
+
+    def test_disc_with_a_hole(self, tmp_path):
+        a = self.shown(self.profile(tmp_path, {"kind": "disc", "hole": .2}, kind="disc"))
+        assert a[200, 230] == a[200, 255] == 0 and a[200, 265] == 255   # radius of the hole: 30 px
+        assert a[25, 90] == 0 and a[25, 230] == 255
+        assert (a > 127).sum() == pytest.approx(np.pi * 150 * 180 * .96, rel=.01)
+
+    def test_the_render_uses_the_shape_and_not_the_picture(self, tmp_path):
+        solid((400, 400), (0, 0, 0, 0)).save(filename=str(tmp_path / "template.png"))
+        solid((10, 10), (0, 0, 0, 255)).save(filename=str(tmp_path / "cover_mask.png"))   # hides all, and has a wrong size
+        profile = self.profile(tmp_path, {"kind": "disc"}, kind="disc")
+        assert template_problem(profile) is None
+        (tmp_path / "in").mkdir()
+        solid((60, 72), (255, 0, 0, 255)).save(filename=str(tmp_path / "in" / "a.png"))
+        RenderPipeline(profile, tmp_path / "in", tmp_path / "out", options=RenderOptions(output_format="png")).run()
+        with Image(filename=str(tmp_path / "out" / "a.png")) as img:
+            a = self.alpha(img)
+        assert a[25, 90] == 0 and a[200, 230] == 255
+
+    @pytest.mark.parametrize("spine", [True, False])
+    def test_a_white_photo_becomes_a_template(self, tmp_path, spine):
+        """The photo hid the cover.  With the holes the cover shows, and there is no gap at any edge."""
+        from core.pipeline import cut_template, render_thumbnail
+        photo = solid((400, 400), (255, 255, 255, 255)).make_blob("png")
+        red   = tmp_path / "red.png"
+        solid((300, 360), (255, 0, 0, 255)).save(filename=str(red))
+        profile = self.profile(tmp_path, {"kind": "rounded", "radius": .1}, spine)
+
+        def drawn(template):
+            size, pixels = render_thumbnail(profile, red, 400, template)
+            return np.frombuffer(pixels, np.uint8).reshape(*size[::-1], 4)
+
+        assert (drawn(photo)[..., :3] == 255).all()
+        cut = cut_template(photo, profile)
+        box = drawn(cut)
+        assert tuple(box[200, 230]) == (255, 0, 0, 255)
+        assert (box[..., 3] == 255).all()                       # no gap
+        assert tuple(box[22, 377]) == (255, 255, 255, 255)      # the round corner is still the photo
+        assert (box[200, 50, 0] < 200) == spine                 # the dark spine, or the photo
+        with Image(blob=cut) as img:
+            a = self.alpha(img)
+        assert a[200, 230] == 0 and a[10, 10] == 255 and a[200, 81] == 255   # a thin edge stays
+
+    def test_the_picture_of_a_shape_is_saved_and_removed(self, tmp_path):
+        from core.pipeline import render_thumbnail, save_profile
+        data     = json.loads((PROFILES / "discs" / "cd-disc" / "profile.json").read_text())
+        template = (PROFILES / "discs" / "cd-disc" / "template.png").read_bytes()
+        mask     = (PROFILES / "discs" / "cd-disc" / "cover_mask.png").read_bytes()
+        folder   = tmp_path / "discs" / "p"
+        profile  = parse_profile(data, folder, "disc")
+        cover    = ASSETS / "cover.webp"
+        new      = render_thumbnail(profile, cover, 200, template, mask=mask)
+        save_profile(folder, data, template, mask)
+        assert profile.mask_path.read_bytes() == mask
+        assert render_thumbnail(profile, cover, 200) == new
+        assert render_thumbnail(profile, cover, 200, template) != new   # not saved: the file does not count
+        save_profile(folder, data, None, None)
+        assert not profile.mask_path.exists() and profile.template_path.exists()
+
+
+
+class TestDamagedProfileFiles:
+    """A picture of the profile that is not complete, for example after a copy that stopped."""
+
+    @pytest.mark.parametrize("name, file", [
+        ("dvd", "template.png"), ("dvd", "light.png"), ("snes-cart", "cover_mask.png")])
+    def test_the_batch_tells_which_file_it_is(self, tmp_path, name, file):
+        import shutil
+        source = ProfileRegistry(PROFILES).load().get(name).root
+        root   = tmp_path / "profiles" / source.parent.name / name
+        shutil.copytree(source, root)
+        if not (root / file).exists():
+            shutil.copy(root / "template.png", root / file)
+        (root / file).write_bytes((root / file).read_bytes()[:400])
+        covers = tmp_path / "covers"
+        covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers)
+        report = RenderPipeline(ProfileRegistry(tmp_path / "profiles").load().get(name), covers,
+                                tmp_path / "out", RenderOptions()).run()
+        assert report.total == 0 and len(report.errors) == 1
+        assert file in report.errors[0] and "damaged" in report.errors[0]
+
+    def test_a_damaged_drawing_of_a_gamepad(self, tmp_path):
+        import shutil
+        from core.models import GamepadOptions
+        from core.pipeline import GamepadPipeline
+        from core.setups import Setups
+        root = tmp_path / "profiles" / "gamepads" / "xbox360"
+        shutil.copytree(PROFILES / "gamepads" / "xbox360", root)
+        (root / "base.png").write_bytes((root / "base.png").read_bytes()[:400])
+        (tmp_path / "covers").mkdir()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers")
+        report = GamepadPipeline(
+            gamepad=ProfileRegistry(tmp_path / "profiles").load().gamepads["xbox360"],
+            setups=Setups("system,game,button_bottom\nSNES,,Jump\n"), covers_dir=tmp_path / "covers",
+            output_dir=tmp_path / "out", options=GamepadOptions(system="SNES")).run()
+        assert len(report.errors) == 1 and "base.png" in report.errors[0]
+
+    def test_reflections_for_a_template_of_another_size_are_not_used(self, tmp_path):
+        import shutil
+        from core.pipeline import load_template
+        shutil.copytree(PROFILES / "cartridges" / "snes-cart", tmp_path / "cartridges" / "snes-cart")
+        profile = ProfileRegistry(tmp_path).load().get("snes-cart")
+        shutil.copy(PROFILES / "boxes" / "dvd" / "light.png", profile.light_path)
+        with load_template(profile) as other:
+            profile.light_path.unlink()
+            with load_template(profile) as none:
+                assert other.make_blob("rgba") == none.make_blob("rgba")

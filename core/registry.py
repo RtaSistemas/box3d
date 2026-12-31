@@ -29,8 +29,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from .models import (
-    BUTTONS, COVER_SLOTS, GAMEPAD_FOLDER, KIND_FOLDERS, Gamepad, GamepadButton, LogoSlot, Profile, ProfileGeometry, Quad,
-    SpineLayout, default_cover_slot,
+    BUTTONS, COVER_SLOTS, GAMEPAD_FOLDER, KIND_FOLDERS, MAX_DIM, CoverShape, Gamepad, GamepadButton, LogoSlot, Profile,
+    ProfileGeometry, Quad, SpineLayout, default_cover_slot,
 )
 
 log = logging.getLogger("box3d.registry")
@@ -38,6 +38,10 @@ log = logging.getLogger("box3d.registry")
 
 class ProfileError(Exception):
     """Raised when a profile directory or JSON is invalid."""
+
+
+# What a wrong value in a JSON file can raise.  One bad profile must not stop the others.
+_WRONG_VALUE = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
 
 
 class ProfileRegistry:
@@ -165,7 +169,7 @@ def _load_gamepad(path: Path) -> Gamepad:
                 label=str(given.get("label", "")), color=given.get("color"),
                 line=tuple((int(px), int(py)) for px, py in given["line"]),
             ) for button in BUTTONS if (given := data["buttons"].get(button)) is not None})
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except _WRONG_VALUE as exc:
         raise ProfileError(f"Schema error in {path}: {exc}") from exc
     if missing := [button for button in ("base", *gamepad.buttons) if not gamepad.picture(button).exists()]:
         raise ProfileError(f"no {missing[0]}.png")
@@ -186,7 +190,7 @@ def parse_profile(data: object, directory: Path, kind: str | None = None) -> Pro
         geometry = _parse_geometry(data)
         layout   = _parse_layout(data, geometry.spine_h)
         _check_layout(layout, geometry.spine_h)
-    except (KeyError, TypeError, ValueError) as exc:
+    except _WRONG_VALUE as exc:
         raise ProfileError(f"Schema error in {json_path}: {exc}") from exc
 
     has_spine = geometry.spine_quad is not None
@@ -232,8 +236,17 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         spine_color       = data.get("spine_color"),
         plastic_color     = data.get("plastic_color"),
         spine_darken      = int(data.get("spine_darken", 180)),
+        cover_shape       = _cover_shape(data.get("cover_shape")),
         **_cover_slots(data, int(cv["width"]), int(cv["height"]), has_spine),
     )
+
+
+def _cover_shape(given: dict | None) -> CoverShape | None:
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        raise TypeError(f"cover_shape must be a JSON object, not {type(given).__name__}")
+    return CoverShape(given["kind"], float(given.get("radius", 0)), float(given.get("hole", 0)))
 
 
 def _cover_slots(data: dict, w: int, h: int, has_spine: bool) -> dict[str, LogoSlot]:
@@ -254,8 +267,8 @@ def _check_layout(layout: SpineLayout, spine_h: int) -> None:
         raise ValueError(f"logo_alpha={layout.logo_alpha} is out of bounds [0, 1]")
     for name in ("game", "top", "bottom"):
         slot = getattr(layout, name)
-        if slot.max_w < 1 or slot.max_h < 1:
-            raise ValueError(f"spine_layout.{name}: max_w and max_h must be positive")
+        if not (1 <= slot.max_w <= MAX_DIM and 1 <= slot.max_h <= MAX_DIM):
+            raise ValueError(f"spine_layout.{name}: max_w and max_h must be from 1 to {MAX_DIM}")
         if not 0 <= slot.center_y <= spine_h:
             raise ValueError(f"spine_layout.{name}: center_y={slot.center_y} is outside "
                              f"the spine (0 to {spine_h})")

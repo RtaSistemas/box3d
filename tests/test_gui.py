@@ -7,6 +7,7 @@ skipped without them.  On a server: ``xvfb-run -a pytest tests/test_gui.py``.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
@@ -24,13 +25,14 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip("tkinter")
 pytest.importorskip("customtkinter")
 import tkinter   # noqa: E402
+from PIL import Image as PILImage   # noqa: E402
 
 try:
     tkinter.Tk().destroy()
 except tkinter.TclError:
     pytest.skip("no display", allow_module_level=True)
 
-from core.registry import ProfileRegistry, parse_profile   # noqa: E402
+from core.registry import ProfileError, ProfileRegistry, parse_profile   # noqa: E402
 from core.version import __version__ as version             # noqa: E402
 
 ASSETS   = ROOT / "tests" / "assets"
@@ -147,6 +149,95 @@ class TestDesigner:
     def parsed(self, tab):
         return parse_profile(tab._data(), tab.root / "x")
 
+    # ── Shape of the cover, and holes in the template ────────────────────────
+
+    def test_a_new_disc_is_round(self, app, tab):
+        tab.new_type = "disc"
+        tab._new()
+        tab._set_template((PROFILES / "discs" / "cd-disc" / "template.png").read_bytes())
+        tab._engine.add_object("cover")
+        tab._commit()
+        cover = tab._engine.find("cover")
+        assert cover["w"] == cover["h"]                    # a circle, not an ellipse
+        assert len(tab._engine.cover_lines()) == 2         # with its hole
+        assert tab._data()["cover_shape"] == {"kind": "disc", "hole": .125}
+        assert tab._shape_choice.cget("values") == ["Straight", "Rounded", "Disc", "Image"]
+        assert tab._save() and tab.dirty is False
+        folder = tab.root / "discs" / "my_profile"
+        assert not (folder / "cover_mask.png").exists()    # the numbers are sufficient
+        tab._form["cover_hole"].set("20")
+        assert tab.dirty
+        tab.undo()
+        tab.load_profile(folder / "profile.json")
+        assert (tab._form["cover_shape"].get(), tab._form["cover_hole"].get()) == ("disc", "12.5")
+        assert not tab.dirty
+
+    def test_round_corners_of_a_box(self, app, tab):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        assert "cover_shape" not in tab._data() and not tab._engine.cover_lines()
+        tab._engine.select("cover")
+        assert tab._shape_choice.cget("values") == ["Straight", "Rounded", "Image"]   # a box is no disc
+        assert tab._parts["shape"].winfo_manager()
+        tab._form["cover_shape"].set("rounded")
+        tab._form["cover_radius"].set("8,5")
+        tab._commit()
+        assert tab._data()["cover_shape"] == {"kind": "rounded", "radius": .085}
+        assert len(tab._engine.cover_lines()) == 1
+        assert [n for n, line in tab._shape_lines.items() if line.winfo_manager()] == ["rounded"]
+        tab._form["cover_radius"].set("80")
+        tab._commit()
+        with pytest.raises(ProfileError, match="radius"):
+            self.parsed(tab)
+        tab._engine.select("spine")
+        assert not tab._parts["shape"].winfo_manager()
+
+    def test_a_picture_of_the_shape(self, app, tab, tmp_path, monkeypatch, dialogs):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        size, wrong, right = (tab._engine.template_w, tab._engine.template_h), tmp_path / "w.png", tmp_path / "r.png"
+        PILImage.new("L", (9, 9)).save(wrong)
+        PILImage.new("L", size, 255).save(right)
+
+        self.choose(monkeypatch, "")                       # Cancel: the shape does not change
+        tab._form["cover_shape"].set("image")
+        assert tab._form["cover_shape"].get() == "straight" and not tab.dirty
+        self.choose(monkeypatch, wrong)
+        tab._form["cover_shape"].set("image")
+        assert "9 × 9" in str(dialogs) and tab._form["cover_shape"].get() == "straight"
+        dialogs.clear()
+
+        self.choose(monkeypatch, right)
+        tab._form["cover_shape"].set("image")
+        assert tab._form["cover_shape"].get() == "image" and tab.dirty
+        tab._form["name"].set("mine")
+        assert tab._save()
+        mask = tab.root / "boxes" / "mine" / "cover_mask.png"
+        assert mask.read_bytes() == right.read_bytes()
+        tab.load_profile(mask.with_name("profile.json"))
+        assert tab._form["cover_shape"].get() == "image" and tab._mask == right.read_bytes()
+
+        tab._form["cover_shape"].set("straight")
+        tab._commit()
+        tab._form["cover_shape"].set("image")              # it is still in the memory: no question
+        tab._form["cover_shape"].set("straight")
+        assert tab._save() and not mask.exists()
+        assert not dialogs
+
+    def test_cut_out_and_undo(self, app, tab, dialogs):
+        assert tab._btn_cut.cget("state") == "disabled"
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        assert tab._btn_cut.cget("text") == "Cut out the cover and the spine"
+        photo = io.BytesIO()
+        PILImage.new("RGBA", (tab._engine.template_w, tab._engine.template_h), "white").save(photo, "PNG")
+        tab._set_template(photo.getvalue())
+        tab._cut_out()
+        q    = tab._engine.quad_of(tab._engine.find("cover"))
+        x, y = (sum(p[i] for p in q.values()) / 4 for i in (0, 1))
+        assert tab._engine.template_img.getpixel((round(x), round(y)))[3] == 0
+        assert tab._engine.template_img.getpixel((0, 0))[3] == 255
+        tab.undo()
+        assert tab._template == photo.getvalue()
+        assert not dialogs
+
     # ── Open, import, export ─────────────────────────────────────────────────
 
     @pytest.mark.parametrize("name", list(ROOTS))
@@ -219,6 +310,135 @@ class TestDesigner:
             assert new == pytest.approx((old[0] - 20, old[1] + 5), abs=1)
         tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
+
+    def test_a_photo_that_the_camera_rotated(self, tab):
+        """The drawing had its sides swapped, but not the finished box."""
+        photo, data = PILImage.new("RGB", (60, 40), "#888888"), io.BytesIO()
+        exif = photo.getexif()
+        exif[0x0112] = 6
+        photo.save(data, "JPEG", exif=exif)
+        tab._set_template(data.getvalue())
+        assert (tab._engine.template_w, tab._engine.template_h) == tab._engine.template_img.size == (40, 60)
+
+    def test_a_template_of_another_size_needs_another_shape(self, app, tab, dialogs):
+        """It was saved, and the cover was cut in the wrong place."""
+        tab.load_profile(PROFILES / "cartridges" / "snes-cart" / "profile.json")
+        tab._set_template((PROFILES / "cartridges" / "gb-cart" / "template.png").read_bytes())
+        self.drawn(app, tab)
+        assert "1813 × 1163" in tab._box._message.cget("text")
+        assert not tab._save() and "1813 × 1163" in dialogs[-1]
+        tab._form["cover_shape"].set("rounded")
+        tab._commit()
+        assert self.drawn(app, tab) is not None
+
+    def test_the_box_is_drawn_again_only_when_it_changes(self, app, tab, monkeypatch):
+        import gui.designer_tab as designer
+        made, real = [], designer.render_thumbnail
+        monkeypatch.setattr(designer, "render_thumbnail", lambda *args: made.append(1) or real(*args))
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        tab._engine.select("cover")
+        self.drawn(app, tab)
+        made.clear()
+        tab._engine.select("cover", "tl")
+        self.drawn(app, tab)
+        assert not made
+        tab._engine._key(SimpleNamespace(keysym="Left", state=0))
+        self.drawn(app, tab)
+        assert made
+
+    # ── Exact corners ────────────────────────────────────────────────────────
+
+    @pytest.fixture
+    def quads(self, tab):
+        def corners():
+            geom = self.parsed(tab).geometry
+            return geom.cover_quad, geom.spine_quad
+        return corners
+
+    def test_a_group_moves_the_corners_that_touch(self, app, tab, quads):
+        tab.load_profile(PROFILES / "boxes" / "wii" / "profile.json")
+        e = tab._engine
+        cover, spine = quads()
+        e.select("cover")
+        assert tab._group_var.get() and tab._group_switch.winfo_manager()
+        x, y = cover.tl
+        tab.mouse.drag((x, y), (x + 40, y + 20))
+        cover2, spine2 = quads()
+        assert cover2.tl == pytest.approx((x + 40, y + 20), abs=1)
+        assert spine2.tr == pytest.approx((spine.tr[0] + 40, spine.tr[1] + 20), abs=1)
+        assert (spine2.tl, spine2.br, spine2.bl) == (spine.tl, spine.br, spine.bl)
+
+        e.select("spine")                          # a typed number and an arrow key too
+        tab._quad_vars["br"]["y"].set(str(spine2.br[1] - 30))
+        assert quads()[0].bl == (cover2.bl[0], cover2.bl[1] - 30)
+        e.select("spine", "br")
+        e._key(SimpleNamespace(keysym="Left", state=0))
+        assert quads()[0].bl == (cover2.bl[0] - 1, cover2.bl[1] - 30)
+        e.select("spine", "tl")                    # not a corner between the two
+        cover3 = quads()[0]
+        e._key(SimpleNamespace(keysym="Left", state=0))
+        assert quads()[0] == cover3
+
+    @pytest.mark.parametrize("name", ["mvs", "cd"])   # the cd has a hinge between the two pieces
+    def test_a_group_moves_as_one(self, app, tab, quads, name):
+        """Both keep their shape.  Without the group, each piece moves alone."""
+        tab.load_profile(PROFILES / "boxes" / name / "profile.json")
+        before = quads()
+        moved  = lambda quad, dx: [(x + dx, y) for x, y in (quad.tl, quad.tr, quad.br, quad.bl)]   # noqa: E731
+        points = lambda quad: moved(quad, 0)                                                       # noqa: E731
+        tab._engine.select("cover")
+        tab._engine._key(SimpleNamespace(keysym="Right", state=1))
+        assert [points(q) for q in quads()] == [moved(q, 10) for q in before]
+        tab._prop_vars["x"].set(str(int(tab._prop_vars["x"].get()) - 10))
+        assert quads() == before
+        tab._group_switch.toggle()
+        assert quads() == before and not tab.dirty   # the switch itself changes nothing
+        tab._engine._key(SimpleNamespace(keysym="Right", state=1))
+        assert points(quads()[0]) == moved(before[0], 10) and quads()[1] == before[1]
+        tab._group_switch.toggle()
+
+    def test_a_corner_leaves_a_piece_that_it_does_not_touch(self, tab, quads):
+        tab.load_profile(PROFILES / "boxes" / "cd" / "profile.json")
+        spine = quads()[1]
+        tab._engine.select("cover", "tl")
+        tab._engine._key(SimpleNamespace(keysym="Down", state=1))
+        assert quads()[1] == spine
+
+    @pytest.mark.parametrize("first, second", [("cover", "spine"), ("spine", "cover")])
+    def test_a_new_piece_touches_the_other_one(self, tab, first, second):
+        e = tab._engine
+        e.add_object(first)
+        assert not tab._group_switch.winfo_manager()
+        x, y = e.quad_of(e.find(first))["tl"]
+        tab.mouse.drag((x, y), (x + 5, y - 60))
+        e.add_object(second)
+        cover, spine = e.quad_of(e.find("cover")), e.quad_of(e.find("spine"))
+        assert (cover["tl"], cover["bl"]) == (spine["tr"], spine["br"])
+        assert all(0 <= p[0] <= e.template_w for q in (cover, spine) for p in q.values())
+        w = e.slots["game"]["max_w"]
+        tab.mouse.drag(cover["tl"], (cover["tl"][0] + 80, cover["tl"][1]))
+        assert e.slots["game"]["max_w"] > w        # the spine became wider with it
+
+    def test_the_arrows_move_the_chosen_corner(self, app, tab):
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        e, before = tab._engine, self.parsed(tab).geometry.cover_quad
+        e.select("cover")
+        tab.mouse.drag(before.tr, (before.tr[0] + 1, before.tr[1] + 1))   # a click with an unsteady hand
+        assert not tab.dirty and tab._selected_lbl.cget("text") == "Selected: Cover › Top right corner"
+        assert len(e.canvas.find_withtag("lens")) == 2
+        e._key(SimpleNamespace(keysym="Right", state=0))
+        e._key(SimpleNamespace(keysym="Down", state=1))
+        after = self.parsed(tab).geometry.cover_quad
+        assert after.tr == (before.tr[0] + 1, before.tr[1] + 10)
+        assert (after.tl, after.br, after.bl) == (before.tl, before.br, before.bl)
+        tab.undo()
+        assert e.corner == "tr" and self.parsed(tab).geometry.cover_quad == before
+
+        e.set_zoom(4)                              # large enough without the magnifier
+        assert not e.canvas.find_withtag("lens")
+        e.fit_to_screen()
+        tab.mouse.drag((before.tl[0] + 300, before.tl[1] + 700), (before.tl[0] + 300, before.tl[1] + 700))
+        assert e.corner is None and e.selected == "cover" and not e.canvas.find_withtag("lens")
 
     def test_the_arrows_move_a_piece_of_the_list(self, app, tab):
         tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
@@ -459,7 +679,7 @@ class TestDesigner:
         x, y = 400, 500
         e._lmb_down(tab.mouse.event(x, y))
         for i in range(8):
-            e._lmb_move(tab.mouse.event(x + i, y))
+            e._lmb_move(tab.mouse.event(x + 4 * i, y))
             app.update()
             time.sleep(.06)
         assert len(tab._history) == 1
@@ -926,9 +1146,10 @@ class TestControl:
             tab._change_logo(slot)
         assert not list(assets.glob("*.png")) and len(dialogs) == 3   # each removal asks
 
-    def test_a_file_that_is_no_logo_is_refused(self, app, tab, tmp_path, monkeypatch, dialogs):
+    @pytest.mark.parametrize("data", [b"not an image", (PROFILES / "boxes/mvs/template.png").read_bytes()[:5000]])
+    def test_a_file_that_is_no_logo_is_refused(self, app, tab, tmp_path, monkeypatch, dialogs, data):
         from tkinter import filedialog
-        (tmp_path / "bad.png").write_bytes(b"not an image")
+        (tmp_path / "bad.png").write_bytes(data)
         monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(tmp_path / "bad.png"))
         tab._change_logo("top")
         assert "Cannot use this logo" in dialogs[0]
@@ -1472,6 +1693,21 @@ class TestControl:
         config.save_config({"window_size": "broken"})
         app._restore_size()
         assert asked == ["1200x700", "1920x1080", "1360x820"]
+
+    @pytest.mark.parametrize("text, settings", [
+        ('["a list"]', {}), ("{", {}), ('{"a": null, "b": [1], "c": {}, "d": "x", "e": 0, "f": false}',
+                                        {"d": "x", "e": 0, "f": False})])
+    def test_a_damaged_file_does_not_stop_the_window(self, tmp_path, monkeypatch, text, settings):
+        import gui.config as config
+        monkeypatch.setattr(config, "_CONFIG_PATH", tmp_path / "gui_config.json")
+        config._CONFIG_PATH.write_text(text, encoding="utf-8")
+        assert config.load_config() == settings
+
+    def test_a_field_with_a_slider_ignores_what_is_no_number(self, app):
+        field = app._control_tab._form.blur
+        for text in ("nan", "inf", "x"):
+            field.set(text)      # an error in here goes to the test
+        field.set("20")
 
     def test_a_failed_write_keeps_the_settings(self, monkeypatch):
         import gui.config as config
@@ -2217,3 +2453,154 @@ class TestSubfolder:
             assert any("behind a link" in t and str(tmp_path / "out" / "one") in t for t in texts)
             app.after(50, question.buttons[name].invoke)
             assert question.answer() is expected
+
+
+class TestPrepare:
+    """Convert and crop the images of the user.  The rules for the files are in tests/test_prepare.py."""
+
+    settle = staticmethod(TestSubfolder.settle)
+    log    = TestSubfolder.log
+    choose = TestSubfolder.choose
+    files  = staticmethod(TestSubfolder.files)
+    tab    = TestSubfolder.tab
+
+    @pytest.fixture
+    def pngs(self, tmp_path):
+        """Three more covers in "one"; the shape of one is unusual."""
+        for name, size in (("p", (300, 420)), ("q", (300, 420)), ("wide", (500, 200))):
+            PILImage.effect_noise(size, 60).convert("RGB").save(tmp_path / "covers" / "one" / f"{name}.png")
+
+    @pytest.fixture
+    def ask(self, app, tab, tmp_path, pngs):
+        from gui.prepare_question import PrepareQuestion
+        made = []
+
+        def ask(home=tmp_path):
+            made.append(PrepareQuestion(app, {"Covers": tmp_path / "covers", "Marquees": tmp_path / "marquees",
+                                              "Spines": tmp_path / "gone"}, "one", home))
+            wait(app, lambda: made[-1]._plan)
+            return made[-1]
+        yield ask
+        for question in made:
+            question.destroy()
+
+    def test_unusual_shapes_first(self, tmp_path):
+        from gui.prepare_question import odd_ones_first
+        turned = PILImage.Exif()
+        turned[0x0112] = 6
+        for name, size in (("a.png", (100, 141)), ("b.png", (200, 280)), ("c.png", (300, 100)), ("d.png", (100, 120))):
+            PILImage.new("RGB", size).save(tmp_path / name)
+        PILImage.new("RGB", (280, 200)).save(tmp_path / "e.jpg", exif=turned)   # looks like the others
+        (tmp_path / "bad.png").write_bytes(b"x")
+        assert [p.name for p in odd_ones_first(sorted(tmp_path.iterdir()))] == ["c.png", "d.png", "a.png", "b.png", "e.jpg"]
+        assert odd_ones_first([tmp_path / "bad.png"]) == []
+
+    def test_the_folder_and_the_buttons(self, app, ask, tmp_path):
+        question = ask()
+        prepare  = question.buttons["Prepare"]
+        assert "5 images" in question._found.cget("text") and prepare.cget("text") == "Prepare 3 images"
+        assert question._caption.cget("text").startswith("wide.png\n500 × 200 px\n1 of 5")
+        question.back.invoke()
+        assert "5 of 5" in question._caption.cget("text")
+        question.next.invoke()
+        assert "outside" not in question._note.cget("text")
+        question._convert.set(False)
+        assert prepare.cget("state") == "disabled"
+        question._cut.set(True)
+        assert prepare.cget("state") == "disabled"           # nothing to cut off yet
+        question._sides["left"].set("5")
+        assert prepare.cget("text") == "Prepare 5 images"
+        for wrong in ("x", "95", "-1"):
+            question._sides["left"].set(wrong)
+            assert prepare.cget("state") == "disabled" and "from 0 to 90" in question._note.cget("text")
+        question._folder.set("Marquees")                     # the crop is not for these images
+        assert not question._cut.get() and question._sides["left"].get() == "0"
+        wait(app, lambda: question._plan)
+        assert len(question._plan.files) == 1
+        question._folder.set("Spines")
+        wait(app, lambda: "not found" in question._found.cget("text"))
+        assert prepare.cget("state") == "disabled"
+        assert str(tmp_path / "covers") in ask(home=tmp_path / "data")._note.cget("text")
+
+    def test_drag_the_frame(self, ask):
+        question = ask()
+        question.next.invoke()
+        x0, y0, x1, y1 = question._frame(question.options().crop)
+
+        def drag(start, end):
+            question._press(SimpleNamespace(x=start[0], y=start[1]))
+            question._drag(SimpleNamespace(x=end[0], y=end[1]))
+            question._held = ()
+        drag((x0, y0), (x0 + 20, y0 + 30))                   # the switch is off
+        assert not question.options().crop
+        question._cut.set(True)
+        w, h = x1 - x0, y1 - y0
+        drag((x0, y0), (x0 + 20, y0 + 30))                   # a corner
+        crop = question.options().crop
+        assert crop.left == pytest.approx(2000 / w, abs=.1) and crop.top == pytest.approx(3000 / h, abs=.1)
+        assert crop.right == crop.bottom == 0
+        drag((x1, y0 + h // 2), (x1 - 10, y0 + h // 2))      # a side
+        assert question.options().crop.right == pytest.approx(1000 / w, abs=.1)
+        drag((x0 + w // 2, y0 + h // 2), (x0, y0))           # not on the frame
+        drag((x0 + 20, y0 + h // 2), (x1 + 500, y0 + h // 2))   # too far: 10 % of the image stays
+        crop = question.options().crop
+        assert crop.left + crop.right == pytest.approx(90, abs=.2)
+
+    def test_answer(self, app, ask):
+        for name in ("Cancel", "Prepare"):
+            question = ask()
+            app.after(50, question.buttons[name].invoke)
+            answer = question.answer()
+            assert (answer is None) == (name == "Cancel")
+        plan, options = answer
+        assert len(plan.chosen(options)) == 3 and options.convert and not options.crop
+
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        """What the user answers, as options; ``None`` is Cancel."""
+        import gui.control_tab as ct
+        from core.pipeline import plan_prepare
+        box = SimpleNamespace(value=None, asked=[])
+
+        def question(_parent, folders, subfolder, _home):
+            box.asked.append((list(folders), subfolder))
+            return SimpleNamespace(answer=lambda: box.value and (plan_prepare(folders["Covers"], subfolder), box.value))
+        monkeypatch.setattr(ct, "PrepareQuestion", question)
+        return box
+
+    def test_prepare(self, app, tab, tmp_path, pngs, answer):
+        from core.models import Crop, PrepareOptions
+        self.choose(app, tab, "one", 5)
+        before = self.files(tmp_path)
+        tab._btn_prepare.invoke()
+        assert answer.asked == [(["Covers", "Marquees", "Spines"], "one")]
+        assert not tab.busy and self.files(tmp_path) == before
+        answer.value = PrepareOptions()
+        tab._btn_prepare.invoke()
+        assert tab.busy and tab._btn_prepare.cget("state") == "disabled"
+        app._mix_tab._start_render()                          # the files change: not now
+        assert not app._mix_tab.busy
+        wait(app, lambda: not tab.busy)
+        assert "3 images ready" in self.log(tab) and tab._btn_prepare.cget("state") == "normal"
+        wait(app, lambda: Path("one/p.webp") in tab._covers.marquees)
+        assert self.files(tmp_path) == {name.replace(".png", ".webp") if "covers/one" in name else name for name in before}
+        answer.value = PrepareOptions(crop=Crop(10, 10, 10, 10))
+        tab._btn_prepare.invoke()
+        wait(app, lambda: not tab.busy)
+        with PILImage.open(tmp_path / "covers/one/p.webp") as image:
+            assert image.size == (240, 336)
+
+    def test_problems_and_other_work(self, app, tab, tmp_path, pngs, answer, dialogs, monkeypatch):
+        from core.models import PrepareOptions
+        self.choose(app, tab, "one", 5)
+        monkeypatch.setattr(app._mix_tab, "_rendering", True)
+        tab._btn_prepare.invoke()
+        assert "Wait" in dialogs[-1] and not answer.asked
+        monkeypatch.setattr(app._mix_tab, "_rendering", False)
+        (tmp_path / "covers/one/bad.png").write_bytes(b"x")
+        answer.value = PrepareOptions()
+        tab._btn_prepare.invoke()
+        wait(app, lambda: not tab.busy)
+        assert "Not changed: one/bad.png" in self.log(tab).replace("\\", "/")
+        assert (tmp_path / "covers/one/bad.png").read_bytes() == b"x"
+        self.settle(app, tab)
