@@ -1,0 +1,52 @@
+{
+  "name": "atomiswave-cart",
+  "description": "Wide red cartridge with a thin frame, Atomiswave-like (original drawing)",
+  "version": "1.0.0",
+  "author": "box3d",
+  "real_height": 103,
+  "template_size": {
+    "width": 1790,
+    "height": 1435
+  },
+  "cover": {
+    "width": 1622,
+    "height": 1255
+  },
+  "cover_quad": {
+    "tl": [
+      84,
+      82
+    ],
+    "tr": [
+      1706,
+      82
+    ],
+    "br": [
+      1706,
+      1337
+    ],
+    "bl": [
+      84,
+      1337
+    ]
+  },
+  "plastic_color": "#cf2b30",
+  "cover_aspect": 1.292,
+  "cover_fit": "crop",
+  "spine_darken": 100,
+  "cover_logo": {
+    "max_w": 1362,
+    "max_h": 628,
+    "center_y": 628
+  },
+  "cover_top": {
+    "max_w": 649,
+    "max_h": 151,
+    "center_y": 126
+  },
+  "cover_bottom": {
+    "max_w": 649,
+    "max_h": 151,
+    "center_y": 1130
+  }
+}

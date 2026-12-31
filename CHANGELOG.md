@@ -5,7 +5,7 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
-## [Unreleased]
+## [3.2.0] — 2026-12
 
 ### Added
 - **Subfolder**, in the **Control**, the **Mix** and the **Gamepad** tab: makes the pictures of only one subfolder of the
@@ -19,6 +19,9 @@ The entries for version 3.0.7RC and older keep their initial text.
 - **Open and save a setups file**, in the **Gamepad** tab: the folder and the diskette beside **Setups**. You can have more
   than one file, for example one for each system. After you save to a new file, box3d uses that one,
   and the old file stays as it was.
+- **A new cartridge: `atomiswave-cart`**, for the Atomiswave arcade system. It is red, and you can change the color.
+- **Finished setups for arcade games**, for the pictures of the controls: Neo Geo, CPS1, CPS2, CPS3, Atomiswave, Naomi and
+  Naomi 2, for the cores FBNeo and Flycast of RetroArch. The two files are in `docs/setups/`.
 - **A folder button** beside each path, in the **Control**, the **Mix** and the **Gamepad** tab. It opens the folder in the
   file manager.
 - New pictures in the README, the manuals and the window, with new art: a new cover and new logos for box3d, and an
@@ -782,7 +785,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...HEAD
+[3.2.0]:      https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...v3.2.0_box3d
 [3.1.1]:      https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...v3.1.1_box3d
 [3.1.0]:      https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d
 [3.0.10]:     https://github.com/RtaSistemas/box3d/compare/v3.0.10RC_box3d...v3.1.0_box3d

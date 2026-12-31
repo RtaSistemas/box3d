@@ -721,6 +721,25 @@ These are the names of the columns:
 | `l4`, `r4` | Two more upper buttons, only on the 8BitDo |
 | `select`, `start` | The small buttons in the center: BACK and START, or SHARE and OPTIONS |
 
+#### Setups for arcade games
+
+You do not have to write the setups of these systems. Two finished files are in the folder `docs/setups/`:
+
+| File | Use it if |
+|---|---|
+| [`setups-arcade.csv`](setups/setups-arcade.csv) | The type of the controller in FBNeo is **Classic**, the initial value |
+| [`setups-arcade-modern.csv`](setups/setups-arcade-modern.csv) | The type of the controller in FBNeo is **Modern** |
+
+- The systems are `Neo Geo`, `CPS1`, `CPS2`, `CPS3`, `Atomiswave`, `Naomi` and `Naomi 2`. Use these names in the field **System**.
+- The buttons are for RetroArch, with its initial settings: the core FBNeo for Neo Geo and CPS, and the core Flycast for the others.
+- The names of the games are the short names of these cores, for example `mslug`. Your covers must have the same names.
+- If the action of a button is not known, the text is only a number or a letter, for example "Button 1".
+- The texts come from the source code of the cores and from lists of games. They were not tested in each game. If a text is
+  not correct, change it in the window.
+
+To use a file, download it and open it with the folder beside **Setups**, or give it to `--setups`. If you already have your own
+setups, copy the lines that you need to your file.
+
 ### The hotkeys file
 
 The hotkeys are in `hotkeys.csv`, in the same folder as the setups file. The window writes this file. It has no system

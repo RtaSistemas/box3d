@@ -81,7 +81,7 @@ The documents use Simplified Technical English (ASD-STE100) as their guide. Try 
 1. Change the version in `core/version.py`, `pyproject.toml` and `CLAUDE.md`.
 2. In `CHANGELOG.md`, change `[Unreleased]` to the new version and add the date.
 3. Merge the change into `main`. Make sure that all tests pass.
-4. Make a release on GitHub with a tag that starts with `v`, for example `v3.1.1_box3d`.
+4. Make a release on GitHub with a tag that starts with `v`, for example `v3.2.0_box3d`.
 
 ```mermaid
 flowchart LR

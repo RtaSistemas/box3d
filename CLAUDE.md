@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.1.1) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.2.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
@@ -85,7 +85,7 @@ folder and its own `Form`. Profiles are self-contained directories:
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
-Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `megadrive` (also for Master System), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `sfc-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, `tg16-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`, `umd-disc`
+Built-in profiles, all original drawings: `mvs` (Neo Geo MVS), `neogeo` (home console, round spine), `megadrive` (also for Master System), `arcade`, `dvd`, `bluray`, `switch`, `wii`, `wii-red`, `superfamicom`, `snes`, `gba`, `cd`, `saturn`, `ds`, `3ds`, and cartridges without a spine: `nes-cart`, `snes-cart`, `sfc-cart`, `n64-cart`, `mega-cart`, `gb-cart`, `gba-cart`, `ds-cart`, `3ds-cart`, `switch-cart`, `neogeo-cart`, `tg16-cart`, `atomiswave-cart`, and discs (ADR-015): `cd-disc`, `dvd-disc`, `mini-disc`, `umd-disc`
 
 New profiles require **zero code changes** — drop a directory in the folder of its type and it's discovered automatically.
 
@@ -200,6 +200,7 @@ python tests/run_visual_tests.py --covers <dir>   # own covers: <dir>/<profile>/
 | `docs/designer-guide.md` | Manual of the Designer tab: steps, all buttons and fields |
 | `docs/profiles.md` | Included profiles, files of a profile, `profile.json` reference |
 | `docs/samples/` | Covers, wide covers, labels, marquees, discs and screenshots of Box3D and Iron Lion I to III (invented games), for pictures and to try box3d. `logos/` has the cube for the spine, `original/` the first art. `docs/images/showcase-*.webp` use them |
+| `docs/setups/` | Setups of the arcade systems for the users: `setups-arcade.csv` (FBNeo Classic) and `setups-arcade-modern.csv` (FBNeo Modern) |
 | `docs/videos/` | Four videos, one for each tab, with their subtitles. Each new version of a video adds its full size to the repository |
 | `ARCHITECTURE.md` | Layers, flows and mermaid diagrams |
 | `CONTRIBUTING.md` | Tests, rules, how to make a release |
