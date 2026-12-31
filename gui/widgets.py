@@ -19,6 +19,7 @@ from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox
 from tkinter import font as tkfont
 from tkinter import ttk
+from typing import Any
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageOps, ImageTk
@@ -686,7 +687,7 @@ class Question(ctk.CTkFrame):
     def __init__(self, parent: tk.Misc, title: str, text: str) -> None:
         super().__init__(parent.winfo_toplevel(), fg_color=_PANEL2, border_color=_BORDER, border_width=1,
                          corner_radius=0)
-        self._answer: bool | str | None = None
+        self._answer: object = None
         self.buttons: dict[str, ctk.CTkButton] = {}
         ctk.CTkLabel(self, text=title, font=F(15, "bold"), text_color=_TEXT,
                      wraplength=440).pack(anchor="w", padx=28, pady=(24, 4))
@@ -703,7 +704,7 @@ class Question(ctk.CTkFrame):
         self._answer = answer
         self.destroy()
 
-    def answer(self) -> bool | str | None:
+    def answer(self) -> Any:
         self.lift()
         self.update_idletasks()
         self.grab_set()

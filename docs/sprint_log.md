@@ -63,3 +63,4 @@ timeline
 | One cover | The button **Render this cover** |
 | Subfolders | Pictures of one subfolder only, and its archive ([ADR-024](adr_log.md#adr-024-archive-a-subfolder-and-delete-only-what-is-safe)) |
 | Setups for arcade games | Finished files for seven systems |
+| Images of the user | Conversion to WebP and one crop for a folder ([ADR-026](adr_log.md#adr-026-box3d-can-replace-the-images-of-the-user)) |

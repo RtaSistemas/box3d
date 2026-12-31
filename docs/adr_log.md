@@ -30,6 +30,7 @@ Each record tells you the problem, the decision and the result.
 | [023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question) | box3d adds itself to the Linux menu, after a question | In use |
 | [024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe) | Archive a subfolder, and delete only what is safe | In use |
 | [025](#adr-025-the-usual-shapes-of-a-cover-are-numbers) | The usual shapes of a cover are numbers | In use |
+| [026](#adr-026-box3d-can-replace-the-images-of-the-user) | box3d can replace the images of the user | In use |
 
 ---
 
@@ -534,3 +535,30 @@ needed a different program too, because it hides the cover.
 - The included profiles do not change.
 - `engine/shape.py` has the lines for the drawing in the Designer and for the finished box. They are always the same.
 - An older version of box3d ignores `cover_shape`.
+
+---
+
+## ADR-026: box3d can replace the images of the user
+
+**Date:** 2026-12
+
+**Problem.** The covers and the logos of one system can use 1 GB or 2 GB as PNG files. The user converted them in a
+different program, and sometimes cut the same border off all of them.
+
+**Decision.**
+
+- **Prepare images…** converts one folder to WebP, crops it, or both. The new files replace the old ones, because the
+  function is there to free space on the disk.
+- box3d writes the new file under a temporary name, reads it again and compares its size in pixels. Only then does it
+  replace the old one. Each file is complete before the next one, so an error or a cancel leaves no broken file.
+- **A file behind a link never changes**, as in [ADR-024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe).
+- Two files with one name stay: box3d cannot know which one is correct.
+- The crop is in percent, because the images of one folder can have different sizes. The window does not keep it for the
+  next time, because a second crop would remove a part of the art.
+- The window shows the images with unusual proportions first. A crop for all is probably wrong for these.
+- The function does not enlarge, download or correct images. Other programs do this better.
+
+**Result.**
+
+- `plan_prepare()` and `prepare_images()` are in `core/pipeline.py`. The window and the command line use the same functions.
+- A converted file keeps the date of the old one. Thus `--skip-existing` does not make the boxes again. After a crop, it does.

@@ -473,3 +473,64 @@ class ArchiveReport:
     size:     int
     deleted:  int
     problems: list[str]   # files that could not be deleted
+
+
+# ---------------------------------------------------------------------------
+# Preparation of the images of the user
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Crop:
+    """What to cut off each side of an image, in percent of its width or height."""
+    left:   float = 0
+    top:    float = 0
+    right:  float = 0
+    bottom: float = 0
+
+    def __post_init__(self) -> None:
+        if not all(0 <= side <= 90 for side in (self.left, self.top, self.right, self.bottom)):
+            raise ValueError("Each side of the crop must be a number from 0 to 90 %.")
+        if self.left + self.right > 90 or self.top + self.bottom > 90:
+            raise ValueError("The crop must keep 10 % of the image or more.")
+
+    def __bool__(self) -> bool:
+        return any((self.left, self.top, self.right, self.bottom))
+
+    def box(self, width: int, height: int) -> tuple[int, int, int, int]:
+        """The part that stays of an image of this size: left, top, right and bottom, in pixels."""
+        x0, y0 = round(width * self.left / 100), round(height * self.top / 100)
+        return (x0, y0, max(x0 + 1, width - round(width * self.right / 100)),
+                max(y0 + 1, height - round(height * self.bottom / 100)))
+
+
+@dataclass(frozen=True)
+class PrepareOptions:
+    convert: bool = True      # to WebP
+    crop:    Crop = Crop()
+
+
+@dataclass(frozen=True)
+class PreparePlan:
+    """The images of one folder, before they change."""
+    folder: Path
+    files:  dict[Path, int]      # that can change → size in bytes
+    linked: tuple[Path, ...]     # behind a link: they belong to a different program and never change
+    twins:  tuple[Path, ...]     # two files with one name, for example a.png and a.webp: they stay too
+
+    @property
+    def size(self) -> int:
+        return sum(self.files.values())
+
+    def chosen(self, options: PrepareOptions) -> list[Path]:
+        """The files that *options* change."""
+        return [path for path in self.files if options.crop or options.convert and path.suffix.lower() != ".webp"]
+
+
+@dataclass(frozen=True)
+class PrepareReport:
+    changed:  int
+    kept:     int         # WebP does not make them smaller
+    before:   int         # bytes of the changed files
+    after:    int
+    problems: list[str]   # files that stay as they were, and why
+    stopped:  bool

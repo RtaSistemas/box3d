@@ -23,6 +23,7 @@ Thank you for your help. This document tells you how to change box3d and how to 
 | `pytest tests/visual` | Compares eight boxes with their reference pictures |
 | `pytest tests/test_mix.py` | The mixes: engine, pipeline and command line |
 | `pytest tests/test_subfolder.py` | One subfolder: pictures of it only, and its archive |
+| `pytest tests/test_prepare.py` | The images of the user: WebP, crop, and what must not change |
 | `pytest tests/test_gamepad.py` | The pictures of the controls: drawings, setups file, engine, pipeline and command line |
 | `pytest tests/test_docs.py` | The documents: options, links and pictures |
 | `xvfb-run -a pytest tests/test_gui.py` | The window. On a computer with a display, `xvfb-run` is not necessary |

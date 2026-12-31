@@ -36,7 +36,8 @@ from wand.image import Image
 from wand.resource import limits
 
 from core.models import (
-    ArchiveFile, ArchivePlan, ArchiveReport, ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, Profile, RenderOptions, RenderSummary,
+    ArchiveFile, ArchivePlan, ArchiveReport, ArtMode, CoverResult, Gamepad, GamepadOptions, MixOptions, PrepareOptions,
+    PreparePlan, PrepareReport, Profile, RenderOptions, RenderSummary,
 )
 from core.registry import parse_profile
 from core.setups import HOTKEYS_FILE, Hotkey, Setups, hotkeys_text, parse_hotkeys
@@ -207,12 +208,15 @@ def _load_mask(profile: Profile, data: bytes | None = None, saved: bool = True) 
 
 
 def _encode(img: Image, output_format: str) -> bytes:
-    """Encode the finished render as WebP or 8-bit PNG."""
+    """Encode an image as WebP or 8-bit PNG, or in another format of ``_SIGNATURES``."""
     img.depth = 8
     if output_format == "webp":
         img.compression_quality = 95
         img.options["webp:method"] = "4"
         return img.make_blob("webp")
+    if output_format != "png":   # only a file of the user that stays in its format
+        img.compression_quality = 95
+        return img.make_blob(output_format)
     img.options["png:exclude-chunks"] = "date,time"
     return img.make_blob("png32")
 
@@ -637,6 +641,132 @@ def _same_contents(a: IO[bytes], b: IO[bytes]) -> bool:
             return False
         if not block:
             return True
+
+
+# ---------------------------------------------------------------------------
+# Preparation of the images of the user
+# ---------------------------------------------------------------------------
+
+def plan_prepare(folder: Path, subfolder: str = "") -> PreparePlan:
+    """
+    Find the images of *folder*, or only of its *subfolder*, for ``prepare_images``.  Nothing is written.
+
+    Raises ``ValueError`` when there is no such folder.
+    """
+    if not folder.is_dir():
+        raise ValueError(f"Folder not found: {folder}")
+    # A cover and its marquee are found without regard to upper and lower case: see _asset_key.
+    tops = [entry.name for entry in os.scandir(folder) if entry.name.lower() == subfolder.lower()
+            and os.path.isdir(folder / entry.name)] if subfolder else [""]
+    if not tops:
+        raise ValueError(f"No subfolder '{subfolder}' in {folder}")
+
+    found  = [path for top in sorted(tops) for path in _find_covers(folder, top)]
+    names  = Counter(path.with_suffix("").as_posix().lower() for path in found)
+    home, all_linked = folder.resolve(), _is_link(folder)
+    files:  dict[Path, int] = {}
+    linked: list[Path]      = []
+    twins:  list[Path]      = []
+    for path in found:
+        # Behind a link, the real path is not the one that the name gives.
+        if all_linked or not _same_path(path.resolve(), home / path.relative_to(folder)):
+            linked.append(path)
+        elif names[path.with_suffix("").as_posix().lower()] > 1:
+            twins.append(path)
+        else:
+            files[path] = path.stat().st_size
+    return PreparePlan(folder, files, tuple(linked), tuple(twins))
+
+
+def prepare_images(
+    plan:        PreparePlan,
+    options:     PrepareOptions,
+    workers:     int = 4,
+    on_progress: Callable[[int, int], None] | None = None,
+    stop_event:  Event | None = None,
+) -> PrepareReport:
+    """
+    Convert the files of *plan* to WebP, crop them, or both.  The new files replace the old ones.
+
+    Each file is complete before the next one: after an error or a stop, a file is the
+    old one or the new one.  box3d reads the new file again before it deletes the old one.
+    """
+    chosen   = plan.chosen(options)
+    problems: list[str]             = []
+    sizes:    list[tuple[int, int]] = []   # of the changed files: before, after
+    kept     = done = 0
+
+    def work(path: Path) -> tuple[int, int] | None:
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError
+        return _prepare_image(path, options)
+
+    with _share_cpu(workers), ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(work, path): path for path in chosen}
+        for future in as_completed(futures):
+            try:
+                if changed := future.result():
+                    sizes.append(changed)
+                else:
+                    kept += 1
+            except InterruptedError:
+                continue
+            except Exception as exc:
+                problems.append(f"{futures[future].relative_to(plan.folder)}: {str(exc).strip()}")
+            done += 1
+            if on_progress is not None:
+                on_progress(done, len(chosen))
+    return PrepareReport(len(sizes), kept, sum(old for old, _ in sizes), sum(new for _, new in sizes),
+                         sorted(problems), stopped=done < len(chosen))
+
+
+def _prepare_image(path: Path, options: PrepareOptions) -> tuple[int, int] | None:
+    """Change one file.  Returns its old and its new size, or ``None`` when it stays because WebP is not smaller."""
+    old    = path.read_bytes()
+    before = path.stat()
+    fmt    = _detect_format(old)
+    with Image.ping(blob=old, format=fmt) as header:
+        if len(header.sequence) > 1:
+            raise ValueError("the file has more than one picture")
+    with _decode(old, path.name) as img:
+        if options.crop:
+            x0, y0, x1, y1 = options.crop.box(*img.size)
+            img.crop(x0, y0, x1, y1)
+            img.reset_coords()
+        size = img.size
+        target = path
+        if options.convert:
+            fmt = "webp"
+            if path.suffix.lower() != ".webp":   # "A.WEBP" and "A.webp" can be the same file
+                target = path.with_suffix(".webp")
+        new = _encode(img, fmt)
+    if not options.crop and len(new) >= len(old):
+        return None
+
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        with tmp.open("wb") as out:
+            out.write(new)
+            out.flush()
+            os.fsync(out.fileno())
+        written = tmp.read_bytes()
+        with _decode(written, path.name) as check:
+            if written != new or check.size != size:
+                raise ValueError("the new file is not good")
+        if not options.crop:   # the same picture: --skip-existing does not make the boxes again
+            os.utime(tmp, ns=(before.st_atime_ns, before.st_mtime_ns))
+        if path.stat().st_mtime_ns != before.st_mtime_ns or target != path and target.exists():
+            raise ValueError("the file changed during the work")
+        tmp.replace(target)
+        if target != path:
+            try:
+                path.unlink()
+            except OSError:   # for example open in another program: the old one is still the only one
+                target.unlink()
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    return len(old), len(new)
 
 
 _jobs      = 0        # jobs using ImageMagick now

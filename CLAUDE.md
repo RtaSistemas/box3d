@@ -35,7 +35,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `core/titles.py` | `title_from_stem()` and `read_names()` (gamelist.xml / MAME DAT → full names); pure, `pipeline.py` opens the file |
 | `core/setups.py` | `Setups` — actions of the buttons per system and game, as CSV text; pure, `read_setups()` and `save_setup()` in `pipeline.py` touch the file (ADR-020). Also `parse_hotkeys()` for `hotkeys.csv` beside it: maximum four, the same for all games |
 | `core/triage.py` | Pre-batch check: `build_report()` turns measurements into findings (`TriageReport`); thresholds live here |
-| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). `plan_archive()` and `make_archive()` put a subfolder in a ZIP file and delete it (ADR-024). **Only module that reads/writes disk.** |
+| `core/pipeline.py` | Batch render orchestration (ThreadPoolExecutor): `_Batch` (files, order, circuit breaker) with `RenderPipeline` (one type) and `MixPipeline` and `GamepadPipeline` (they use a `RenderPipeline` per piece). `plan_archive()` and `make_archive()` put a subfolder in a ZIP file and delete it (ADR-024). `plan_prepare()` and `prepare_images()` convert and crop the images of the user (ADR-026). **Only module that reads/writes disk.** |
 | `engine/perspective.py` | Perspective warp with ImageMagick `-distort Perspective` (EWA); `fit_box()` for stretch/fit/crop; `get_backend_label(kernel)` for logging |
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `scaled` (size of the output), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
@@ -47,7 +47,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `engine/pieces.py` | `fitted()`, `cropped()`, `draw_shadow()` — finished pieces on a larger picture, for `mix.py` and `gamepad.py` |
 | `engine/ground.py` | `add_ground()` — shadow and reflection under the finished box; finds the ground line in the alpha channel, so it works with any profile |
 | `engine/compositor.py` | Entry point for single-cover composition (coordinates all engine modules) |
-| `cli/main.py` | argparse setup, CLI command handlers (`render`, `mix`, `gamepad`, `check`, `profiles`), logging config |
+| `cli/main.py` | argparse setup, CLI command handlers (`render`, `mix`, `gamepad`, `check`, `prepare`, `archive`, `profiles`), logging config |
 | `cli/bootstrap.py` | First-run path resolution (PyInstaller-aware), folder creation, move of old profiles into the type folders, copying of new profiles and update of the unedited ones |
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
@@ -63,6 +63,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/gamepad_tab.py` | Gamepad tab: controller, piece, texts per system or game, saved in the CSV while typing |
 | `gui/mix_tab.py` | Mix tab: pieces, screenshots. For both tabs, covers, marquees, profiles and the options of each type come from `ControlTab` (`folders`, `form()`, `pipeline()`); never repeat them here |
 | `gui/batch_panel.py` | `BatchPanel` — progress, log, Start/Cancel, Save log and Open output of the Control, the Mix and the Gamepad tab |
+| `gui/prepare_question.py` | `PrepareQuestion` — folder, WebP and the frame of the crop; `odd_ones_first()` sorts the images to look at |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
 | `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion`, `ArchiveQuestion` and small helpers |
@@ -172,6 +173,9 @@ pytest tests/test_gamepad.py -v
 
 # One subfolder: pictures of it only, and its archive
 pytest tests/test_subfolder.py -v
+
+# Images of the user: WebP and crop
+pytest tests/test_prepare.py -v
 
 # Documents: every option is described, links and pictures exist
 pytest tests/test_docs.py -v
@@ -404,6 +408,10 @@ box3d check --profile <name>  Report small, wrong-shape, blurry, blank, unreadab
                               (--input, --workers; exit code 1 when something is found)
   --copy-small <dir>      Copy the small covers there, to enlarge them with another program
                               (--subfolder too)
+box3d prepare --folder <covers|marquees|spines>   Convert the images of the user to WebP and crop them (ADR-026)
+  --subfolder <name>, --inputs <dir>, --workers <n|auto>
+  --crop <L,T,R,B>        Percent to cut off each side; --no-convert: only crop
+  --yes                   Without it, the command only shows what it finds
 box3d archive --subfolder <name>   All files of a subfolder to a ZIP file, then delete them (ADR-024)
   --inputs <dir>, --outputs <dir>   Parent folders (default: data/inputs, data/output)
   --yes                   Without it, the command only shows what it finds
@@ -420,6 +428,8 @@ box3d profiles validate   Report the profiles that cannot be used and why
 - **Do not add temp file writes** — all intermediate images stay in RAM (the ZIP file of an archive grows on the disk)
 - **`make_archive()` deletes files of the user** — only after the ZIP file was compared with them, only the files of the plan,
   and never one behind a link (ADR-024). Do not weaken this
+- **`prepare_images()` replaces files of the user** — only after the new file was read again, and never one behind a link or
+  one of two with the same name (ADR-026). Do not weaken this
 - **OOM ceiling is 8192px** — do not raise or remove this limit without a security review
 - **Output directory** — `_validate()` refuses one inside the covers directory: the boxes would replace the covers. For the other folders of the user (`_Batch.replaces()`, which follows links), the window asks (`ReplaceQuestion`) and the command line refuses (ADR-022)
 - **One graphical interface** — the desktop GUI (ADR-011); do not add another

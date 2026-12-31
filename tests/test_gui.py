@@ -2453,3 +2453,154 @@ class TestSubfolder:
             assert any("behind a link" in t and str(tmp_path / "out" / "one") in t for t in texts)
             app.after(50, question.buttons[name].invoke)
             assert question.answer() is expected
+
+
+class TestPrepare:
+    """Convert and crop the images of the user.  The rules for the files are in tests/test_prepare.py."""
+
+    settle = staticmethod(TestSubfolder.settle)
+    log    = TestSubfolder.log
+    choose = TestSubfolder.choose
+    files  = staticmethod(TestSubfolder.files)
+    tab    = TestSubfolder.tab
+
+    @pytest.fixture
+    def pngs(self, tmp_path):
+        """Three more covers in "one"; the shape of one is unusual."""
+        for name, size in (("p", (300, 420)), ("q", (300, 420)), ("wide", (500, 200))):
+            PILImage.effect_noise(size, 60).convert("RGB").save(tmp_path / "covers" / "one" / f"{name}.png")
+
+    @pytest.fixture
+    def ask(self, app, tab, tmp_path, pngs):
+        from gui.prepare_question import PrepareQuestion
+        made = []
+
+        def ask(home=tmp_path):
+            made.append(PrepareQuestion(app, {"Covers": tmp_path / "covers", "Marquees": tmp_path / "marquees",
+                                              "Spines": tmp_path / "gone"}, "one", home))
+            wait(app, lambda: made[-1]._plan)
+            return made[-1]
+        yield ask
+        for question in made:
+            question.destroy()
+
+    def test_unusual_shapes_first(self, tmp_path):
+        from gui.prepare_question import odd_ones_first
+        turned = PILImage.Exif()
+        turned[0x0112] = 6
+        for name, size in (("a.png", (100, 141)), ("b.png", (200, 280)), ("c.png", (300, 100)), ("d.png", (100, 120))):
+            PILImage.new("RGB", size).save(tmp_path / name)
+        PILImage.new("RGB", (280, 200)).save(tmp_path / "e.jpg", exif=turned)   # looks like the others
+        (tmp_path / "bad.png").write_bytes(b"x")
+        assert [p.name for p in odd_ones_first(sorted(tmp_path.iterdir()))] == ["c.png", "d.png", "a.png", "b.png", "e.jpg"]
+        assert odd_ones_first([tmp_path / "bad.png"]) == []
+
+    def test_the_folder_and_the_buttons(self, app, ask, tmp_path):
+        question = ask()
+        prepare  = question.buttons["Prepare"]
+        assert "5 images" in question._found.cget("text") and prepare.cget("text") == "Prepare 3 images"
+        assert question._caption.cget("text").startswith("wide.png\n500 × 200 px\n1 of 5")
+        question.back.invoke()
+        assert "5 of 5" in question._caption.cget("text")
+        question.next.invoke()
+        assert "outside" not in question._note.cget("text")
+        question._convert.set(False)
+        assert prepare.cget("state") == "disabled"
+        question._cut.set(True)
+        assert prepare.cget("state") == "disabled"           # nothing to cut off yet
+        question._sides["left"].set("5")
+        assert prepare.cget("text") == "Prepare 5 images"
+        for wrong in ("x", "95", "-1"):
+            question._sides["left"].set(wrong)
+            assert prepare.cget("state") == "disabled" and "from 0 to 90" in question._note.cget("text")
+        question._folder.set("Marquees")                     # the crop is not for these images
+        assert not question._cut.get() and question._sides["left"].get() == "0"
+        wait(app, lambda: question._plan)
+        assert len(question._plan.files) == 1
+        question._folder.set("Spines")
+        wait(app, lambda: "not found" in question._found.cget("text"))
+        assert prepare.cget("state") == "disabled"
+        assert str(tmp_path / "covers") in ask(home=tmp_path / "data")._note.cget("text")
+
+    def test_drag_the_frame(self, ask):
+        question = ask()
+        question.next.invoke()
+        x0, y0, x1, y1 = question._frame(question.options().crop)
+
+        def drag(start, end):
+            question._press(SimpleNamespace(x=start[0], y=start[1]))
+            question._drag(SimpleNamespace(x=end[0], y=end[1]))
+            question._held = ()
+        drag((x0, y0), (x0 + 20, y0 + 30))                   # the switch is off
+        assert not question.options().crop
+        question._cut.set(True)
+        w, h = x1 - x0, y1 - y0
+        drag((x0, y0), (x0 + 20, y0 + 30))                   # a corner
+        crop = question.options().crop
+        assert crop.left == pytest.approx(2000 / w, abs=.1) and crop.top == pytest.approx(3000 / h, abs=.1)
+        assert crop.right == crop.bottom == 0
+        drag((x1, y0 + h // 2), (x1 - 10, y0 + h // 2))      # a side
+        assert question.options().crop.right == pytest.approx(1000 / w, abs=.1)
+        drag((x0 + w // 2, y0 + h // 2), (x0, y0))           # not on the frame
+        drag((x0 + 20, y0 + h // 2), (x1 + 500, y0 + h // 2))   # too far: 10 % of the image stays
+        crop = question.options().crop
+        assert crop.left + crop.right == pytest.approx(90, abs=.2)
+
+    def test_answer(self, app, ask):
+        for name in ("Cancel", "Prepare"):
+            question = ask()
+            app.after(50, question.buttons[name].invoke)
+            answer = question.answer()
+            assert (answer is None) == (name == "Cancel")
+        plan, options = answer
+        assert len(plan.chosen(options)) == 3 and options.convert and not options.crop
+
+    @pytest.fixture
+    def answer(self, monkeypatch):
+        """What the user answers, as options; ``None`` is Cancel."""
+        import gui.control_tab as ct
+        from core.pipeline import plan_prepare
+        box = SimpleNamespace(value=None, asked=[])
+
+        def question(_parent, folders, subfolder, _home):
+            box.asked.append((list(folders), subfolder))
+            return SimpleNamespace(answer=lambda: box.value and (plan_prepare(folders["Covers"], subfolder), box.value))
+        monkeypatch.setattr(ct, "PrepareQuestion", question)
+        return box
+
+    def test_prepare(self, app, tab, tmp_path, pngs, answer):
+        from core.models import Crop, PrepareOptions
+        self.choose(app, tab, "one", 5)
+        before = self.files(tmp_path)
+        tab._btn_prepare.invoke()
+        assert answer.asked == [(["Covers", "Marquees", "Spines"], "one")]
+        assert not tab.busy and self.files(tmp_path) == before
+        answer.value = PrepareOptions()
+        tab._btn_prepare.invoke()
+        assert tab.busy and tab._btn_prepare.cget("state") == "disabled"
+        app._mix_tab._start_render()                          # the files change: not now
+        assert not app._mix_tab.busy
+        wait(app, lambda: not tab.busy)
+        assert "3 images ready" in self.log(tab) and tab._btn_prepare.cget("state") == "normal"
+        wait(app, lambda: Path("one/p.webp") in tab._covers.marquees)
+        assert self.files(tmp_path) == {name.replace(".png", ".webp") if "covers/one" in name else name for name in before}
+        answer.value = PrepareOptions(crop=Crop(10, 10, 10, 10))
+        tab._btn_prepare.invoke()
+        wait(app, lambda: not tab.busy)
+        with PILImage.open(tmp_path / "covers/one/p.webp") as image:
+            assert image.size == (240, 336)
+
+    def test_problems_and_other_work(self, app, tab, tmp_path, pngs, answer, dialogs, monkeypatch):
+        from core.models import PrepareOptions
+        self.choose(app, tab, "one", 5)
+        monkeypatch.setattr(app._mix_tab, "_rendering", True)
+        tab._btn_prepare.invoke()
+        assert "Wait" in dialogs[-1] and not answer.asked
+        monkeypatch.setattr(app._mix_tab, "_rendering", False)
+        (tmp_path / "covers/one/bad.png").write_bytes(b"x")
+        answer.value = PrepareOptions()
+        tab._btn_prepare.invoke()
+        wait(app, lambda: not tab.busy)
+        assert "Not changed: one/bad.png" in self.log(tab).replace("\\", "/")
+        assert (tmp_path / "covers/one/bad.png").read_bytes() == b"x"
+        self.settle(app, tab)

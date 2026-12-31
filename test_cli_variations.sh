@@ -47,6 +47,7 @@ echo "[2/3] Commands without a render"
 accept box3d profiles list
 accept box3d profiles validate
 accept box3d check --profile snes-cart --input "$TMP/covers"
+accept box3d prepare --folder covers --inputs "$TMP" --crop 1,2,1,2
 
 echo "[3/3] Groups of render options"
 accept render --profile mvs --blur-radius 0 --darken 0

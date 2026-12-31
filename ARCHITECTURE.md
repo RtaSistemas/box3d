@@ -111,7 +111,7 @@ The diagram shows only the main arrows. All modules of `engine/` use `blending.p
 | `cli/utils.py` | Finds the logos of a profile, and reads an RGB value |
 | `core/models.py` | Data types: `Profile`, `RenderOptions`, `MixOptions`, `Gamepad`, `CoverResult`, `RenderSummary` |
 | `core/registry.py` | Finds the profiles and the gamepads, and examines each `profile.json` and `gamepad.json` |
-| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, archive of a subfolder, and all reads and writes of images |
+| `core/pipeline.py` | `RenderPipeline` makes one type. `MixPipeline` makes the mixes and `GamepadPipeline` the pictures of the controls. Batch, preview, cover check, archive of a subfolder, preparation of the images of the user, and all reads and writes of images |
 | `core/titles.py` | Makes titles from file names and from names lists |
 | `core/setups.py` | The actions of the buttons: reads and writes the text of `setups.csv` and `hotkeys.csv` |
 | `core/triage.py` | Contains the limits of the cover check |

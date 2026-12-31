@@ -17,6 +17,9 @@ The entries for version 3.0.7RC and older keep their initial text.
   pixels around it.
 - **Group the cover and the spine**, in the **Designer** tab: the two parts move together, and so do the corners where they
   touch. It does not change the profile. A new spine starts beside the cover.
+- **Prepare images…**, in the **Control** tab: converts your covers, marquees or spines to WebP, which makes the files much
+  smaller. It can also cut the same part off all images, with a frame that you drag. The new files replace the old
+  ones. In the command line, it is `box3d prepare`.
 
 ### Changed
 - A click on a corner in the **Designer** tab does not move it. Before, a small movement of the mouse was sufficient.
