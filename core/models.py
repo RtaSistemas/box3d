@@ -98,6 +98,7 @@ def default_cover_slot(name: str, w: int, h: int) -> LogoSlot:
 SpineSource = Literal["left", "right", "center"]
 CoverFit    = Literal["stretch", "fit", "crop"]
 OutFormat   = Literal["webp", "png"]
+ShapeKind   = Literal["rounded", "disc"]
 
 # Width and height of the finished picture, in percent; the first is the default.
 OUTPUT_SIZES: tuple[int, ...] = (100, 75, 50, 25)
@@ -106,6 +107,22 @@ OUTPUT_SIZES: tuple[int, ...] = (100, 75, 50, 25)
 def _check_color(label: str, color: str | None) -> None:
     if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
         raise ValueError(f"{label}={color!r} is not a #rrggbb color")
+
+
+@dataclass(frozen=True)
+class CoverShape:
+    """A cover that is not a plain rectangle.  The numbers are fractions, so they fit any size."""
+    kind:   ShapeKind
+    radius: float = 0.0   # rounded: radius of the corners ÷ width of the cover
+    hole:   float = 0.0   # disc: diameter of the hole ÷ diameter of the disc
+
+    def __post_init__(self) -> None:
+        if self.kind not in get_args(ShapeKind):
+            raise ValueError(f"cover_shape: {self.kind!r} is not one of {', '.join(get_args(ShapeKind))}")
+        if self.kind == "rounded" and not 0 < self.radius <= .5:
+            raise ValueError(f"cover_shape: radius={self.radius} is out of bounds (0, 0.5]")
+        if not 0 <= self.hole < 1:
+            raise ValueError(f"cover_shape: hole={self.hole} is out of bounds [0, 1)")
 
 
 @dataclass(frozen=True)
@@ -159,6 +176,9 @@ class ProfileGeometry:
     cover_top:         LogoSlot | None = None
     cover_bottom:      LogoSlot | None = None
 
+    # Round corners or a disc.  None = cover_mask.png, or else the plain shape of the quad.
+    cover_shape:       CoverShape | None = None
+
     def __post_init__(self):
         """Reject values that would exhaust the memory or fail on every cover."""
         for label, w, h in (("template", self.template_w, self.template_h),
@@ -191,6 +211,8 @@ class ProfileGeometry:
             raise ValueError(f"real_height={self.real_height} is out of bounds [5, 2000] mm")
         for label, color in (("spine_color", self.spine_color), ("plastic_color", self.plastic_color)):
             _check_color(label, color)
+        if self.cover_shape and self.cover_shape.kind == "disc" and self.spine_quad is not None:
+            raise ValueError("cover_shape: a box cannot be a disc")
         if not 0 <= self.spine_darken <= 255:
             raise ValueError(f"spine_darken={self.spine_darken} is out of bounds [0, 255]")
         for key in COVER_SLOTS.values():
@@ -238,7 +260,7 @@ class Profile:
 
     @property
     def mask_path(self) -> Path:
-        """Optional: white where the cover shows, black where it does not."""
+        """Optional: white where the cover shows, black where it does not.  Not used with a ``cover_shape``."""
         return self.root / "cover_mask.png"
 
     @property

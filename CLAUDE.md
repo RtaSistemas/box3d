@@ -40,6 +40,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `engine/blending.py` | `screen_over` (alpha-weighted sRGB Screen), `scale_alpha`, `apply_color_matrix`, `smooth_alpha`, `paint_plastic` (neutral template + color + `light.png`), `soft_blur` (blur at reduced size; use it for every large blur), `scaled` (size of the output), `alpha_bytes` |
 | `engine/spine_builder.py` | 2D spine strip generation (sample → blur → darken → logos); `build_label()` and `build_cover_logos()` for cartridges and discs |
 | `engine/measure.py` | `measure()` — contrast, relative sharpness and 64-bit fingerprint of a cover |
+| `engine/shape.py` | `cover_shape` of a profile (ADR-025): `shape_mask()` for the render, `outlines()` for the Designer (same lines), `cut_faces()` makes holes in a template; `Plane` is the perspective of a quad. The result of `grey_to_alpha()` is only for `composite()`: ImageMagick 7 does not write its alpha to a blob |
 | `engine/title.py` | `render_title()` — game title for spines without a logo; auto size, 1–2 lines, optional outline; returns `None` if the font lacks a glyph. Reads only the font file (ImageMagick loads fonts by path) |
 | `engine/mix.py` | `compose_mix()` — finished pieces + marquee + screenshot on one 1440 × 1080 canvas; the layout numbers live here (ADR-017) |
 | `engine/gamepad.py` | `compose_gamepad()` — drawing of a controller, lines, texts, marquee and one piece on a dark 1920 × 1080 picture |
@@ -81,7 +82,7 @@ Each profile has one type (ADR-013), set by its folder: `profiles/boxes/<name>/`
 folder and its own `Form`. Profiles are self-contained directories:
 - `profile.json` — Geometry spec: template size, spine/cover quads, spine layout
 - `template.png` — RGBA box template (user-editable copy is created on first run)
-- `cover_mask.png` — Optional: white where the cover and the spine show (label shapes, curves of a box; ADR-012)
+- `cover_mask.png` — Optional: white where the cover and the spine show (special shapes; ADR-012). Not used with `cover_shape`
 - `light.png` — Optional: reflections on the plastic, added after `plastic_color` (ADR-014)
 - `assets/` — Optional logo overlays (`logo_top.png`, `logo_bottom.png`, `logo_game.png`)
 
@@ -320,6 +321,7 @@ No code changes required.
   "plastic_color": <"#rrggbb": color of the plastic; the template is then neutral gray (160), optional>,
   "cover_fit": "stretch",
   "spine_source_frac": 0.20,
+  "cover_shape": <{"kind": "rounded", "radius": 0.05} or {"kind": "disc", "hole": 0.125}, optional>,
   "cover_logo": <slot of the marquee or the title on the blurred cover; without it the label always shows the cover, optional>,
   "cover_top", "cover_bottom": <logo slots on a label or a disc, optional; these three can have "center_x">,
   "spine_layout": {

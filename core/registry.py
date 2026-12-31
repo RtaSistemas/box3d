@@ -29,8 +29,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from .models import (
-    BUTTONS, COVER_SLOTS, GAMEPAD_FOLDER, KIND_FOLDERS, Gamepad, GamepadButton, LogoSlot, Profile, ProfileGeometry, Quad,
-    SpineLayout, default_cover_slot,
+    BUTTONS, COVER_SLOTS, GAMEPAD_FOLDER, KIND_FOLDERS, CoverShape, Gamepad, GamepadButton, LogoSlot, Profile,
+    ProfileGeometry, Quad, SpineLayout, default_cover_slot,
 )
 
 log = logging.getLogger("box3d.registry")
@@ -232,8 +232,17 @@ def _parse_geometry(data: dict) -> ProfileGeometry:
         spine_color       = data.get("spine_color"),
         plastic_color     = data.get("plastic_color"),
         spine_darken      = int(data.get("spine_darken", 180)),
+        cover_shape       = _cover_shape(data.get("cover_shape")),
         **_cover_slots(data, int(cv["width"]), int(cv["height"]), has_spine),
     )
+
+
+def _cover_shape(given: dict | None) -> CoverShape | None:
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        raise TypeError(f"cover_shape must be a JSON object, not {type(given).__name__}")
+    return CoverShape(given["kind"], float(given.get("radius", 0)), float(given.get("hole", 0)))
 
 
 def _cover_slots(data: dict, w: int, h: int, has_spine: bool) -> dict[str, LogoSlot]:

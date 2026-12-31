@@ -50,7 +50,8 @@ class CanvasProtocol(Protocol):
     def winfo_width(self) -> int: ...
     def winfo_height(self) -> int: ...
 
-from core.models import COVER_SLOTS, default_cover_slot
+from core.models import COVER_SLOTS, CoverShape, default_cover_slot
+from engine.shape import Plane, outlines
 
 from .constants import (
     _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_UI, _HANDLE_SIZE, _MIN_DIM,
@@ -58,39 +59,6 @@ from .constants import (
 
 CORNERS = ("tl", "tr", "br", "bl")
 SLOTS   = ("top", "game", "bottom")
-
-
-class Plane:
-    """The perspective that puts a flat *w* × *h* rectangle on a quad."""
-
-    def __init__(self, quad: dict, w: float, h: float) -> None:
-        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = (quad[k] for k in CORNERS)
-        dx1, dx2, sx = x1 - x2, x3 - x2, x0 - x1 + x2 - x3
-        dy1, dy2, sy = y1 - y2, y3 - y2, y0 - y1 + y2 - y3
-        den = dx1 * dy2 - dx2 * dy1
-        if not den or w <= 0 or h <= 0:
-            raise ValueError("the quad has no area")
-        g, i = (sx * dy2 - dx2 * sy) / den, (dx1 * sy - sx * dy1) / den
-        self._m = (x1 - x0 + g * x1, x3 - x0 + i * x3, x0,
-                   y1 - y0 + g * y1, y3 - y0 + i * y3, y0, g, i)
-        self.w, self.h = w, h
-
-    def to_quad(self, x: float, y: float) -> list[float]:
-        a, b, c, d, e, f, g, i = self._m
-        u, v = x / self.w, y / self.h
-        z    = g * u + i * v + 1
-        if z <= 0:
-            raise ValueError("behind the horizon of the perspective")
-        return [(a * u + b * v + c) / z, (d * u + e * v + f) / z]
-
-    def to_flat(self, x: float, y: float) -> tuple[float, float]:
-        a, b, c, d, e, f, g, i = self._m
-        a, b, d, e = a - g * x, b - i * x, d - g * y, e - i * y
-        den = a * e - b * d
-        if not den:
-            raise ValueError("on the horizon of the perspective")
-        u, v = ((x - c) * e - b * (y - f)) / den, (a * (y - f) - (x - c) * d) / den
-        return u * self.w, v * self.h
 
 
 class DesignerEngine:
@@ -115,6 +83,9 @@ class DesignerEngine:
         self.has_spine = True                   # a box; False: a cartridge or a disc
         self.slots:    dict[str, dict] = {}     # logo spaces: on the spine of a box, else on the cover
         self.selected: str | None   = None      # "spine", "cover" or one of SLOTS
+
+        self.shape:  CoverShape | None = None   # of the cover; None: plain, or a picture has it
+        self.aspect: float | None      = None   # real width / height of the cover
 
         self.zoom  = 1.0
         self.pan_x = 0.0
@@ -194,6 +165,8 @@ class DesignerEngine:
             return
         w = max(_MIN_DIM, int(self.template_w * 0.35))
         h = max(_MIN_DIM, int(self.template_h * 0.40))
+        if self.shape and self.shape.kind == "disc":
+            w = h = min(w, h)
         self.objects.append({
             "type": obj_type,
             "x": (self.template_w - w) // 2,
@@ -233,7 +206,7 @@ class DesignerEngine:
         """The perspective of the logo spaces."""
         face = self.face
         try:
-            return Plane(self.quad_of(face), *self.flat_size(face)) if face else None
+            return _plane_of(face) if face else None
         except ValueError:
             return None
 
@@ -251,6 +224,16 @@ class DesignerEngine:
                     for k, x, y in (("tl", x0, y0), ("tr", x1, y0), ("br", x1, y1), ("bl", x0, y1))}
         except ValueError:
             return None
+
+    def cover_lines(self) -> list[list[tuple[float, float]]]:
+        """The shape of the cover in the template: its outer line, and the hole of a disc.  Empty: it is plain."""
+        cover = self.find("cover")
+        if cover is None or self.shape is None:
+            return []
+        try:
+            return outlines(self.shape, _plane_of(cover), self.aspect, spine=self.find("spine") is not None)
+        except ValueError:
+            return []
 
     # ── Zoom / Pan ────────────────────────────────────────────────────────────
 
@@ -302,11 +285,16 @@ class DesignerEngine:
         shapes += [(name, q) for name in self.slots if (q := self.slot_quad(name))]
         shapes = [(name, {k: self.to_canvas(*q[k]) for k in CORNERS}) for name, q in shapes]
 
+        lines  = [[self.to_canvas(*p) for p in line] for line in self.cover_lines()]
+
         picture = self._visible_template(cw, ch).copy()
         paint   = ImageDraw.Draw(picture, "RGBA")
         for name, quad in shapes:   # Tk cannot draw anything translucent
             alpha = "50" if name == self.selected else "28"
-            paint.polygon([quad[k] for k in CORNERS], fill=self._color(name) + alpha)
+            area  = [quad[k] for k in CORNERS]
+            if name == "cover" and lines:   # one path that goes around the hole too
+                area = [p for line in lines for p in (*line, line[0])] + [lines[0][0]]
+            paint.polygon(area, fill=self._color(name) + alpha)
         self._photo = ImageTk.PhotoImage(picture)
         self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
         if self.template_img is None:
@@ -315,6 +303,8 @@ class DesignerEngine:
             self._draw_grid()
         for name, quad in shapes:
             self._draw_shape(name, quad)
+        for line in lines:
+            self.canvas.create_polygon([v for p in line for v in p], fill="", outline=self._color("cover"), width=2)
         if self.zoom != self._drawn_zoom:
             self._drawn_zoom = self.zoom
             self._on_zoom()
@@ -382,10 +372,11 @@ class DesignerEngine:
     def _draw_shape(self, name: str, quad: dict) -> None:
         color    = self._color(name)
         selected = name in (self.selected, self.current and self.current["type"])
+        plain    = name != "cover" or not self.cover_lines()   # else its shape has the full line
         points   = [quad[k] for k in CORNERS]
         self.canvas.create_polygon(
             [v for p in points for v in p], fill="", outline=color,
-            width=2 if selected else 1, dash=() if selected else (4, 3),
+            width=2 if selected and plain else 1, dash=() if selected and plain else (4, 3),
         )
         if self.face is None or name != self.face["type"]:   # the logo spaces are written there
             self.canvas.create_text(
@@ -712,11 +703,19 @@ class DesignerEngine:
             out["plastic_color"] = extras["plastic_color"]
         if extras.get("spine_darken", 180) != 180:
             out["spine_darken"] = extras["spine_darken"]
+        if extras.get("cover_shape") in ("rounded", "disc"):
+            key = {"rounded": "radius", "disc": "hole"}[extras["cover_shape"]]
+            out["cover_shape"] = {"kind": extras["cover_shape"], key: round(extras[f"cover_{key}"] / 100, 4)}
         if extras.get("description"):
             out["description"] = extras["description"]
         if extras.get("author") and extras["author"] != "box3d":
             out["author"] = extras["author"]
         return out
+
+
+def _plane_of(obj: dict) -> Plane:
+    quad = DesignerEngine.quad_of(obj)
+    return Plane([quad[k] for k in CORNERS], *DesignerEngine.flat_size(obj))
 
 
 def default_slots(w: float, h: float) -> dict[str, dict]:

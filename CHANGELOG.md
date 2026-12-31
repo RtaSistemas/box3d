@@ -5,6 +5,17 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Shape of the cover**, in the **Designer** tab: round corners, a disc with a hole, or a picture for all other shapes. Before,
+  you had to paint a mask in a different program and copy it to the folder. A new disc is round from the start.
+- **Cut out the cover**, in the **Designer** tab: makes holes in the template where the cover and the spine show. Thus you can
+  use a photo of a box as a template.
+- `cover_shape` in `profile.json`, for the round corners and the discs.
+
+---
+
 ## [3.2.0] — 2026-12
 
 ### Added

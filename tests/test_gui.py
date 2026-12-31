@@ -7,6 +7,7 @@ skipped without them.  On a server: ``xvfb-run -a pytest tests/test_gui.py``.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
@@ -24,13 +25,14 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip("tkinter")
 pytest.importorskip("customtkinter")
 import tkinter   # noqa: E402
+from PIL import Image as PILImage   # noqa: E402
 
 try:
     tkinter.Tk().destroy()
 except tkinter.TclError:
     pytest.skip("no display", allow_module_level=True)
 
-from core.registry import ProfileRegistry, parse_profile   # noqa: E402
+from core.registry import ProfileError, ProfileRegistry, parse_profile   # noqa: E402
 from core.version import __version__ as version             # noqa: E402
 
 ASSETS   = ROOT / "tests" / "assets"
@@ -146,6 +148,95 @@ class TestDesigner:
 
     def parsed(self, tab):
         return parse_profile(tab._data(), tab.root / "x")
+
+    # ── Shape of the cover, and holes in the template ────────────────────────
+
+    def test_a_new_disc_is_round(self, app, tab):
+        tab.new_type = "disc"
+        tab._new()
+        tab._set_template((PROFILES / "discs" / "cd-disc" / "template.png").read_bytes())
+        tab._engine.add_object("cover")
+        tab._commit()
+        cover = tab._engine.find("cover")
+        assert cover["w"] == cover["h"]                    # a circle, not an ellipse
+        assert len(tab._engine.cover_lines()) == 2         # with its hole
+        assert tab._data()["cover_shape"] == {"kind": "disc", "hole": .125}
+        assert tab._shape_choice.cget("values") == ["Straight", "Rounded", "Disc", "Image"]
+        assert tab._save() and tab.dirty is False
+        folder = tab.root / "discs" / "my_profile"
+        assert not (folder / "cover_mask.png").exists()    # the numbers are sufficient
+        tab._form["cover_hole"].set("20")
+        assert tab.dirty
+        tab.undo()
+        tab.load_profile(folder / "profile.json")
+        assert (tab._form["cover_shape"].get(), tab._form["cover_hole"].get()) == ("disc", "12.5")
+        assert not tab.dirty
+
+    def test_round_corners_of_a_box(self, app, tab):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        assert "cover_shape" not in tab._data() and not tab._engine.cover_lines()
+        tab._engine.select("cover")
+        assert tab._shape_choice.cget("values") == ["Straight", "Rounded", "Image"]   # a box is no disc
+        assert tab._parts["shape"].winfo_manager()
+        tab._form["cover_shape"].set("rounded")
+        tab._form["cover_radius"].set("8,5")
+        tab._commit()
+        assert tab._data()["cover_shape"] == {"kind": "rounded", "radius": .085}
+        assert len(tab._engine.cover_lines()) == 1
+        assert [n for n, line in tab._shape_lines.items() if line.winfo_manager()] == ["rounded"]
+        tab._form["cover_radius"].set("80")
+        tab._commit()
+        with pytest.raises(ProfileError, match="radius"):
+            self.parsed(tab)
+        tab._engine.select("spine")
+        assert not tab._parts["shape"].winfo_manager()
+
+    def test_a_picture_of_the_shape(self, app, tab, tmp_path, monkeypatch, dialogs):
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        size, wrong, right = (tab._engine.template_w, tab._engine.template_h), tmp_path / "w.png", tmp_path / "r.png"
+        PILImage.new("L", (9, 9)).save(wrong)
+        PILImage.new("L", size, 255).save(right)
+
+        self.choose(monkeypatch, "")                       # Cancel: the shape does not change
+        tab._form["cover_shape"].set("image")
+        assert tab._form["cover_shape"].get() == "straight" and not tab.dirty
+        self.choose(monkeypatch, wrong)
+        tab._form["cover_shape"].set("image")
+        assert "9 × 9" in str(dialogs) and tab._form["cover_shape"].get() == "straight"
+        dialogs.clear()
+
+        self.choose(monkeypatch, right)
+        tab._form["cover_shape"].set("image")
+        assert tab._form["cover_shape"].get() == "image" and tab.dirty
+        tab._form["name"].set("mine")
+        assert tab._save()
+        mask = tab.root / "boxes" / "mine" / "cover_mask.png"
+        assert mask.read_bytes() == right.read_bytes()
+        tab.load_profile(mask.with_name("profile.json"))
+        assert tab._form["cover_shape"].get() == "image" and tab._mask == right.read_bytes()
+
+        tab._form["cover_shape"].set("straight")
+        tab._commit()
+        tab._form["cover_shape"].set("image")              # it is still in the memory: no question
+        tab._form["cover_shape"].set("straight")
+        assert tab._save() and not mask.exists()
+        assert not dialogs
+
+    def test_cut_out_and_undo(self, app, tab, dialogs):
+        assert tab._btn_cut.cget("state") == "disabled"
+        tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
+        assert tab._btn_cut.cget("text") == "Cut out the cover and the spine"
+        photo = io.BytesIO()
+        PILImage.new("RGBA", (tab._engine.template_w, tab._engine.template_h), "white").save(photo, "PNG")
+        tab._set_template(photo.getvalue())
+        tab._cut_out()
+        q    = tab._engine.quad_of(tab._engine.find("cover"))
+        x, y = (sum(p[i] for p in q.values()) / 4 for i in (0, 1))
+        assert tab._engine.template_img.getpixel((round(x), round(y)))[3] == 0
+        assert tab._engine.template_img.getpixel((0, 0))[3] == 255
+        tab.undo()
+        assert tab._template == photo.getvalue()
+        assert not dialogs
 
     # ── Open, import, export ─────────────────────────────────────────────────
 

@@ -133,7 +133,7 @@ def template_problem(profile: Profile) -> str | None:
     """Why one of the template pictures does not fit the profile, or ``None`` when it does."""
     geom = profile.geometry
     for path in (profile.template_path, profile.mask_path, profile.light_path):
-        if path != profile.template_path and not path.exists():
+        if path != profile.template_path and not path.exists() or path == profile.mask_path and geom.cover_shape:
             continue
         try:
             with _share_cpu(), _safe_open(path) as img:
@@ -165,13 +165,20 @@ def load_template(profile: Profile, color: str | None = None, data: bytes | None
             return paint_plastic(body, color, light)
 
 
-def _load_mask(profile: Profile) -> Image | None:
-    """The mask of the cover, when the profile has one."""
-    from engine.blending import grey_to_alpha
+def _load_mask(profile: Profile, data: bytes | None = None, saved: bool = True) -> Image | None:
+    """
+    The mask of the cover, when the profile has a shape or a picture of it.
 
-    if not profile.mask_path.exists():
+    *data* is an image file already in memory.  Not *saved*: the one on the disk does not count.
+    """
+    from engine.blending import grey_to_alpha
+    from engine.shape import shape_mask
+
+    if profile.geometry.cover_shape:
+        return shape_mask(profile.geometry)
+    if data is None and not (saved and profile.mask_path.exists()):
         return None
-    with _safe_open(profile.mask_path) as img:
+    with _decode(data, "mask") if data else _safe_open(profile.mask_path) as img:
         return grey_to_alpha(img)
 
 
@@ -241,9 +248,11 @@ def save_profile_logo(profile: Profile, slot: str, source: Path | None) -> None:
             old.unlink()
 
 
-def save_profile(directory: Path, data: dict, template: bytes | None) -> None:
+def save_profile(directory: Path, data: dict, template: bytes | None, mask: bytes | None) -> None:
     """
     Write ``profile.json`` and, when given, ``template.png`` to *directory*.
+
+    *mask* is the picture with the shape of the cover.  ``None``: the profile has none, and an old one is removed.
 
     Raises ``ProfileError``, before writing anything, when *data* is not a usable profile.
     """
@@ -253,6 +262,10 @@ def save_profile(directory: Path, data: dict, template: bytes | None) -> None:
         write_atomic(directory / "template.png", template, ".template.png.tmp")
     write_atomic(directory / "profile.json", json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"),
                  ".profile.json.tmp")
+    if mask is not None:
+        write_atomic(directory / "cover_mask.png", mask, ".cover_mask.png.tmp")
+    else:
+        (directory / "cover_mask.png").unlink(missing_ok=True)
 
 
 def smooth_template(template: bytes) -> bytes:
@@ -261,6 +274,15 @@ def smooth_template(template: bytes) -> bytes:
 
     with _share_cpu():
         return _encode(smooth_alpha(_decode(template, "template")), "png")
+
+
+def cut_template(template: bytes, profile: Profile, mask: bytes | None = None) -> bytes:
+    """The image file *template* with holes where the cover and the spine of *profile* show, as PNG."""
+    from engine.shape import cut_faces
+
+    with _share_cpu():
+        return _encode(cut_faces(_decode(template, "template"), profile.geometry,
+                                 _load_mask(profile, mask, saved=False)), "png")
 
 
 def _is_font(path: Path) -> bool:
@@ -341,12 +363,12 @@ def _stem(cover: Path, covers_dir: Path) -> str:
 
 def render_thumbnail(
     profile: Profile, cover: Path, size: int,
-    template: bytes | None = None, logos: dict[str, Path] | None = None,
+    template: bytes | None = None, logos: dict[str, Path] | None = None, mask: bytes | None = None,
 ) -> tuple[tuple[int, int], bytes]:
     """
     The box of *profile* with *cover*, at most *size* pixels: ``(size, RGBA pixels)``.
 
-    *template* is an image file already in memory, for a profile not saved yet.
+    *template* and *mask* are image files already in memory, for a profile not saved yet.
     *logos* maps ``top``, ``game`` and ``bottom`` to image files.
     """
     from engine.compositor import compose_cover
@@ -355,7 +377,7 @@ def render_thumbnail(
         box = compose_cover(
             _safe_open(cover), profile, RenderOptions(),
             template_img=load_template(profile, data=template),
-            mask_img=_load_mask(profile),
+            mask_img=_load_mask(profile, mask, saved=template is None),
             **{f"{slot}_logo": _safe_open(path) for slot, path in (logos or {}).items()})
         box.transform(resize=f"{size}x{size}>")
         box.depth = 8
