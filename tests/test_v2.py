@@ -3879,3 +3879,19 @@ class TestDamagedProfileFiles:
                                 tmp_path / "out", RenderOptions()).run()
         assert report.total == 0 and len(report.errors) == 1
         assert file in report.errors[0] and "damaged" in report.errors[0]
+
+    def test_a_damaged_drawing_of_a_gamepad(self, tmp_path):
+        import shutil
+        from core.models import GamepadOptions
+        from core.pipeline import GamepadPipeline
+        from core.setups import Setups
+        root = tmp_path / "profiles" / "gamepads" / "xbox360"
+        shutil.copytree(PROFILES / "gamepads" / "xbox360", root)
+        (root / "base.png").write_bytes((root / "base.png").read_bytes()[:400])
+        (tmp_path / "covers").mkdir()
+        shutil.copy(ASSETS / "cover.webp", tmp_path / "covers")
+        report = GamepadPipeline(
+            gamepad=ProfileRegistry(tmp_path / "profiles").load().gamepads["xbox360"],
+            setups=Setups("system,game,button_bottom\nSNES,,Jump\n"), covers_dir=tmp_path / "covers",
+            output_dir=tmp_path / "out", options=GamepadOptions(system="SNES")).run()
+        assert len(report.errors) == 1 and "base.png" in report.errors[0]

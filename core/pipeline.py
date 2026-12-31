@@ -1365,11 +1365,11 @@ class GamepadPipeline(_Batch):
         if missing := missing_glyphs(texts, str(self.options.title_font or DEFAULT_FONT)):
             log.warning("The font has no %s: choose another with --title-font", " ".join(missing))
 
-        self._base   = _safe_open(self.gamepad.picture())
+        self._base   = _open_part(self.gamepad.picture())
         self._lights = {}   # of each button that a cover uses: only the part that is not empty
         for button in self.gamepad.buttons:
             if any(button in actions for actions in setups):
-                light = _safe_open(self.gamepad.picture(button))
+                light = _open_part(self.gamepad.picture(button))
                 light.trim()
                 self._lights[button] = light
 
