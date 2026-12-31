@@ -866,7 +866,6 @@ class _Batch:
         -------
         RenderSummary
             Structured result with counters, timing, and per-error details.
-            Call ``.to_dict()`` for JSON serialisation.
         """
         t_start = time.perf_counter()
         errors: list[str] = []

@@ -332,6 +332,30 @@ class TestRegistry:
         reg = ProfileRegistry(tmp_path).load()
         assert len(reg) == 0
 
+    @pytest.mark.parametrize("change", [
+        {"cover_quad": {"tl": [12], "tr": [9, 0], "br": [9, 9], "bl": [0, 9]}},
+        {"cover_logo": 5}, {"cover": []}, {"spine_darken": 1e999}, {"spine_layout": {"top": {"max_w": 1e9}}},
+        {"spine_layout": {"top": {"max_w": 9000, "max_h": 90, "center_y": 90}}},
+    ])
+    def test_a_wrong_value_skips_only_this_profile(self, tmp_path, change):
+        """A corner with one number stopped the program, also for all the other profiles."""
+        import shutil
+        for name in ("mvs", "dvd"):
+            shutil.copytree(PROFILES / "boxes" / name, tmp_path / "boxes" / name)
+        path = tmp_path / "boxes" / "dvd" / "profile.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | change), encoding="utf-8")
+        reg = ProfileRegistry(tmp_path).load()
+        assert reg.names() == ["mvs"] and list(reg.skipped) == ["dvd"]
+
+    def test_a_wrong_value_skips_only_this_gamepad(self, tmp_path):
+        import shutil
+        for name in ("xbox360", "8bitdo-pro3"):
+            shutil.copytree(PROFILES / "gamepads" / name, tmp_path / "gamepads" / name)
+        path = tmp_path / "gamepads" / "xbox360" / "gamepad.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"position": [1e999, 0]}), encoding="utf-8")
+        reg = ProfileRegistry(tmp_path).load()
+        assert list(reg.gamepads) == ["8bitdo-pro3"] and list(reg.skipped) == ["xbox360"]
+
     def test_custom_profile_loaded(self, tmp_path):
         """A custom profile.json is loaded correctly."""
         prof_dir = tmp_path / "boxes" / "custom"

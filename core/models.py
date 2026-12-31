@@ -19,26 +19,6 @@ from typing import Literal, get_args
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Rect:
-    """Axis-aligned bounding rectangle in template pixel coordinates."""
-    x:      int
-    y:      int
-    width:  int
-    height: int
-
-    @property
-    def x2(self) -> int:
-        return self.x + self.width
-
-    @property
-    def y2(self) -> int:
-        return self.y + self.height
-
-    def as_tuple(self) -> tuple[int, int, int, int]:
-        return (self.x, self.y, self.x2, self.y2)
-
-
-@dataclass(frozen=True)
 class Quad:
     """
     Four corner points (clockwise: TL → TR → BR → BL) in template
@@ -86,6 +66,8 @@ class LogoSlot:
 # ---------------------------------------------------------------------------
 
 # Logo on a label or a disc → its space in ``profile.json`` and in ``ProfileGeometry``.
+MAX_DIM = 8192   # px, width or height: a larger picture can use all the memory
+
 COVER_SLOTS = {"top": "cover_top", "game": "cover_logo", "bottom": "cover_bottom"}
 
 
@@ -192,15 +174,14 @@ class ProfileGeometry:
                                     ("cover_fit",    self.cover_fit,    get_args(CoverFit))):
             if value not in valid:
                 raise ValueError(f"{label}={value!r} is not one of {', '.join(valid)}")
-        max_dim = 8192
-        if self.template_w > max_dim or self.template_h > max_dim:
+        if self.template_w > MAX_DIM or self.template_h > MAX_DIM:
             raise ValueError(
                 f"Template resolution {self.template_w}x{self.template_h} "
-                f"exceeds hard limit of {max_dim}px."
+                f"exceeds hard limit of {MAX_DIM}px."
             )
-        if self.spine_w > max_dim or self.spine_h > max_dim:
+        if self.spine_w > MAX_DIM or self.spine_h > MAX_DIM:
             raise ValueError("Spine resolution exceeds hard limit.")
-        if self.cover_w > max_dim or self.cover_h > max_dim:
+        if self.cover_w > MAX_DIM or self.cover_h > MAX_DIM:
             raise ValueError("Cover resolution exceeds hard limit.")
         for label, quad in (("spine", self.spine_quad), ("cover", self.cover_quad)):
             if quad is not None and not quad.is_convex:
@@ -218,8 +199,8 @@ class ProfileGeometry:
         for key in COVER_SLOTS.values():
             if (slot := getattr(self, key)) is None:
                 continue
-            if slot.max_w < 1 or slot.max_h < 1:
-                raise ValueError(f"{key}: max_w and max_h must be positive")
+            if not (1 <= slot.max_w <= MAX_DIM and 1 <= slot.max_h <= MAX_DIM):
+                raise ValueError(f"{key}: max_w and max_h must be from 1 to {MAX_DIM}")
             for axis, value, size in (("center_x", slot.center_x, self.cover_w), ("center_y", slot.center_y, self.cover_h)):
                 if value is not None and not 0 <= value <= size:
                     raise ValueError(f"{key}: {axis}={value} is outside the cover (0 to {size})")
@@ -443,19 +424,6 @@ class RenderSummary:
     elapsed_time:    float
     errors:          list[str]   # "<stem>: <message>" per failed cover
     breaker_tripped: bool = False
-
-    def to_dict(self) -> dict:
-        """Serialize to a JSON-compatible dictionary."""
-        return {
-            "total":           self.total,
-            "succeeded":       self.succeeded,
-            "skipped":         self.skipped,
-            "failed":          self.failed,
-            "dry":             self.dry,
-            "elapsed_time":    round(self.elapsed_time, 3),
-            "breaker_tripped": self.breaker_tripped,
-            "errors":          self.errors,
-        }
 
 
 # ---------------------------------------------------------------------------
