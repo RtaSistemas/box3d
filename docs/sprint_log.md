@@ -30,6 +30,9 @@ timeline
             : Version 3.0.10 and 3.1.0
             : Pictures of the controls
             : Version 3.1.1
+            : Archive of a subfolder
+            : Setups for arcade games
+            : Version 3.2.0
 ```
 
 | Step | Result |
@@ -58,3 +61,5 @@ timeline
 | Gamepad | One picture with the action of each button ([ADR-020](adr_log.md#adr-020-a-setup-belongs-to-the-position-of-a-button)) |
 | Safe files | A question before new pictures replace files of the user ([ADR-022](adr_log.md#adr-022-ask-before-a-picture-replaces-a-file-of-the-user)). `--skip-existing` looks at all files in a picture |
 | One cover | The button **Render this cover** |
+| Subfolders | Pictures of one subfolder only, and its archive ([ADR-024](adr_log.md#adr-024-archive-a-subfolder-and-delete-only-what-is-safe)) |
+| Setups for arcade games | Finished files for seven systems |
