@@ -311,6 +311,41 @@ class TestDesigner:
         tab.mouse.drag(moved.tr, (moved.tr[0] - 30, moved.tr[1]))
         assert self.parsed(tab).geometry.cover_quad.tr == pytest.approx((moved.tr[0] - 30, moved.tr[1]), abs=1)
 
+    def test_a_photo_that_the_camera_rotated(self, tab):
+        """The drawing had its sides swapped, but not the finished box."""
+        photo, data = PILImage.new("RGB", (60, 40), "#888888"), io.BytesIO()
+        exif = photo.getexif()
+        exif[0x0112] = 6
+        photo.save(data, "JPEG", exif=exif)
+        tab._set_template(data.getvalue())
+        assert (tab._engine.template_w, tab._engine.template_h) == tab._engine.template_img.size == (40, 60)
+
+    def test_a_template_of_another_size_needs_another_shape(self, app, tab, dialogs):
+        """It was saved, and the cover was cut in the wrong place."""
+        tab.load_profile(PROFILES / "cartridges" / "snes-cart" / "profile.json")
+        tab._set_template((PROFILES / "cartridges" / "gb-cart" / "template.png").read_bytes())
+        self.drawn(app, tab)
+        assert "1813 × 1163" in tab._box._message.cget("text")
+        assert not tab._save() and "1813 × 1163" in dialogs[-1]
+        tab._form["cover_shape"].set("rounded")
+        tab._commit()
+        assert self.drawn(app, tab) is not None
+
+    def test_the_box_is_drawn_again_only_when_it_changes(self, app, tab, monkeypatch):
+        import gui.designer_tab as designer
+        made, real = [], designer.render_thumbnail
+        monkeypatch.setattr(designer, "render_thumbnail", lambda *args: made.append(1) or real(*args))
+        tab.load_profile(PROFILES / "boxes" / "mvs" / "profile.json")
+        tab._engine.select("cover")
+        self.drawn(app, tab)
+        made.clear()
+        tab._engine.select("cover", "tl")
+        self.drawn(app, tab)
+        assert not made
+        tab._engine._key(SimpleNamespace(keysym="Left", state=0))
+        self.drawn(app, tab)
+        assert made
+
     # ── Exact corners ────────────────────────────────────────────────────────
 
     @pytest.fixture
@@ -1111,9 +1146,10 @@ class TestControl:
             tab._change_logo(slot)
         assert not list(assets.glob("*.png")) and len(dialogs) == 3   # each removal asks
 
-    def test_a_file_that_is_no_logo_is_refused(self, app, tab, tmp_path, monkeypatch, dialogs):
+    @pytest.mark.parametrize("data", [b"not an image", (PROFILES / "boxes/mvs/template.png").read_bytes()[:5000]])
+    def test_a_file_that_is_no_logo_is_refused(self, app, tab, tmp_path, monkeypatch, dialogs, data):
         from tkinter import filedialog
-        (tmp_path / "bad.png").write_bytes(b"not an image")
+        (tmp_path / "bad.png").write_bytes(data)
         monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(tmp_path / "bad.png"))
         tab._change_logo("top")
         assert "Cannot use this logo" in dialogs[0]

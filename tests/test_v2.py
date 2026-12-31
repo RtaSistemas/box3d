@@ -1143,7 +1143,7 @@ class TestPipelineEngineIoPurge:
             blob = img.make_blob(fmt)
         path = tmp_path / "half.img"
         path.write_bytes(blob[:len(blob) // 2])
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             load(path)
 
     def test_safe_open_accepts_jpeg_with_trailing_data(self, tmp_path):
@@ -3818,3 +3818,25 @@ class TestCoverShape:
         save_profile(folder, data, None, None)
         assert not profile.mask_path.exists() and profile.template_path.exists()
 
+
+
+class TestDamagedProfileFiles:
+    """A picture of the profile that is not complete, for example after a copy that stopped."""
+
+    @pytest.mark.parametrize("name, file", [
+        ("dvd", "template.png"), ("dvd", "light.png"), ("snes-cart", "cover_mask.png")])
+    def test_the_batch_tells_which_file_it_is(self, tmp_path, name, file):
+        import shutil
+        source = ProfileRegistry(PROFILES).load().get(name).root
+        root   = tmp_path / "profiles" / source.parent.name / name
+        shutil.copytree(source, root)
+        if not (root / file).exists():
+            shutil.copy(root / "template.png", root / file)
+        (root / file).write_bytes((root / file).read_bytes()[:400])
+        covers = tmp_path / "covers"
+        covers.mkdir()
+        shutil.copy(ASSETS / "cover.webp", covers)
+        report = RenderPipeline(ProfileRegistry(tmp_path / "profiles").load().get(name), covers,
+                                tmp_path / "out", RenderOptions()).run()
+        assert report.total == 0 and len(report.errors) == 1
+        assert file in report.errors[0] and "damaged" in report.errors[0]

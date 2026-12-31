@@ -15,11 +15,12 @@ import json
 import logging
 import tkinter as tk
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageOps
 
 from cli.bootstrap import _PROFILES
 from core.models import KIND_FOLDERS, CoverShape, Profile
@@ -105,6 +106,7 @@ class DesignerTab:
         self._commit_timer:  str | None = None
         self._preview_running = False
         self._preview_stale   = False
+        self._drawn: tuple | None = None   # what the finished box on screen was made from
 
         parent.grid_columnconfigure(1, weight=1)
         parent.grid_rowconfigure(0, weight=1)
@@ -791,10 +793,13 @@ class DesignerTab:
             return
         self._preview_stale = False
         try:
-            profile = self._parsed(self._data(), self._folder or _PROFILES / "new")
+            data    = self._data()
+            profile = self._parsed(data, self._folder or _PROFILES / "new")
             if self._template is None:
                 raise ValueError("Load the template image to see the box")
+            mask    = self._used_mask()
         except (ValueError, ProfileError) as exc:
+            self._drawn = None
             self._box.say(str(exc).split("profile.json: ")[-1])
             return
 
@@ -803,15 +808,21 @@ class DesignerTab:
             logos = dict.fromkeys(SLOTS, _SAMPLE_LOGO) | logos
         elif profile.geometry.cover_logo:
             logos = {"game": _SAMPLE_LOGO} | logos
-        cover, template, mask = self._cover or _SAMPLE_COVER, self._template, self._used_mask()
+        cover, template = self._cover or _SAMPLE_COVER, self._template
+        files = [cover, *logos.values(), profile.light_path]
+        wanted = (data, template, mask, logos, [path.stat().st_mtime_ns if path.exists() else 0 for path in files])
+        if wanted == self._drawn:
+            return   # for example only a different corner is selected
 
         def done(answer: object) -> None:
             self._preview_running = False
             if self._preview_stale:
                 self._start_preview()
             elif isinstance(answer, Exception):
+                self._drawn = None
                 self._box.say(f"The box cannot be drawn: {answer}")
             else:
+                self._drawn = wanted
                 self._box.show(Image.frombytes("RGBA", *answer), "Finished box")
 
         self._preview_running = True
@@ -879,8 +890,18 @@ class DesignerTab:
             messagebox.showerror("Cut out", f"Cannot change this image:\n{str(exc).split('profile.json: ')[-1]}")
 
     def _used_mask(self) -> bytes | None:
-        """The picture of the shape.  It stays in the memory while the user tries a different shape."""
-        return self._mask if self._form["cover_shape"].get() == "image" else None
+        """
+        The picture of the shape.  It stays in the memory while the user tries a different shape.
+
+        Raises ``ValueError`` when it is for a template of a different size.
+        """
+        if self._form["cover_shape"].get() != "image" or self._mask is None:
+            return None
+        size, needed = _size_of(self._mask), (self._engine.template_w, self._engine.template_h)
+        if size != needed:
+            raise ValueError("The image with the shape of the cover is {} × {} px, and the template is {} × {} px. "
+                             "Choose a different image or shape.".format(*size, *needed))
+        return self._mask
 
     # =========================================================================
     # Profile: open, new, save, import, export
@@ -999,6 +1020,7 @@ class DesignerTab:
                     raise ValueError(f"The {other} “{name}” already has this name. A {kind} needs a different name.")
             if self._template is None and not (folder / "template.png").is_file():
                 raise ValueError("Load the template image first")
+            mask = self._used_mask()
         except (ValueError, ProfileError) as exc:
             messagebox.showerror("Cannot save the profile", str(exc).split("profile.json: ")[-1])
             return False
@@ -1006,7 +1028,7 @@ class DesignerTab:
                 "Replace?", f"The profile “{name}” already exists.\nReplace it?"):
             return False
         try:
-            save_profile(folder, data, self._template, self._used_mask())
+            save_profile(folder, data, self._template, mask)
             if self._folder and self._folder != folder:   # saved as another one: the logos go along
                 source, target = self._parsed(data, self._folder), self._parsed(data, folder)
                 for slot in SLOTS:
@@ -1110,4 +1132,9 @@ def _picture(data: bytes | None) -> Image.Image | None:
     with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP", "BMP", "TIFF")) as img:
         if max(img.size) > 8192:
             raise ValueError("larger than 8192 px")
-        return img.convert("RGBA")
+        return ImageOps.exif_transpose(img).convert("RGBA")   # as core.pipeline does: a photo can be rotated
+
+
+@lru_cache(maxsize=2)
+def _size_of(data: bytes) -> tuple[int, int]:
+    return _picture(data).size

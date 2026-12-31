@@ -31,6 +31,7 @@ from threading import Event, Lock
 from typing import IO, TYPE_CHECKING, TypeVar
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from wand.exceptions import WandException
 from wand.image import Image
 from wand.resource import limits
 
@@ -89,14 +90,33 @@ def _safe_open(path: Path) -> Image:
     return _decode(path.read_bytes(), path.name)
 
 
+def _open_part(path: Path) -> Image:
+    """Load a picture of the profile.  All covers need it, so the error tells which file it is."""
+    try:
+        return _safe_open(path)
+    except Exception as exc:
+        raise ValueError(f"{path} cannot be read: {exc}") from exc
+
+
 def _decode(data: bytes, name: str) -> Image:
     """
     Decode the contents of an image file as sRGB + alpha, applying OOM Hardening.
 
+    Raises ``ValueError`` for everything that is not a good image: the errors of
+    ImageMagick have many types, and some are neither ``ValueError`` nor ``OSError``.
+    """
+    fmt = _detect_format(data)
+    try:
+        return _read(data, name, fmt)
+    except WandException as exc:
+        raise ValueError(f"damaged or too large image ({exc})") from exc
+
+
+def _read(data: bytes, name: str, fmt: str) -> Image:
+    """
     Dimensions are read from the header first.  Oversized JPEGs are then
     decoded at reduced scale; other formats are downscaled right after decode.
     """
-    fmt = _detect_format(data)
 
     # ImageMagick 6 decodes a truncated JPEG without any error, so require an
     # end-of-image marker after the last start-of-scan marker.
@@ -154,14 +174,14 @@ def load_template(profile: Profile, color: str | None = None, data: bytes | None
     """
     from engine.blending import paint_plastic
 
-    body  = _decode(data, "template") if data else _safe_open(profile.template_path)
+    body  = _decode(data, "template") if data else _open_part(profile.template_path)
     color = color or profile.geometry.plastic_color
     if color is None:
         return body
     with body:
         if not profile.light_path.exists():
             return paint_plastic(body, color)
-        with _safe_open(profile.light_path) as light:
+        with _open_part(profile.light_path) as light:
             return paint_plastic(body, color, light)
 
 
@@ -178,7 +198,7 @@ def _load_mask(profile: Profile, data: bytes | None = None, saved: bool = True) 
         return shape_mask(profile.geometry)
     if data is None and not (saved and profile.mask_path.exists()):
         return None
-    with _decode(data, "mask") if data else _safe_open(profile.mask_path) as img:
+    with _decode(data, "mask") if data else _open_part(profile.mask_path) as img:
         return grey_to_alpha(img)
 
 
