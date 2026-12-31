@@ -299,9 +299,10 @@ class ValueSlider(ctk.CTkFrame):
 
     def _number(self, text: str) -> float | None:
         try:
-            return float(text.replace(",", "."))
+            value = float(text.replace(",", "."))
         except ValueError:
             return None
+        return value if math.isfinite(value) else None
 
     def _set(self, value: float) -> None:
         text = f"{min(max(value, 0), self._top):.{self._decimals}f}"

@@ -1694,6 +1694,21 @@ class TestControl:
         app._restore_size()
         assert asked == ["1200x700", "1920x1080", "1360x820"]
 
+    @pytest.mark.parametrize("text, settings", [
+        ('["a list"]', {}), ("{", {}), ('{"a": null, "b": [1], "c": {}, "d": "x", "e": 0, "f": false}',
+                                        {"d": "x", "e": 0, "f": False})])
+    def test_a_damaged_file_does_not_stop_the_window(self, tmp_path, monkeypatch, text, settings):
+        import gui.config as config
+        monkeypatch.setattr(config, "_CONFIG_PATH", tmp_path / "gui_config.json")
+        config._CONFIG_PATH.write_text(text, encoding="utf-8")
+        assert config.load_config() == settings
+
+    def test_a_field_with_a_slider_ignores_what_is_no_number(self, app):
+        field = app._control_tab._form.blur
+        for text in ("nan", "inf", "x"):
+            field.set(text)      # an error in here goes to the test
+        field.set("20")
+
     def test_a_failed_write_keeps_the_settings(self, monkeypatch):
         import gui.config as config
         config.save_config({"window_size": "1200x700"})
