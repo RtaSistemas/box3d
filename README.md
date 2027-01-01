@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-![A flat cover becomes a 3D box, a cartridge and a disc](docs/images/showcase-hero.webp)
+![box3d: flat cover in, 3D box out. A flat cover of the game Iron Lion is beside its finished box](docs/images/cover.webp)
 
 Put your covers in a folder and select a box type. box3d makes one box for each cover.
 You can use a desktop window or the command line.
@@ -206,6 +206,13 @@ But it also needs the Wand package: `pip install Wand`.
 | [Engineering notes](docs/dev_diary.md) | Lessons from the development |
 | [History](docs/sprint_log.md) | The main steps of the project |
 | [Ideas](docs/ideas.md) | Possible functions that do not exist |
+
+---
+
+## Programs that work with box3d
+
+- [EmuPipeline](https://github.com/RtaSistemas/EVS) prepares the library of games.
+- [ESTh](https://github.com/RtaSistemas/ESTh) draws the theme for ES-DE.
 
 ---
 
