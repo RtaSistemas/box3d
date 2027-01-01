@@ -81,7 +81,7 @@ Start `box3d-gui` and select the **Designer** tab.
 | 7. Finished box | The result, always up to date |
 | 8. Numbers and settings | Exact values of the selected part, and the settings of the profile |
 
-The text in the top right corner shows the status: **NEW PROFILE**, **NOT SAVED** or **SAVED**.
+The text in the top right corner shows the status: **New profile**, **Not saved** or **Saved**.
 
 ---
 
