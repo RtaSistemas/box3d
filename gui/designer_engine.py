@@ -44,6 +44,8 @@ class CanvasProtocol(Protocol):
     def create_polygon(self, *coords, **kwargs) -> int: ...
     def cget(self, key: str) -> str: ...
     def create_text(self, x: float, y: float, **kwargs) -> int: ...
+    def bbox(self, *args) -> tuple[int, int, int, int]: ...
+    def tag_lower(self, *args) -> None: ...
     def delete(self, *args) -> None: ...
     def bind(self, sequence: str, func, add: bool = False) -> None: ...
     def winfo_width(self) -> int: ...
@@ -426,14 +428,19 @@ class DesignerEngine:
         self.canvas.create_rectangle(left - 1, top - 1, left + _LENS, top + _LENS, fill="", tags="lens",
                                      outline=self._color(self.selected), width=2)
 
+    def _draw_text(self, x: float, y: float, text: str, color: str, *font) -> None:
+        """A text on a dark plate: the drawing below it can have any color."""
+        item  = self.canvas.create_text(x, y, text=text, fill=color, font=(_FONT_UI, *font), justify="center", tags="name")
+        x1, y1, x2, y2 = self.canvas.bbox(item)
+        plate = self.canvas.create_rectangle(x1 - 4, y1 - 2, x2 + 4, y2 + 2, fill=_BG, width=0, tags="plate")
+        self.canvas.tag_lower(plate, item)
+
     def _draw_empty(self) -> None:
         x1, y1 = self.to_canvas(0, 0)
         x2, y2 = self.to_canvas(self.template_w, self.template_h)
         self.canvas.create_rectangle(x1, y1, x2, y2, outline=_BORDER, width=2)
         if not self.objects:
-            self.canvas.create_text(
-                (x1 + x2) / 2, (y1 + y2) / 2, justify="center", fill=_DIM, font=(_FONT_UI, 11),
-                text="Open a profile, or load\na template image to begin")
+            self._draw_text((x1 + x2) / 2, (y1 + y2) / 2, "Open a profile, or load\na template image to begin", _DIM, 11)
 
     def _draw_grid(self) -> None:
         """One line per step, or per 2, 5, 10… steps where they would be too close."""
@@ -464,10 +471,7 @@ class DesignerEngine:
             width=2 if selected and plain else 1, dash=() if selected and plain else (4, 3),
         )
         if self.face is None or name != self.face["type"]:   # the logo spaces are written there
-            self.canvas.create_text(
-                sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4,
-                text=name.capitalize(), fill=color, font=(_FONT_UI, 9, "bold"),
-            )
+            self._draw_text(sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4, name.capitalize(), color, 9, "bold")
 
     def _draw_handles(self, name: str, quad: dict) -> None:
         hs = _HANDLE_SIZE / 2

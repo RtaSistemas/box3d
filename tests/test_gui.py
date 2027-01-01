@@ -552,6 +552,20 @@ class TestDesigner:
                     max(p[0] for p in points), max(p[1] for p in points))
         assert box == pytest.approx(expected, abs=3)
 
+    def test_the_names_in_the_drawing_have_a_dark_plate(self, tab):
+        """The drawing below a name can have any color."""
+        from gui.constants import _BG
+        tab.load_profile(ROOTS["arcade"] / "profile.json")
+        canvas = tab._engine.canvas
+        names  = canvas.find_withtag("name")
+        assert {canvas.itemcget(name, "text") for name in names} >= {"Cover", "Top", "Game", "Bottom"}
+        order = canvas.find_all()
+        for name in names:
+            x1, y1, x2, y2 = canvas.bbox(name)
+            plate = order[order.index(name) - 1]   # directly below the text
+            a, b, c, d = canvas.coords(plate)
+            assert canvas.itemcget(plate, "fill") == _BG and a < x1 and b < y1 and c > x2 and d > y2
+
     def test_new_object_takes_the_size_drawn(self, tab):
         for kind in ("spine", "cover"):
             tab._btn_add[kind].invoke()

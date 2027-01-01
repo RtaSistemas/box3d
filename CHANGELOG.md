@@ -16,6 +16,8 @@ The entries for version 3.0.7RC and older keep their initial text.
 - New picture at the top of the README.
 
 ### Fixed
+- In the drawing of the **Designer** tab, names such as **Cover** were almost invisible on a light box. They now have a dark
+  background.
 - In a small window, a long text could push **Start render** out of the panel. The buttons now go below the text.
 
 ---
