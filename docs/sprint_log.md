@@ -36,6 +36,8 @@ timeline
             : Shapes and exact corners in the Designer
             : Smaller images of the user
             : Version 3.3.0
+    2027-01 : One look for box3d, EmuPipeline and ESTh
+            : Version 3.4.0
 ```
 
 | Step | Result |

@@ -7,6 +7,10 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+---
+
+## [3.4.0] — 2027-01
+
 ### Changed
 - **New look of the window.** The top bar shows the icon and the name of the program. The open tab has a cyan line below it.
   All functions are in the same position.
@@ -836,7 +840,8 @@ Version 1.x was a single-file script without plugin profiles, parallel rendering
 
 ---
 
-[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.3.0_box3d...HEAD
+[Unreleased]: https://github.com/RtaSistemas/box3d/compare/v3.4.0_box3d...HEAD
+[3.4.0]:      https://github.com/RtaSistemas/box3d/compare/v3.3.0_box3d...v3.4.0_box3d
 [3.3.0]:      https://github.com/RtaSistemas/box3d/compare/v3.2.0_box3d...v3.3.0_box3d
 [3.2.0]:      https://github.com/RtaSistemas/box3d/compare/v3.1.1_box3d...v3.2.0_box3d
 [3.1.1]:      https://github.com/RtaSistemas/box3d/compare/v3.1.0_box3d...v3.1.1_box3d
