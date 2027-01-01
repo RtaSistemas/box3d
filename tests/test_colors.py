@@ -41,6 +41,11 @@ def test_texts_are_easy_to_read(text, back):
     assert contrast(getattr(c, text), getattr(c, back)) >= 4.5
 
 
+@pytest.mark.parametrize("piece", c._DSN_COLORS)
+def test_the_names_in_the_drawing_are_easy_to_read(piece):
+    assert contrast(c._DSN_COLORS[piece], c._BG) >= 4.5
+
+
 @pytest.mark.parametrize("back", ["_ACCENT", "_ACCENT_HOVER"])
 def test_the_text_of_the_main_button_is_easy_to_read(back):
     assert contrast(c._ON_ACCENT, getattr(c, back)) >= 4.5

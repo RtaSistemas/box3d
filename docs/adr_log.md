@@ -582,6 +582,7 @@ WCAG asks for 3:1. Cyan was the color of titles, of the open tab and of buttons,
 - `_BORDER` is only for lines that separate. Fields, buttons and menus use `_OUTLINE`.
 - All colors are in `gui/constants.py`. `tests/test_colors.py` measures their contrast and finds a color in a different module.
 - A status always has an icon and a text, because some users cannot tell the colors apart.
+- In the drawing of the Designer, each name has a dark plate, because the template below it can have any color.
 - **The name in the top bar is a picture.** Tk can use a font file only when the font is installed. On Linux, CustomTkinter
   copies the file to `~/.fonts`, and box3d does not write there without a question
   ([ADR-023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question)). Pillow draws the name from the font in `engine/fonts/`.
