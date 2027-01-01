@@ -24,7 +24,7 @@ from core.pipeline import (
 from core.setups import HOTKEY_BUTTONS, Hotkey, MAX_HOTKEYS, Setups
 
 from .batch_tab import BatchTab
-from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT
+from .constants import _ACCENT, _BG, _DIM, _ERROR, _FILL, _OUTLINE, _PANEL, _PANEL2, _TEXT
 from .fonts import F
 from .forms import size_percent
 from .widgets import (
@@ -94,12 +94,12 @@ class HotkeyFields(ctk.CTkFrame):
                 if side:
                     ctk.CTkLabel(line, text="+", width=14, font=F(12), text_color=_DIM).pack(side="left")
                 box = ctk.CTkComboBox(
-                    line, values=[], width=84, height=26, state="readonly", fg_color=_BG, button_color=_BORDER,
-                    border_color=_BORDER, border_width=1, text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
+                    line, values=[], width=84, height=26, state="readonly", fg_color=_BG, button_color=_OUTLINE,
+                    border_color=_OUTLINE, border_width=1, text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
                     command=lambda label, i=i, side=side: self._choose(i, side, label))
                 box.pack(side="left")
                 boxes.append(box)
-            ctk.CTkEntry(line, textvariable=text, height=26, fg_color=_BG, border_color=_BORDER, border_width=1,
+            ctk.CTkEntry(line, textvariable=text, height=26, fg_color=_BG, border_color=_OUTLINE, border_width=1,
                          text_color=_TEXT, font=F(12)).pack(side="left", fill="x", expand=True, padx=(6, 0))
             self._boxes.append(boxes)
 
@@ -215,8 +215,8 @@ class GamepadTab(BatchTab):
         line = row(card)
         ctk.CTkLabel(line, text="System", font=F(12), text_color=_DIM, width=60, anchor="w").pack(side="left")
         self._systems = ctk.CTkComboBox(
-            line, variable=self._system_var, values=[], height=26, fg_color=_BG, button_color=_BORDER,
-            border_color=_BORDER, border_width=1, text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12))
+            line, variable=self._system_var, values=[], height=26, fg_color=_BG, button_color=_OUTLINE,
+            border_color=_OUTLINE, border_width=1, text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12))
         self._systems.pack(side="left", fill="x", expand=True)
         self._setup = ctk.CTkFrame(card, fg_color="transparent")
         self._setup.pack(fill="x")
@@ -230,7 +230,7 @@ class GamepadTab(BatchTab):
             picture.pack(side="left")
             label = ctk.CTkLabel(line, text="", width=74, font=F(12), text_color=_DIM, anchor="w")
             label.pack(side="left", padx=(6, 0))
-            ctk.CTkEntry(line, textvariable=self._actions[name], height=26, fg_color=_BG, border_color=_BORDER,
+            ctk.CTkEntry(line, textvariable=self._actions[name], height=26, fg_color=_BG, border_color=_OUTLINE,
                          border_width=1, text_color=_TEXT, font=F(12)).pack(side="left", fill="x", expand=True)
             self._rows[name] = line, picture, label
         ctk.CTkLabel(card, text="A button without a text is not used:\nit stays gray in the picture.",
@@ -265,7 +265,7 @@ class GamepadTab(BatchTab):
                 image = fitted(img.crop(img.getbbox()), 84, 56)
             tile = self._tiles[name] = ctk.CTkButton(
                 self._tiles_row, text=gamepad.title, image=image, compound="top", height=88, width=90,
-                corner_radius=8, border_width=1, fg_color=_PANEL, hover_color=_BORDER, font=F(11),
+                corner_radius=8, border_width=1, fg_color=_PANEL, hover_color=_FILL, font=F(11),
                 command=lambda name=name: self._gamepad_var.set(name))
             tile.grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=2)
         if gamepads and self._gamepad_var.get() not in gamepads:
@@ -276,7 +276,7 @@ class GamepadTab(BatchTab):
         """Mark the chosen drawing, and show its buttons beside the texts."""
         chosen = self._gamepad_var.get()
         for name, tile in self._tiles.items():
-            tile.configure(border_color=_ACCENT if name == chosen else _BORDER,
+            tile.configure(border_color=_ACCENT if name == chosen else _OUTLINE,
                            text_color=_TEXT if name == chosen else _DIM)
         gamepad = self._control.gamepads.get(chosen)
         if gamepad is None:
@@ -424,7 +424,7 @@ class GamepadTab(BatchTab):
                 self._hotkeys_unsaved = False
         except (OSError, ValueError) as exc:
             self._bar.log(f"✘  The setups are not saved: {exc}. Is the file open in another program?", "error")
-            self._on_status("● SETUPS NOT SAVED", _ERROR)
+            self._on_status("✘ Setups not saved", _ERROR)
             return False
         finally:
             for key, actions in self._unsaved.items():

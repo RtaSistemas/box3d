@@ -23,7 +23,7 @@ from core.pipeline import GamepadPipeline, MixPipeline
 
 from .batch_panel import BatchPanel, clock
 from .config import load_config, save_config as _save_config_file
-from .constants import _BG, _BORDER, _DIM, _ERROR, _OK, _PANEL, _WARN
+from .constants import _BG, _DIM, _ERROR, _OK, _OUTLINE, _PANEL, _TEXT, _WARN
 from .control_tab import ControlTab
 from .fonts import F, get_scale, on_scale
 from .forms import SIZES, size_percent
@@ -129,7 +129,7 @@ class BatchTab:
         self._build_left(parent)
         self._build_centre(parent)
         self._right = ctk.CTkScrollableFrame(parent, fg_color=_PANEL, corner_radius=0,
-                                             scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
+                                             scrollbar_button_color=_OUTLINE, scrollbar_button_hover_color=_DIM)
         self._right.grid(row=0, column=2, sticky="nsew")
         self._build_options(self._right)
         self._build_output(section(self._right, "Output"))
@@ -158,7 +158,7 @@ class BatchTab:
         # A tab behind the others reads the folders when it comes to the front: see shown().
         self._control.subfolder_box(line, lambda: parent.winfo_ismapped() and self._start_scan()).pack(side="left", fill="x", expand=True)
 
-        ctk.CTkLabel(left, text="Covers", font=F(12, "bold"), text_color=_DIM).pack(
+        ctk.CTkLabel(left, text="Covers", font=F(12, "bold"), text_color=_TEXT).pack(
             anchor="w", padx=12, pady=(8, 4))
         self._covers = self.LIST(left, on_select=self._cover_chosen)
         self._covers.pack(fill="both", expand=True, padx=12, pady=(0, 10))
@@ -357,7 +357,7 @@ class BatchTab:
         self._cancel_event.clear()
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
-        self._on_status("● RENDERING", _WARN)
+        self._on_status("▶ Rendering", _WARN)
         self._bar.begin()
         self._warned = ""   # the log is empty
         self._bar.offer_retry(0)
@@ -395,7 +395,7 @@ class BatchTab:
     def _cancel_render(self) -> None:
         self.stop()
         self._bar.show_cancelling()
-        self._on_status("● CANCELLING…", _WARN)
+        self._on_status("⊘ Cancelling…", _WARN)
 
     def _poll_queue(self) -> None:
         latest: str | None = None
@@ -412,7 +412,7 @@ class BatchTab:
                     self._set_idle()
                     self._bar.head.configure(text="Stopped")
                     self._bar.log(f"✘  {event['fatal']}", "error")
-                    self._on_status("● ERROR", _ERROR)
+                    self._on_status("✘ Error", _ERROR)
         except queue.Empty:
             pass
         if self._rendering:
@@ -463,11 +463,11 @@ class BatchTab:
             self._bar.log("⚡ Too many errors: the batch was stopped.", "error")
         self._bar.offer_retry(len(self._failed))
         if cancelled:
-            self._on_status("● CANCELLED", _WARN)
+            self._on_status("⊘ Cancelled", _WARN)
             return
         self._bar.fill()
         ok = not (report.errors or report.breaker_tripped)
-        self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
+        self._on_status("✔ Done" if ok else "✘ Done, with errors", _OK if ok else _ERROR)
 
     # =========================================================================
     # Config persistence

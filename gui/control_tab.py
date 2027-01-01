@@ -44,7 +44,7 @@ from engine.perspective import get_backend_label     # noqa: E402
 from .batch_panel import BatchPanel, clock           # noqa: E402
 from .config import load_config, save_config as _save_config_file  # noqa: E402
 from .constants import (                             # noqa: E402
-    _BG, _PANEL, _PANEL2, _BORDER, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
+    _BG, _PANEL, _PANEL2, _BORDER, _OUTLINE, _ACCENT, _SELECTED, _WARN, _OK, _ERROR, _TEXT, _DIM,
 )
 from .forms import MISSING_CHOICES, SIZES, Form, size_percent       # noqa: E402
 from .fonts import F, get_scale, on_scale        # noqa: E402
@@ -235,7 +235,7 @@ class ControlTab:
 
         header = ctk.CTkFrame(left, fg_color="transparent")
         header.pack(fill="x", padx=12, pady=(8, 4))
-        ctk.CTkLabel(header, text="Covers", font=F(12, "bold"), text_color=_DIM).pack(side="left")
+        ctk.CTkLabel(header, text="Covers", font=F(12, "bold"), text_color=_TEXT).pack(side="left")
         self._btn_copy = button(header, "Copy small to…", self._copy_small, height=26)
         self._btn_copy.pack(side="right")
         self._btn_check = button(header, "Check covers", self._start_check, height=26)
@@ -305,10 +305,10 @@ class ControlTab:
         box   = form.kind == "box"
         right = self._right[form.kind] = ctk.CTkScrollableFrame(
             parent, fg_color=_PANEL, corner_radius=0,
-            scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
+            scrollbar_button_color=_OUTLINE, scrollbar_button_hover_color=_DIM)
         right.grid(row=0, column=2, sticky="nsew")
         ctk.CTkLabel(right, text=f"Options of the {form.title if box else form.title.lower()}", font=F(14, "bold"),
-                     text_color=_ACCENT, anchor="w", height=24).pack(fill="x", padx=12, pady=(6, 0))
+                     text_color=_TEXT, anchor="w", height=24).pack(fill="x", padx=12, pady=(6, 0))
 
         parts = self._art[form.kind] = {}
         card  = section(right, f"The {_FACE[form.kind]} shows")
@@ -456,7 +456,7 @@ class ControlTab:
             self._subfolder_var.trace_add("write", lambda *_: on_change())
         box = ctk.CTkComboBox(
             parent, variable=self._subfolder_var, values=[_ALL_COVERS], width=86, height=26, state="readonly",
-            fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1, text_color=_TEXT,
+            fg_color=_BG, button_color=_OUTLINE, border_color=_OUTLINE, border_width=1, text_color=_TEXT,
             dropdown_fg_color=_PANEL2, font=F(12))
         self._subfolder_boxes.append(box)
         return box
@@ -986,7 +986,7 @@ class ControlTab:
         self._making         = list(pipelines)
         self._current_format = self._format_var.get()
         self._last_output   |= {kind: p.output_dir for kind, p in pipelines.items()}
-        self._set_busy("● RENDERING")
+        self._set_busy("▶ Rendering")
         if only is None:   # a retry keeps the results of the other covers
             self._covers.clear_results()
         self._failed = {(kind, stem): why for (kind, stem), why in self._failed.items()   # still to be retried
@@ -1072,7 +1072,7 @@ class ControlTab:
             messagebox.showerror("Error", f"Covers directory does not exist:\n{covers}")
             return
 
-        self._set_busy("● CHECKING")
+        self._set_busy("▶ Checking")
         self._log(f"▶  Checking covers for {self._profile.name}: {Path(covers) / self.subfolder}")
         threading.Thread(
             target=self._run_check,
@@ -1125,7 +1125,7 @@ class ControlTab:
 
     def _start_archive(self, plan: ArchivePlan) -> None:
         self.archiving = True
-        self._set_busy("● ARCHIVING")
+        self._set_busy("▶ Archiving")
         self._bar.offer_retry(0)
         self._log(f"▶  Archive of {plan.subfolder}: {len(plan.files)} files, {megabytes(plan.size)}")
         threading.Thread(target=self._run_archive, args=(plan,)).start()
@@ -1145,7 +1145,7 @@ class ControlTab:
         if report is None:
             self._bar.head.configure(text="Archive cancelled")
             self._log("The archive was cancelled. No file was deleted.", "warn")
-            self._on_status("● CANCELLED", _WARN)
+            self._on_status("⊘ Cancelled", _WARN)
             return
         self._bar.fill()
         self._bar.note.configure(text=f"{plan.subfolder} is archived: {len(plan.files)} files, {megabytes(report.size)}")
@@ -1155,7 +1155,7 @@ class ControlTab:
             self._log(f"⚠  Behind a link, copied but not deleted: {folder}", "warn")
         for problem in report.problems:
             self._log(f"✘  Not deleted: {problem}", "error")
-        self._on_status("● DONE (ERRORS)" if report.problems else "● DONE", _ERROR if report.problems else _OK)
+        self._on_status("✘ Done, with errors" if report.problems else "✔ Done", _ERROR if report.problems else _OK)
         self._failed = {}   # the covers can be gone
         self._start_scan()
 
@@ -1174,7 +1174,7 @@ class ControlTab:
 
     def _start_prepare(self, plan: PreparePlan, options: PrepareOptions) -> None:
         self.archiving = True
-        self._set_busy("● PREPARING")
+        self._set_busy("▶ Preparing")
         self._bar.offer_retry(0)
         self._log(f"▶  Prepare {len(plan.chosen(options))} images: {plan.folder / self.subfolder}")
         threading.Thread(target=self._run_prepare, args=(plan, options)).start()
@@ -1202,10 +1202,10 @@ class ControlTab:
             self._log(f"✘  Not changed: {problem}", "error")
         if report.stopped:
             self._log("Cancelled. The other images did not change.", "warn")
-            self._on_status("● CANCELLED", _WARN)
+            self._on_status("⊘ Cancelled", _WARN)
         else:
             self._bar.fill()
-            self._on_status("● DONE (ERRORS)" if report.problems else "● DONE", _ERROR if report.problems else _OK)
+            self._on_status("✘ Done, with errors" if report.problems else "✔ Done", _ERROR if report.problems else _OK)
         self._bar.offer_retry(len(self._failed))
         self._start_scan()
 
@@ -1223,7 +1223,7 @@ class ControlTab:
     def _cancel_render(self) -> None:
         self.stop()
         self._bar.show_cancelling()
-        self._on_status("● CANCELLING…", _WARN)
+        self._on_status("⊘ Cancelling…", _WARN)
 
     def _poll_queue(self) -> None:
         latest: tuple[str, str] | None = None
@@ -1262,7 +1262,7 @@ class ControlTab:
         elif etype == "fatal":
             self._set_idle()
             self._bar.head.configure(text="Stopped")
-            self._on_status("● ERROR", _ERROR)
+            self._on_status("✘ Error", _ERROR)
             self._log(f"✘  {event['message']}", "error")
 
     def _name_of(self, kind: str, stem: str) -> str:
@@ -1290,7 +1290,7 @@ class ControlTab:
             Path(path): found[0].split(" (")[0].split(" for ")[0] for path, found in report.problems.items()})
         self._bar.head.configure(text=f"{count_covers(report.total)} checked")
         self._bar.note.configure(text="")
-        self._on_status("● CHECKED" if report.clean else "● CHECKED (SEE LOG)", _OK if report.clean else _WARN)
+        self._on_status("✔ Checked" if report.clean else "⚠ Checked, see the log", _OK if report.clean else _WARN)
         for line in report.lines():
             self._log(line, "warn" if line.startswith("⚠") else None)
 
@@ -1320,11 +1320,11 @@ class ControlTab:
                 self._log(f"✘  {self._name_of(kind, stem)}: {reason}", "error")
             self._bar.offer_retry(len(self._failed))
         if cancelled:
-            self._on_status("● CANCELLED", _WARN)
+            self._on_status("⊘ Cancelled", _WARN)
             return
         self._bar.fill()
         ok = not any(r.errors or r.breaker_tripped for r in made)
-        self._on_status("● DONE" if ok else "● DONE (ERRORS)", _OK if ok else _ERROR)
+        self._on_status("✔ Done" if ok else "✘ Done, with errors", _OK if ok else _ERROR)
 
     def _show_finished(self, kind: str, stem: str) -> None:
         self._preview_stale = True   # afterwards, back to the cover chosen in the list

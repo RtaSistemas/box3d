@@ -17,7 +17,9 @@ import customtkinter as ctk
 
 from core.version import __version__
 
-from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN
+from .constants import (
+    _ACCENT, _ACCENT_HOVER, _BG, _BORDER, _DIM, _ERROR, _FILL, _ON_ACCENT, _PANEL, _PANEL2, _TEXT, _WARN,
+)
 from .fonts import F, get_scale
 from .widgets import button, open_folder
 
@@ -56,7 +58,7 @@ class BatchPanel(ctk.CTkFrame):
 
         self._actions = ctk.CTkFrame(self, fg_color="transparent")
         self._btn_render = ctk.CTkButton(
-            self._actions, height=42, width=130, corner_radius=6, font=F(15, "bold"), border_width=1)
+            self._actions, height=42, width=130, corner_radius=8, font=F(15, "bold"), border_width=1)
         self._btn_render.pack(side="right")
         button(self._actions, "Open output", self.open_folder, height=32).pack(side="right", padx=8)
         button(self._actions, "Save log…", self.save_log, height=32).pack(side="right")
@@ -64,8 +66,9 @@ class BatchPanel(ctk.CTkFrame):
         self.btn_retry.grid(row=0, column=2, rowspan=2, padx=(0, 14), pady=(10, 0), sticky="e")
         self.btn_retry.grid_remove()
         self.bind("<Configure>", self._place_actions)
+        self.head.bind("<Configure>", self._place_actions, add="+")
 
-        self._bar = ctk.CTkProgressBar(self, height=6, progress_color=_ACCENT, fg_color=_BORDER)
+        self._bar = ctk.CTkProgressBar(self, height=6, progress_color=_ACCENT, fg_color=_FILL)
         self._bar.set(0)
         self._bar.grid(row=3, column=0, columnspan=4, sticky="ew", padx=14, pady=10)
 
@@ -81,7 +84,7 @@ class BatchPanel(ctk.CTkFrame):
     def _place_actions(self, _event: object = None) -> None:
         """Buttons beside the text, or below it when the window is narrow or the text large."""
         scale = ctk.ScalingTracker.get_widget_scaling(self)
-        text  = 320 * get_scale() * scale
+        text  = max(320 * get_scale() * scale, self.head.winfo_reqwidth() + 22 * scale)
         if self.btn_retry.winfo_manager():
             text += self.btn_retry.winfo_reqwidth()
         if self.winfo_width() >= self._actions.winfo_reqwidth() + text:
@@ -94,7 +97,7 @@ class BatchPanel(ctk.CTkFrame):
     def show_start(self) -> None:
         self._btn_render.configure(
             state="normal", text="Start render", command=self._on_start,
-            fg_color=_ACCENT, hover_color="#7df4ff", border_color=_ACCENT, text_color="#06222a")
+            fg_color=_ACCENT, hover_color=_ACCENT_HOVER, border_color=_ACCENT, text_color=_ON_ACCENT)
 
     def show_cancelling(self) -> None:
         self._btn_render.configure(state="disabled", text="Cancelling…")
@@ -115,7 +118,7 @@ class BatchPanel(ctk.CTkFrame):
         """Reset the panel and turn the render button into Cancel."""
         self._btn_render.configure(
             state="normal", text="Cancel", command=self._on_cancel,
-            fg_color=_PANEL2, hover_color=_BORDER, border_color=_ERROR, text_color=_ERROR)
+            fg_color=_PANEL2, hover_color=_FILL, border_color=_ERROR, text_color=_ERROR)
         self._bar.set(0)
         self.head.configure(text="Starting…")
         self.failed.configure(text="")

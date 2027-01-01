@@ -18,12 +18,12 @@ from core.models import MixOptions
 from core.pipeline import MixPipeline, scan_covers
 
 from .batch_tab import BatchTab
-from .constants import _BG, _BORDER, _DIM, _PANEL, _TEXT
+from .constants import _BORDER, _DIM, _PANEL, _TEXT
 from .fonts import F
 from .forms import size_percent
 from .widgets import (
-    CoverList, browse_folder, button, count_covers, fitted, path_row, row, section, set_active, show_file,
-    switch, switches,
+    CoverList, Segments, browse_folder, button, count_covers, fitted, path_row, row, section, set_active,
+    show_file, switch, switches,
 )
 
 _MEDIA = {"Cartridge": "cartridge", "Disc": "disc"}
@@ -127,10 +127,7 @@ class MixTab(BatchTab):
             ctk.CTkLabel(names, text=title, font=F(13, "bold"), text_color=_TEXT, anchor="w",
                          height=20).pack(fill="x")
         else:
-            ctk.CTkSegmentedButton(
-                names, values=list(_MEDIA), variable=self._media_var, height=22, font=F(11), fg_color=_BG,
-                unselected_color=_BG, unselected_hover_color=_BORDER, selected_color="#0d5563",
-                selected_hover_color="#0d5563", text_color=_TEXT).pack(anchor="w")
+            Segments(names, 11, values=list(_MEDIA), variable=self._media_var, height=22).pack(anchor="w")
         note = self._notes[piece] = ctk.CTkLabel(names, text="", font=F(12), text_color=_DIM, anchor="w", height=18)
         note.pack(fill="x")
 

@@ -13,7 +13,7 @@ from PIL import Image
 
 from core.models import Profile
 
-from .constants import _ACCENT, _BG, _BORDER, _DIM, _PANEL2, _TEXT, _WARN
+from .constants import _ACCENT, _BG, _DIM, _FILL, _PANEL2, _TEXT, _WARN
 from .fonts import F
 from .widgets import button, fitted
 
@@ -55,11 +55,11 @@ class ProfilePicker(ctk.CTkFrame):
                 self._tiles[name] = ctk.CTkButton(
                     self._grid, text=f"{name}\n{geom.template_w} × {geom.template_h} px",
                     compound="top", width=_TILE + 20, height=_TILE + 50, corner_radius=8,
-                    fg_color=_PANEL2, hover_color=_BORDER, text_color=_TEXT, font=F(12), border_width=2,
+                    fg_color=_PANEL2, hover_color=_FILL, text_color=_TEXT, font=F(12), border_width=2,
                     border_color=_ACCENT if name == current else _PANEL2,
                     command=lambda n=name: (self.close(), on_choose(n)),
                 )
-            label = ctk.CTkLabel(self._grid, text=heading, font=F(14, "bold"), text_color=_DIM) if heading else None
+            label = ctk.CTkLabel(self._grid, text=heading, font=F(14, "bold"), text_color=_TEXT) if heading else None
             self._groups.append((label, [self._tiles[name] for name in profiles]))
         self._grid.bind("<Configure>", self._arrange)
         self._escape = self.winfo_toplevel().bind("<Escape>", lambda _e: self.close(), add="+")

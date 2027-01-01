@@ -198,6 +198,7 @@ jobs:
             --runtime-hook hooks/rthook_imagemagick.py `
             --add-data "gui/*.webp;gui" `
             --add-data "gui/icon.ico;gui" `
+            --add-data "gui/icon.png;gui" `
             --collect-all customtkinter `
             --collect-all PIL `
             --hidden-import tkinter `

@@ -31,12 +31,15 @@ from core.registry import ProfileError, parse_profile
 
 from .config import load_config, save_config as _save_config_file
 from .constants import (
-    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _FONT_MONO, _OK, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
+    _ACCENT, _ACCENT_HOVER, _BG, _DIM, _DSN_COLORS, _FILL, _FONT_MONO, _OFF, _OK, _ON_ACCENT, _OUTLINE,
+    _PANEL, _PANEL2, _SELECTED, _TEXT, _WARN, KIND_TITLES,
 )
 from .designer_engine import SLOTS, DesignerEngine
 from .fonts import F, get_scale, on_scale
 from .jobs import in_background
-from .widgets import Choice, PreviewPane, SaveQuestion, TypeQuestion, button, row, section, switch, switches
+from .widgets import (
+    Choice, PreviewPane, SaveQuestion, Segments, TypeQuestion, button, row, section, switch, switches,
+)
 
 log = logging.getLogger(__name__)
 
@@ -143,14 +146,14 @@ class DesignerTab:
             self._label(line, label, 72).pack(side="left")
             self._entry(line, self._form[key], 80).pack(side="left", fill="x", expand=True)
         save, _ = self._pair(card, ("Save", self._save), ("Use in Control", self._use_in_control))
-        save.configure(border_color=_ACCENT, text_color=_ACCENT)
+        save.configure(fg_color=_ACCENT, hover_color=_ACCENT_HOVER, border_color=_ACCENT, text_color=_ON_ACCENT)
         self._pair(card, ("Import JSON…", self._import_profile), ("Export JSON…", self._export_profile))
 
         card = section(left, "Template")
         self._template_lbl = ctk.CTkLabel(card, text="", font=F(12), text_color=_DIM, height=20)
         self._template_lbl.pack(anchor="w", padx=12, pady=(6, 0))
         self._pair(card, ("Load image…", self._load_template), ("Fix alpha", self._fix_alpha))
-        self._btn_cut = button(row(card), "", self._cut_out, height=26, text_color_disabled="#4a5268")
+        self._btn_cut = button(row(card), "", self._cut_out, height=26, text_color_disabled=_OFF)
         self._btn_cut.pack(fill="x")
 
         card = section(left, "Objects")
@@ -168,8 +171,8 @@ class DesignerTab:
                          fg_color=_DSN_COLORS["slot" if is_slot else name]).pack(side="left", padx=(6, 2))
             self._items[name] = ctk.CTkButton(
                 line, text=f"{name.capitalize()} logo" if is_slot else name.capitalize(), anchor="w",
-                height=25, corner_radius=5, hover_color=_BORDER, text_color=_TEXT,
-                text_color_disabled="#4a5268", font=F(12), command=lambda n=name: self._select(n))
+                height=25, corner_radius=8, hover_color=_FILL, text_color=_TEXT,
+                text_color_disabled=_OFF, font=F(12), command=lambda n=name: self._select(n))
             self._items[name].pack(side="left", fill="x", expand=True)
         self._btn_add = dict(zip(("cover", "spine"), self._pair(
             card, ("+ Cover", lambda: self._engine.add_object("cover")),
@@ -205,15 +208,12 @@ class DesignerTab:
         bar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         bar.grid_columnconfigure(1, weight=1)
         steps = self._steps = ctk.CTkFrame(bar, fg_color="transparent")
-        self._btn_undo = button(steps, "↶ Undo", self.undo, text_color_disabled="#4a5268")
+        self._btn_undo = button(steps, "↶ Undo", self.undo, text_color_disabled=_OFF)
         self._btn_undo.pack(side="left", padx=(0, 6))
-        self._btn_redo = button(steps, "↷ Redo", self.redo, text_color_disabled="#4a5268")
+        self._btn_redo = button(steps, "↷ Redo", self.redo, text_color_disabled=_OFF)
         self._btn_redo.pack(side="left")
         self._view_var = ctk.StringVar(value=_VIEWS[1])
-        self._views = ctk.CTkSegmentedButton(
-            bar, values=list(_VIEWS), variable=self._view_var, command=self._show_view, height=28,
-            font=F(12), fg_color=_BG, unselected_color=_BG, unselected_hover_color=_BORDER,
-            selected_color="#0d5563", selected_hover_color="#0d5563", text_color=_TEXT)
+        self._views = Segments(bar, values=list(_VIEWS), variable=self._view_var, command=self._show_view, height=28)
         self._zooms = ctk.CTkFrame(bar, fg_color="transparent")
         for text, zoom in (("Fit", None), ("50%", .5), ("100%", 1), ("200%", 2)):
             button(self._zooms, text, lambda z=zoom: self._zoom(z)).pack(side="left", padx=(6, 0))
@@ -392,7 +392,7 @@ class DesignerTab:
             if choices:
                 ctk.CTkComboBox(
                     line, variable=self._form[key], values=list(choices), state="readonly", height=26, width=90,
-                    fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1, text_color=_TEXT,
+                    fg_color=_BG, button_color=_OUTLINE, border_color=_OUTLINE, border_width=1, text_color=_TEXT,
                     dropdown_fg_color=_PANEL2, font=F(12)).pack(side="left", fill="x", expand=True)
             else:
                 entry = self._entry(line, self._form[key], 90)
@@ -414,7 +414,7 @@ class DesignerTab:
     @staticmethod
     def _panel(parent: ctk.CTkFrame, column: int) -> ctk.CTkScrollableFrame:
         panel = ctk.CTkScrollableFrame(parent, fg_color=_PANEL, corner_radius=0,
-                                       scrollbar_button_color=_BORDER, scrollbar_button_hover_color=_DIM)
+                                       scrollbar_button_color=_OUTLINE, scrollbar_button_hover_color=_DIM)
         panel.grid(row=0, column=column, sticky="nsew")
         return panel
 
@@ -431,7 +431,7 @@ class DesignerTab:
     @staticmethod
     def _entry(parent: tk.Misc, var: ctk.StringVar, width: int = 40, center: bool = False) -> ctk.CTkEntry:
         return ctk.CTkEntry(parent, textvariable=var, width=width, height=26, fg_color=_BG,
-                            border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12),
+                            border_color=_OUTLINE, border_width=1, text_color=_TEXT, font=F(12),
                             justify="center" if center else "left")
 
     @staticmethod
@@ -456,7 +456,7 @@ class DesignerTab:
         line.grid_columnconfigure((0, 1), weight=1, uniform="pair")
         made = []
         for column, (text, command) in enumerate(items):
-            made.append(button(line, text, command, height=26, text_color_disabled="#4a5268"))
+            made.append(button(line, text, command, height=26, text_color_disabled=_OFF))
             made[-1].grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
         return made
 
@@ -547,9 +547,9 @@ class DesignerTab:
         self._btn_undo.configure(state="normal" if self._position else "disabled")
         self._btn_redo.configure(state="normal" if self._position < len(self._history) - 1 else "disabled")
         if self._history[self._position] != self._saved:
-            self._on_status("● NOT SAVED", _WARN)
+            self._on_status("⚠ Not saved", _WARN)
         else:
-            self._on_status("● SAVED" if self._folder else "● NEW PROFILE", _OK)
+            self._on_status("✔ Saved" if self._folder else "✔ New profile", _OK)
         self._template_lbl.configure(
             text=f"template.png  ·  {e.template_w} × {e.template_h} px" if self._template else "No image yet")
         self._show_objects()
@@ -592,7 +592,7 @@ class DesignerTab:
         for name, item in self._items.items():
             exists = name in e.slots or e.find(name) is not None
             item.configure(state="normal" if exists else "disabled",
-                           fg_color="#0d3a44" if name == e.selected else "transparent")
+                           fg_color=_SELECTED if name == e.selected else "transparent")
         for name, add in self._btn_add.items():
             add.configure(state="disabled" if e.find(name) or (name == "spine" and not e.has_spine) else "normal")
         self._type_lbl.configure(text=KIND_TITLES[self._kind])
@@ -618,7 +618,7 @@ class DesignerTab:
         self._hint.pack(anchor="w", padx=10, pady=(0, 4))
         for corner, entries in self._corner_entries.items():
             for entry in entries:
-                entry.configure(border_color=_ACCENT if corner == e.corner else _BORDER)
+                entry.configure(border_color=_ACCENT if corner == e.corner else _OUTLINE)
         if e.find("cover") and e.find("spine"):
             self._group_switch.grid(row=2, column=0, columnspan=2, sticky="w", padx=10, pady=(4, 6))
         else:
@@ -626,7 +626,7 @@ class DesignerTab:
         for name, entries in self._slot_entries.items():
             self._slot_names[name].configure(text_color=_ACCENT if name == e.selected else _TEXT)
             for entry in entries:
-                entry.configure(border_color=_ACCENT if name == e.selected else _BORDER)
+                entry.configure(border_color=_ACCENT if name == e.selected else _OUTLINE)
 
         wanted = [n for n in self._parts
                   if (n != "corners" or piece) and (n != "shape" or (piece and piece["type"] == "cover"))
@@ -829,7 +829,7 @@ class DesignerTab:
         in_background(self._parent, lambda: render_thumbnail(profile, cover, _BOX_SIZE, template, logos, mask), done)
 
     def _cover_menu(self) -> None:
-        menu = tk.Menu(self._parent, tearoff=False, bg=_PANEL2, fg=_TEXT, activebackground="#0d5563",
+        menu = tk.Menu(self._parent, tearoff=False, bg=_PANEL2, fg=_TEXT, activebackground=_SELECTED,
                        activeforeground="#ffffff", font=F(12))
         menu.add_command(label="box3d sample", command=lambda: self._use_cover(None))
         if chosen := self._control_cover():

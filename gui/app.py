@@ -27,6 +27,7 @@ try:
     from tkinter import messagebox
 
     import customtkinter as ctk
+    from PIL import Image, ImageDraw, ImageFont
 except ImportError as exc:
     sys.exit(f"The window of box3d cannot start: {exc}.\n"
              "It needs Tk (package python3-tk or python3-tkinter) and CustomTkinter (pip install \".[gui]\").\n"
@@ -46,8 +47,9 @@ ensure_imagemagick()   # the tabs below import the engine, which needs the libra
 
 from gui.config import load_config, save_config             # noqa: E402
 from gui.constants import (                                 # noqa: E402
-    _VERSION, _BG, _PANEL, _PANEL2, _ACCENT, _ACCENT2, _OK, _DIM,
+    _VERSION, _BG, _PANEL, _PANEL2, _BORDER, _FILL, _OUTLINE, _ACCENT, _ACCENT2, _OK, _TEXT, _DIM,
 )
+from engine.title import DEFAULT_FONT                        # noqa: E402
 from gui import fonts, menu_entry                           # noqa: E402
 from gui.fonts import F                                     # noqa: E402
 from gui.control_tab  import ControlTab                     # noqa: E402
@@ -58,6 +60,30 @@ from gui.widgets      import MenuQuestion, set_icon         # noqa: E402
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
+for _field in ("CTkEntry", "CTkComboBox"):   # as the buttons
+    ctk.ThemeManager.theme[_field]["corner_radius"] = 8
+ctk.ThemeManager.theme["CTkScrollbar"]["border_spacing"] = 5   # thin, because the color is bright
+
+
+def name_picture(size: int) -> ctk.CTkImage:
+    """
+    The cube and the name of the program, for letters of *size* pixels.
+
+    A picture, because Tk can use a font file only after a copy to the folder of the user (ADR-027).
+    """
+    sharp = 3   # for screens with a display scaling
+    font  = ImageFont.truetype(str(DEFAULT_FONT), size * sharp)
+    cube, gap = round(size * 1.2) * sharp, round(size * .4) * sharp
+    first = font.getlength("BOX")
+    image = Image.new("RGBA", (round(cube + gap + first + font.getlength("3D")) + sharp, cube))
+    with Image.open(Path(__file__).with_name("icon.png")) as icon:
+        image.paste(icon.convert("RGBA").resize((cube, cube), Image.Resampling.LANCZOS))
+    paint = ImageDraw.Draw(image)
+    top, bottom = font.getbbox("BOX3D")[1::2]
+    y = (cube - top - bottom) / 2
+    paint.text((cube + gap, y), "BOX", font=font, fill=_ACCENT)
+    paint.text((cube + gap + first, y), "3D", font=font, fill=_ACCENT2)
+    return ctk.CTkImage(image, size=(image.width / sharp, image.height / sharp))
 
 
 class App(ctk.CTk):
@@ -109,25 +135,18 @@ class App(ctk.CTk):
     # =========================================================================
 
     def _build_header(self) -> None:
-        hdr = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=0, height=52)
+        hdr = ctk.CTkFrame(self, fg_color=_PANEL, corner_radius=0, height=56)
         hdr.grid(row=0, column=0, sticky="ew")
         hdr.grid_propagate(False)
         hdr.grid_rowconfigure(0, weight=1)
+        ctk.CTkFrame(hdr, fg_color=_BORDER, height=1, corner_radius=0).place(relx=0, rely=1, relwidth=1, anchor="sw")
         # col 7 expands to push right-side controls to the edge
         hdr.grid_columnconfigure(7, weight=1)
 
         # ── Logo ──────────────────────────────────────────────────────────────
-        ctk.CTkLabel(
-            hdr, text="BOX",
-            font=F(20, "bold"),
-            text_color=_ACCENT,
-        ).grid(row=0, column=0, padx=(16, 0))
-
-        ctk.CTkLabel(
-            hdr, text="3D",
-            font=F(20, "bold"),
-            text_color=_ACCENT2,
-        ).grid(row=0, column=1, padx=(0, 8))
+        brand = ctk.CTkLabel(hdr, text="")
+        brand.grid(row=0, column=0, columnspan=2, padx=(16, 8))
+        fonts.on_scale(lambda: brand.configure(image=name_picture(round(25 * fonts.get_scale()))))
 
         ctk.CTkLabel(
             hdr, text=f"v{_VERSION}",
@@ -142,17 +161,19 @@ class App(ctk.CTk):
         self._font_nav_dim    = F(13)
 
         self._nav: dict[str, ctk.CTkButton] = {}
+        self._nav_line = ctk.CTkFrame(hdr, fg_color=_ACCENT, width=1, height=3, corner_radius=0)   # below the open tab
         for column, (name, width) in enumerate((("Control", 96), ("Designer", 118), ("Mix", 80), ("Gamepad", 112)), start=3):
             self._nav[name] = ctk.CTkButton(
                 hdr, text=name,
-                width=width, height=52, corner_radius=0,
+                width=width, height=50, corner_radius=0,
                 fg_color="transparent", hover_color=_PANEL2,
                 border_width=0,
-                text_color=_ACCENT if name == "Control" else _DIM,
+                text_color=_TEXT if name == "Control" else _DIM,
                 font=self._font_nav_active if name == "Control" else self._font_nav_dim,
                 command=partial(self._switch_tab, name),
             )
             self._nav[name].grid(row=0, column=column)
+        self._nav_line.grid(row=0, column=3, sticky="sew")
 
         # col 7 spacer
         ctk.CTkFrame(hdr, fg_color="transparent", width=0).grid(row=0, column=7, sticky="ew")
@@ -167,10 +188,10 @@ class App(ctk.CTk):
 
         ctk.CTkButton(
             hdr, text="A-",
-            width=28, height=28, corner_radius=4,
-            fg_color="transparent", hover_color=_PANEL2,
-            border_width=1, border_color=_DIM,
-            text_color=_DIM,
+            width=28, height=28, corner_radius=8,
+            fg_color=_PANEL2, hover_color=_FILL,
+            border_width=1, border_color=_OUTLINE,
+            text_color=_TEXT,
             font=F(10),
             command=self._font_decrease,
         ).grid(row=0, column=8, padx=(0, 2))
@@ -179,17 +200,17 @@ class App(ctk.CTk):
 
         ctk.CTkButton(
             hdr, text="A+",
-            width=28, height=28, corner_radius=4,
-            fg_color="transparent", hover_color=_PANEL2,
-            border_width=1, border_color=_DIM,
-            text_color=_DIM,
+            width=28, height=28, corner_radius=8,
+            fg_color=_PANEL2, hover_color=_FILL,
+            border_width=1, border_color=_OUTLINE,
+            text_color=_TEXT,
             font=F(11),
             command=self._font_increase,
         ).grid(row=0, column=10, padx=(2, 12))
 
         # ── Status label ──────────────────────────────────────────────────────
         self._status_label = ctk.CTkLabel(
-            hdr, text="● READY",
+            hdr, text="✔ Ready",
             font=F(11),
             text_color=_OK,
         )
@@ -244,12 +265,13 @@ class App(ctk.CTk):
         for other, frame in self._frames.items():
             active = other == name
             frame.grid() if active else frame.grid_remove()
-            self._nav[other].configure(text_color=_ACCENT if active else _DIM,
+            self._nav[other].configure(text_color=_TEXT if active else _DIM,
                                        font=self._font_nav_active if active else self._font_nav_dim)
+        self._nav_line.grid(column=self._nav[name].grid_info()["column"])
         if name != "Control":
             self.update_idletasks()
             {"Designer": self._designer_tab, "Mix": self._mix_tab, "Gamepad": self._gamepad_tab}[name].shown()
-        text, color = self._status.get(name, ("● READY", _OK))
+        text, color = self._status.get(name, ("✔ Ready", _OK))
         self._status_label.configure(text=text, text_color=color)
 
     # =========================================================================
