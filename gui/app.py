@@ -27,7 +27,6 @@ try:
     from tkinter import messagebox
 
     import customtkinter as ctk
-    from PIL import Image, ImageDraw, ImageFont
 except ImportError as exc:
     sys.exit(f"The window of box3d cannot start: {exc}.\n"
              "It needs Tk (package python3-tk or python3-tkinter) and CustomTkinter (pip install \".[gui]\").\n"
@@ -47,43 +46,21 @@ ensure_imagemagick()   # the tabs below import the engine, which needs the libra
 
 from gui.config import load_config, save_config             # noqa: E402
 from gui.constants import (                                 # noqa: E402
-    _VERSION, _BG, _PANEL, _PANEL2, _BORDER, _FILL, _OUTLINE, _ACCENT, _ACCENT2, _OK, _TEXT, _DIM,
+    _VERSION, _BG, _PANEL, _PANEL2, _BORDER, _FILL, _OUTLINE, _ACCENT, _OK, _TEXT, _DIM,
 )
-from engine.title import DEFAULT_FONT                        # noqa: E402
 from gui import fonts, menu_entry                           # noqa: E402
 from gui.fonts import F                                     # noqa: E402
 from gui.control_tab  import ControlTab                     # noqa: E402
 from gui.designer_tab import DesignerTab                    # noqa: E402
 from gui.mix_tab      import MixTab                         # noqa: E402
 from gui.gamepad_tab  import GamepadTab                     # noqa: E402
-from gui.widgets      import MenuQuestion, set_icon         # noqa: E402
+from gui.widgets      import MenuQuestion, name_picture, set_icon   # noqa: E402
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 for _field in ("CTkEntry", "CTkComboBox"):   # as the buttons
     ctk.ThemeManager.theme[_field]["corner_radius"] = 8
 ctk.ThemeManager.theme["CTkScrollbar"]["border_spacing"] = 5   # thin, because the color is bright
-
-
-def name_picture(size: int) -> ctk.CTkImage:
-    """
-    The cube and the name of the program, for letters of *size* pixels.
-
-    A picture, because Tk can use a font file only after a copy to the folder of the user (ADR-027).
-    """
-    sharp = 3   # for screens with a display scaling
-    font  = ImageFont.truetype(str(DEFAULT_FONT), size * sharp)
-    cube, gap = round(size * 1.2) * sharp, round(size * .4) * sharp
-    first = font.getlength("BOX")
-    image = Image.new("RGBA", (round(cube + gap + first + font.getlength("3D")) + sharp, cube))
-    with Image.open(Path(__file__).with_name("icon.png")) as icon:
-        image.paste(icon.convert("RGBA").resize((cube, cube), Image.Resampling.LANCZOS))
-    paint = ImageDraw.Draw(image)
-    top, bottom = font.getbbox("BOX3D")[1::2]
-    y = (cube - top - bottom) / 2
-    paint.text((cube + gap, y), "BOX", font=font, fill=_ACCENT)
-    paint.text((cube + gap + first, y), "3D", font=font, fill=_ACCENT2)
-    return ctk.CTkImage(image, size=(image.width / sharp, image.height / sharp))
 
 
 class App(ctk.CTk):

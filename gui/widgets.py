@@ -22,12 +22,13 @@ from tkinter import ttk
 from typing import Any
 
 import customtkinter as ctk
-from PIL import Image, ImageDraw, ImageOps, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 from core.models import ArchivePlan
+from engine.title import DEFAULT_FONT
 
 from .constants import (
-    _ACCENT, _ACCENT_HOVER, _BG, _BORDER, _DIM, _DRAWN, _DSN_COLORS, _ERROR, _FILL, _ON_ACCENT, _OUTLINE,
+    _ACCENT, _ACCENT2, _ACCENT_HOVER, _BG, _BORDER, _DIM, _DRAWN, _DSN_COLORS, _ERROR, _FILL, _ON_ACCENT, _OUTLINE,
     _PANEL, _PANEL2, _SELECTED, _SWITCH, _TEXT, _WARN, KIND_TITLES,
 )
 from .fonts import F, get_scale, on_scale
@@ -698,6 +699,28 @@ def set_icon(window: tk.Tk | tk.Toplevel) -> None:
         window.iconbitmap(str(Path(__file__).with_name("icon.ico")))
     else:
         window.iconphoto(True, ImageTk.PhotoImage(file=Path(__file__).with_name("icon.png"), master=window))
+
+
+def name_picture(size: int) -> ctk.CTkImage:
+    """
+    The cube and the name of the program, for letters of *size* pixels.
+
+    A picture, because Tk can use a font file only after a copy to the folder of the user (ADR-027).
+    Not in ``app.py``: PyInstaller starts that file from a different folder, where the icon is not.
+    """
+    sharp = 3   # for screens with a display scaling
+    font  = ImageFont.truetype(str(DEFAULT_FONT), size * sharp)
+    cube, gap = round(size * 1.2) * sharp, round(size * .4) * sharp
+    first = font.getlength("BOX")
+    image = Image.new("RGBA", (round(cube + gap + first + font.getlength("3D")) + sharp, cube))
+    with Image.open(Path(__file__).with_name("icon.png")) as icon:
+        image.paste(icon.convert("RGBA").resize((cube, cube), Image.Resampling.LANCZOS))
+    paint = ImageDraw.Draw(image)
+    top, bottom = font.getbbox("BOX3D")[1::2]
+    y = (cube - top - bottom) / 2
+    paint.text((cube + gap, y), "BOX", font=font, fill=_ACCENT)
+    paint.text((cube + gap + first, y), "3D", font=font, fill=_ACCENT2)
+    return ctk.CTkImage(image, size=(image.width / sharp, image.height / sharp))
 
 
 class Question(ctk.CTkFrame):

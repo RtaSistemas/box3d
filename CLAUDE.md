@@ -52,7 +52,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `auto_logo()` finds a logo of a profile; `parse_rgb_str()` converts "R,G,B" to a color matrix |
-| `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale); `name_picture()` draws the name with Pillow, because Tk would need an installed font |
+| `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale). In the executable its `__file__` is not in `gui/`: read files from a different module |
 | `gui/constants.py` | All colors of the window, one meaning each (ADR-027): `_ACCENT` only for the main button, what is chosen and the focus; `_OUTLINE` for fields, buttons and menus; `_BORDER` only for lines that separate. No color code in the other modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |

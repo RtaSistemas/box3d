@@ -62,3 +62,8 @@ def test_both_builds_of_the_window_have_the_files_of_the_name():
     assert len(builds) == 2
     for build in builds:
         assert re.search(r"gui/icon\.png[:;]gui", build) and re.search(r"engine/fonts[:;]engine/fonts", build)
+
+
+def test_the_start_file_reads_no_file_beside_itself():
+    """In the executable, ``gui/app.py`` is not in the folder ``gui``."""
+    assert (GUI / "app.py").read_text(encoding="utf-8").count("__file__") == 1   # only the path for the imports
