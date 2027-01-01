@@ -84,6 +84,9 @@ class BatchPanel(ctk.CTkFrame):
     def _place_actions(self, _event: object = None) -> None:
         """Buttons beside the text, or below it when the window is narrow or the text large."""
         scale = ctk.ScalingTracker.get_widget_scaling(self)
+        lines = max(1, round(self.winfo_width() / scale) - 28)   # a text wider than the panel gets a second line
+        if lines != self.head.cget("wraplength"):
+            self.head.configure(wraplength=lines, justify="left")
         text  = max(320 * get_scale() * scale, self.head.winfo_reqwidth() + 22 * scale)
         if self.btn_retry.winfo_manager():
             text += self.btn_retry.winfo_reqwidth()

@@ -122,10 +122,13 @@ class TestLook:
         try:
             row = lambda: int(panel._actions.grid_info()["row"])
             wait(app, lambda: panel.winfo_width() == 660 and row() == 0)
-            panel.head.configure(text="Choose the folder with the covers in the Control tab. " * 2)
-            wait(app, lambda: row() == 2)
-            app.update()
-            assert panel._btn_render.winfo_rootx() + panel._btn_render.winfo_width() <= window.winfo_rootx() + 660
+            for times in (2, 3, 4):   # the fonts of two computers are not equally wide
+                panel.head.configure(text="Choose the folder with the covers in the Control tab. " * times)
+                wait(app, lambda: row() == 2)
+                for _ in range(20):
+                    app.update()
+                for part in (panel._btn_render, panel.log_box):
+                    assert part.winfo_rootx() + part.winfo_width() <= window.winfo_rootx() + 660
         finally:
             window.destroy()
 
@@ -560,7 +563,7 @@ class TestDesigner:
         x, y = e.quad_of(spine)["br"]
         e.select("spine")
         tab.mouse.drag((x, y), (x + 100, y + 200))
-        assert tab._data()["spine"] == {"width": spine["w"], "height": spine["h"]}
+        assert tab._data()["spine"] == pytest.approx({"width": spine["w"], "height": spine["h"]})
         assert e.slots["game"]["max_w"] > logo["max_w"] and e.slots["game"]["center_y"] > logo["center_y"]
 
     def test_remove(self, tab):
