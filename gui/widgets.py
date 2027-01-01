@@ -22,12 +22,14 @@ from tkinter import ttk
 from typing import Any
 
 import customtkinter as ctk
-from PIL import Image, ImageDraw, ImageOps, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageTk
 
 from core.models import ArchivePlan
+from engine.title import DEFAULT_FONT
 
 from .constants import (
-    _ACCENT, _BG, _BORDER, _DIM, _DSN_COLORS, _ERROR, _PANEL, _PANEL2, _TEXT, _WARN, KIND_TITLES,
+    _ACCENT, _ACCENT2, _ACCENT_HOVER, _BG, _BORDER, _DIM, _DRAWN, _DSN_COLORS, _ERROR, _FILL, _ON_ACCENT, _OUTLINE,
+    _PANEL, _PANEL2, _SELECTED, _SWITCH, _TEXT, _WARN, KIND_TITLES,
 )
 from .fonts import F, get_scale, on_scale
 from .jobs import in_background, system_environment
@@ -38,8 +40,8 @@ log = logging.getLogger(__name__)
 
 def button(parent: tk.Misc, text: str, command: Callable[[], object], **options) -> ctk.CTkButton:
     """A button with an outline; *options* override the look."""
-    look = dict(height=28, width=20, corner_radius=6, border_width=1, border_color=_BORDER,
-                fg_color=_PANEL2, hover_color=_BORDER, text_color=_TEXT, font=F(12))
+    look = dict(height=28, width=20, corner_radius=8, border_width=1, border_color=_OUTLINE,
+                fg_color=_PANEL2, hover_color=_FILL, text_color=_TEXT, font=F(12))
     return ctk.CTkButton(parent, text=text, command=command, **(look | options))
 
 
@@ -47,11 +49,11 @@ def section(parent: tk.Misc, title: str) -> ctk.CTkFrame:
     """A title with a card below it.  Returns the card; its ``reason`` tells why it is off."""
     header = ctk.CTkFrame(parent, fg_color="transparent")
     header.pack(fill="x", padx=12, pady=(8, 3))
-    label = ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_DIM, height=20)
+    label = ctk.CTkLabel(header, text=title, font=F(12, "bold"), text_color=_TEXT, height=20)
     label.pack(side="left")
     reason = ctk.CTkLabel(header, text="", font=F(11), text_color=_WARN, height=20)
     reason.pack(side="right")
-    card = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=8)
+    card = ctk.CTkFrame(parent, fg_color=_PANEL2, corner_radius=10)
     card.pack(fill="x", padx=12)
     card.header, card.title, card.reason = header, label, reason
     return card
@@ -78,20 +80,42 @@ def switches(parent: tk.Misc, *items: tuple[str, ctk.BooleanVar]) -> list[ctk.CT
 def switch(parent: tk.Misc, text: str, var: ctk.BooleanVar) -> ctk.CTkSwitch:
     return ctk.CTkSwitch(
         parent, text=text, variable=var, width=30, height=22, switch_width=30, switch_height=16,
-        fg_color=_BORDER, progress_color="#00a9b9", button_color=_TEXT, button_hover_color="#ffffff",
+        fg_color=_FILL, progress_color=_SWITCH, button_color=_TEXT, button_hover_color="#ffffff",
         text_color=_TEXT, font=F(12),
     )
 
 
-class Choice(ctk.CTkSegmentedButton):
+class Segments(ctk.CTkSegmentedButton):
+    """Values side by side.  The chosen one has its own background and a bright text."""
+
+    def __init__(self, parent: tk.Misc, size: int = 12, **options) -> None:
+        look = dict(font=F(size), fg_color=_OUTLINE, border_width=1, corner_radius=8, unselected_color=_BG,
+                    unselected_hover_color=_FILL, selected_color=_SELECTED, selected_hover_color=_SELECTED, text_color=_TEXT)
+        super().__init__(parent, **(look | options))
+
+    def _configure_button_corners_for_index(self, index: int) -> None:
+        """Nothing of the outline in the corners between two values."""
+        self._buttons_dict[self._value_list[index]].configure(background_corner_colors=(self._bg_color,) * 4)
+
+    # CustomTkinter has one color for all the texts.  These two draw a value again after each change.
+    def _select_button_by_value(self, value: str) -> None:
+        super()._select_button_by_value(value)
+        if value in self._buttons_dict:
+            self._buttons_dict[value].configure(text_color=_ACCENT)
+
+    def _unselect_button_by_value(self, value: str) -> None:
+        super()._unselect_button_by_value(value)
+        if value in self._buttons_dict:
+            self._buttons_dict[value].configure(text_color=self._sb_text_color)
+
+
+class Choice(Segments):
     """One of a few values, all visible.  *choices* maps each value of *var* to its name in the window."""
 
     def __init__(self, parent: tk.Misc, var: ctk.StringVar, choices: dict[str, str]) -> None:
         names = {name: value for value, name in choices.items()}
         super().__init__(
-            parent, values=list(names), height=28, font=F(12), fg_color=_BG, unselected_color=_BG,
-            unselected_hover_color=_BORDER, selected_color="#0d5563", selected_hover_color="#0d5563",
-            text_color=_TEXT, dynamic_resizing=False, command=lambda name: var.set(names[name]))
+            parent, values=list(names), height=28, dynamic_resizing=False, command=lambda name: var.set(names[name]))
         self._chosen, self._choices = var, choices
         var.trace_add("write", self.refresh)
         self.refresh()
@@ -103,12 +127,12 @@ class Choice(ctk.CTkSegmentedButton):
 # What fades when a widget is off
 _COLORS: dict[type, tuple[str, ...]] = {
     ctk.CTkLabel:           ("text_color",),
-    ctk.CTkEntry:           ("text_color",),
+    ctk.CTkEntry:           ("text_color", "border_color"),
     ctk.CTkButton:          ("text_color", "border_color"),
     ctk.CTkSwitch:          ("text_color", "progress_color", "button_color"),
     ctk.CTkSlider:          ("progress_color", "button_color"),
-    ctk.CTkComboBox:        ("text_color", "button_color"),
-    ctk.CTkSegmentedButton: ("text_color", "selected_color"),
+    ctk.CTkComboBox:        ("text_color", "button_color", "border_color"),
+    ctk.CTkSegmentedButton: ("text_color", "fg_color"),
 }
 
 
@@ -129,7 +153,7 @@ def set_active(widget: tk.Misc, active: bool) -> None:
 
     Change the colors of a widget only while it is on: the ones of that moment come back.
     """
-    colors = _COLORS.get(type(widget)) or _COLORS.get(type(widget).__base__)
+    colors = next((_COLORS[t] for t in type(widget).__mro__ if t in _COLORS), None)
     before = getattr(widget, "_before_off", None)
     if colors and active and before:
         widget.configure(**before)
@@ -158,7 +182,7 @@ def dropdown(parent: tk.Misc, label: str, var: ctk.StringVar, values: list[str],
     ctk.CTkComboBox(
         frame, variable=var, values=values, width=86, height=26,
         state="normal" if editable else "readonly",
-        fg_color=_BG, button_color=_BORDER, border_color=_BORDER, border_width=1,
+        fg_color=_BG, button_color=_OUTLINE, border_color=_OUTLINE, border_width=1,
         text_color=_TEXT, dropdown_fg_color=_PANEL2, font=F(12),
     ).pack(side="left", fill="x", expand=True)
     return frame
@@ -183,14 +207,14 @@ class ColorField(ctk.CTkFrame):
         self.squares: dict[str, ctk.CTkButton] = {}   # favorite → its button
         self._list = ctk.CTkFrame(self, fg_color="transparent")   # packed only with a favorite in it
         self.swatch = ctk.CTkButton(self, text="", width=132, height=26, corner_radius=4, border_width=1,
-                                    border_color=_BORDER, command=self._choose)
+                                    border_color=_OUTLINE, command=self._choose)
         self.swatch.pack(side="left")   # a button without text does not grow
         self.auto = button(self, "auto", lambda: var.set("auto"), height=22, font=F(11))
         self.auto.pack(side="right", padx=(6, 0))
         self.star = button(self, "", self._toggle_favorite, width=26, height=24)
         self.star.pack(side="right", padx=(6, 0))
         self.entry = ctk.CTkEntry(self, width=78, height=24, justify="center", fg_color=_BG,
-                                  border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+                                  border_color=_OUTLINE, border_width=1, text_color=_TEXT, font=F(12))
         self.entry.pack(side="right", padx=(6, 0))
         self.entry.bind("<KeyRelease>", self._typed)
         var.trace_add("write", self.refresh)
@@ -207,14 +231,14 @@ class ColorField(ctk.CTkFrame):
     def refresh(self, *_) -> None:
         auto, color = self._var.get().strip() in ("", "auto"), self.color
         self.swatch.configure(fg_color=color or _PANEL, hover_color=color or _PANEL)
-        self.auto.configure(border_color=_ACCENT if auto else _BORDER, text_color=_ACCENT if auto else _DIM)
+        self.auto.configure(border_color=_ACCENT if auto else _OUTLINE, text_color=_ACCENT if auto else _DIM)
         if color and self.entry.get().strip().lstrip("#") != color.lstrip("#"):
             self.entry.delete(0, "end")
             self.entry.insert(0, color)
         chosen = color.lower() if color else None
         self.star.configure(image=star_icon(chosen in self.squares), state="normal" if color else "disabled")
         for favorite, square in self.squares.items():
-            square.configure(border_color=_ACCENT if favorite == chosen else _BORDER,
+            square.configure(border_color=_ACCENT if favorite == chosen else _OUTLINE,
                              border_width=2 if favorite == chosen else 1)
 
     def _show_favorites(self, *_) -> None:
@@ -266,14 +290,14 @@ class ValueSlider(ctk.CTkFrame):
 
         ctk.CTkLabel(self, text=label, font=F(12), text_color=_TEXT, width=62, anchor="w").pack(side="left")
         self.entry = ctk.CTkEntry(self, width=48, height=24, justify="center", fg_color=_BG,
-                                  border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+                                  border_color=_OUTLINE, border_width=1, text_color=_TEXT, font=F(12))
         self.entry.pack(side="right", padx=(8, 0))
         if default is not None:
             self._auto = button(self, "auto", lambda: var.set("auto"), height=22, font=F(11))
             self._auto.pack(side="right", padx=(8, 0))
         self.slider = ctk.CTkSlider(
             self, from_=0, to=top, number_of_steps=100 if decimals else int(top), height=14,
-            button_color=_ACCENT, button_hover_color=_TEXT, progress_color=_ACCENT, fg_color=_BORDER,
+            button_color=_ACCENT, button_hover_color=_TEXT, progress_color=_ACCENT, fg_color=_FILL,
             command=self._set,
         )
         self.slider.pack(side="left", fill="x", expand=True)
@@ -289,7 +313,7 @@ class ValueSlider(ctk.CTkFrame):
         auto  = self._default is not None and self._var.get() == "auto"
         value = self._default() if auto else self._number(self._var.get())
         if self._default is not None:
-            self._auto.configure(border_color=_ACCENT if auto else _BORDER,
+            self._auto.configure(border_color=_ACCENT if auto else _OUTLINE,
                                  text_color=_ACCENT if auto else _DIM)
         if value is None:
             return
@@ -379,7 +403,7 @@ def path_row(parent: tk.Misc, label: str, var: ctk.StringVar,
                      (("", show, folder_icon()), ("…", choose, None)))
     for (text, command, icon), gap in ((second, 4), (first, 6)):
         button(line, text, command, width=28, height=26, image=icon).pack(side="right", padx=(gap, 0))
-    entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_BORDER,
+    entry = ctk.CTkEntry(line, textvariable=var, height=26, fg_color=_BG, border_color=_OUTLINE,
                          border_width=1, text_color=_TEXT, font=F(12))
     entry.pack(side="left", fill="x", expand=True)
     # The end of a long path says more than its beginning.
@@ -426,23 +450,19 @@ class CoverList(ctk.CTkFrame):
 
         self._search = ctk.StringVar()
         entry = ctk.CTkEntry(self, height=28, placeholder_text="Search…", fg_color=_BG,
-                             border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+                             border_color=_OUTLINE, border_width=1, text_color=_TEXT, font=F(12))
         entry.pack(fill="x", pady=(0, 4))
         entry.bind("<KeyRelease>", lambda _e: self._search.set(entry.get()))
         self._search.trace_add("write", lambda *_: self._fill())
 
-        self._chips = ctk.CTkSegmentedButton(
-            self, height=24, font=F(11), fg_color=_PANEL, unselected_color=_PANEL2,
-            unselected_hover_color=_BORDER, selected_color="#0d5563", selected_hover_color="#0d5563",
-            text_color=_TEXT, command=self._choose_filter,
-        )
+        self._chips = Segments(self, 11, height=24, command=self._choose_filter)
         self._chips.pack(anchor="w", pady=(0, 4))
 
         # The native themes of Windows and macOS ignore the colours.
         style = ttk.Style(self)
         style.theme_use("default")
         style.layout("Covers.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        style.map("Covers.Treeview", background=[("selected", "#0d3a44")])
+        style.map("Covers.Treeview", background=[("selected", _SELECTED)])
         self._style = style
         self._font  = tkfont.Font(self, family=F(12).cget("family"))
         self._size  = 0
@@ -454,7 +474,7 @@ class CoverList(ctk.CTkFrame):
         self.tree.tag_configure("error", foreground=_ERROR)
         self.tree.tag_configure("warn",  foreground=_WARN)
         bar = ctk.CTkScrollbar(self, command=self.tree.yview, width=14,
-                               button_color=_BORDER, button_hover_color=_DIM)
+                               button_color=_OUTLINE, button_hover_color=_DIM)
         self.tree.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
@@ -681,6 +701,28 @@ def set_icon(window: tk.Tk | tk.Toplevel) -> None:
         window.iconphoto(True, ImageTk.PhotoImage(file=Path(__file__).with_name("icon.png"), master=window))
 
 
+def name_picture(size: int) -> ctk.CTkImage:
+    """
+    The cube and the name of the program, for letters of *size* pixels.
+
+    A picture, because Tk can use a font file only after a copy to the folder of the user (ADR-027).
+    Not in ``app.py``: PyInstaller starts that file from a different folder, where the icon is not.
+    """
+    sharp = 3   # for screens with a display scaling
+    font  = ImageFont.truetype(str(DEFAULT_FONT), size * sharp)
+    cube, gap = round(size * 1.2) * sharp, round(size * .4) * sharp
+    first = font.getlength("BOX")
+    image = Image.new("RGBA", (round(cube + gap + first + font.getlength("3D")) + sharp, cube))
+    with Image.open(Path(__file__).with_name("icon.png")) as icon:
+        image.paste(icon.convert("RGBA").resize((cube, cube), Image.Resampling.LANCZOS))
+    paint = ImageDraw.Draw(image)
+    top, bottom = font.getbbox("BOX3D")[1::2]
+    y = (cube - top - bottom) / 2
+    paint.text((cube + gap, y), "BOX", font=font, fill=_ACCENT)
+    paint.text((cube + gap + first, y), "3D", font=font, fill=_ACCENT2)
+    return ctk.CTkImage(image, size=(image.width / sharp, image.height / sharp))
+
+
 class Question(ctk.CTkFrame):
     """A question over the window.  ``answer()`` waits for the click; ``None``: cancel."""
 
@@ -721,7 +763,7 @@ class SaveQuestion(Question):
         line = ctk.CTkFrame(self, fg_color="transparent")
         line.pack(anchor="e", padx=28, pady=(24, 22))
         for text, value in (("Don't save", False), ("Cancel", None), ("Save", True)):
-            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
+            look = {"fg_color": _ACCENT, "text_color": _ON_ACCENT, "hover_color": _ACCENT_HOVER} if value else {}
             self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
             self.buttons[text].pack(side="left", padx=(8, 0))
         self._key("<Return>", True)
@@ -739,7 +781,7 @@ class ReplaceQuestion(Question):
         self.buttons["Replace"] = button(line, "Replace the files", lambda: self._close(True), height=30,
                                          text_color=_ERROR)
         self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
-                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+                                         fg_color=_ACCENT, text_color=_ON_ACCENT, hover_color=_ACCENT_HOVER)
         for choice in self.buttons.values():
             choice.pack(side="left", padx=(8, 0))
         self._key("<Return>", None)
@@ -785,7 +827,7 @@ class ArchiveQuestion(Question):
         self.buttons["Archive"] = button(line, "Archive and delete", lambda: self._close(True), height=30,
                                          text_color=_ERROR)
         self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
-                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+                                         fg_color=_ACCENT, text_color=_ON_ACCENT, hover_color=_ACCENT_HOVER)
         for choice in self.buttons.values():
             choice.pack(side="left", padx=(8, 0))
         self._key("<Return>", None)
@@ -801,7 +843,7 @@ class MenuQuestion(Question):
         line = ctk.CTkFrame(self, fg_color="transparent")
         line.pack(anchor="e", padx=28, pady=(24, 22))
         for text, value in (("No", False), ("Add", True)):
-            look = {"fg_color": _ACCENT, "text_color": "#000000", "hover_color": "#00c4d6"} if value else {}
+            look = {"fg_color": _ACCENT, "text_color": _ON_ACCENT, "hover_color": _ACCENT_HOVER} if value else {}
             self.buttons[text] = button(line, text, lambda v=value: self._close(v), height=30, **look)
             self.buttons[text].pack(side="left", padx=(8, 0))
         self._key("<Return>", True)
@@ -819,8 +861,8 @@ class TypeQuestion(Question):
                              ("disc", "Only a cover: the disc.\nThe logos are on the disc.")):
             self.buttons[kind] = ctk.CTkButton(
                 line, text=f"{KIND_TITLES[kind]}\n\n{pieces}", image=fitted(_type_picture(kind), 120, 120), compound="top",
-                width=210, height=230, corner_radius=8, fg_color=_PANEL, hover_color=_BORDER, border_width=1,
-                border_color=_BORDER, text_color=_TEXT, font=F(12), command=lambda k=kind: self._close(k))
+                width=210, height=230, corner_radius=8, fg_color=_PANEL, hover_color=_FILL, border_width=1,
+                border_color=_OUTLINE, text_color=_TEXT, font=F(12), command=lambda k=kind: self._close(k))
             self.buttons[kind].pack(side="left", padx=6)
         self.buttons["Cancel"] = button(self, "Cancel", lambda: self._close(None), height=30)
         self.buttons["Cancel"].pack(anchor="e", padx=28, pady=(18, 22))
@@ -830,7 +872,7 @@ def _type_picture(kind: str) -> Image.Image:
     """The pieces of a type, in the colors of the drawing."""
     image = Image.new("RGBA", (480, 480))
     paint = ImageDraw.Draw(image)
-    body, line = "#3a4256", {"outline": _TEXT, "width": 8}
+    body, line = _DRAWN, {"outline": _TEXT, "width": 8}
     cover, spine, logo = (_DSN_COLORS[k] for k in ("cover", "spine", "slot"))
     if kind == "box":
         paint.polygon([(150, 30), (400, 80), (400, 400), (150, 450)], fill=cover, **line)

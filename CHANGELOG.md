@@ -7,6 +7,17 @@ The entries for version 3.0.7RC and older keep their initial text.
 
 ## [Unreleased]
 
+### Changed
+- **New look of the window.** The top bar shows the icon and the name of the program. The open tab has a cyan line below it.
+  All functions are in the same position.
+- The outlines of fields, buttons and menus are easier to see. The texts are brighter.
+- **Save** in the **Designer** tab is a filled button, because it is the main action there.
+- The status has an icon and normal letters, for example **Ready** in place of **READY**.
+- New picture at the top of the README.
+
+### Fixed
+- In a small window, a long text could push **Start render** out of the panel. The buttons now go below the text.
+
 ---
 
 ## [3.3.0] — 2026-12

@@ -128,7 +128,7 @@ Start `box3d-gui`. The window has four tabs:
 | 6. Options | All options of the box, of the cartridge or of the disc |
 
 At the top of the window, **A-** and **A+** change the size of the text, from 80 % to 150 %. The text beside them
-shows the status, for example **READY** or **DONE (ERRORS)**.
+shows the status, for example **Ready** or **Done, with errors**.
 box3d keeps your folders and your options for the next start.
 
 ### The application menu on Linux

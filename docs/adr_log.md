@@ -31,6 +31,7 @@ Each record tells you the problem, the decision and the result.
 | [024](#adr-024-archive-a-subfolder-and-delete-only-what-is-safe) | Archive a subfolder, and delete only what is safe | In use |
 | [025](#adr-025-the-usual-shapes-of-a-cover-are-numbers) | The usual shapes of a cover are numbers | In use |
 | [026](#adr-026-box3d-can-replace-the-images-of-the-user) | box3d can replace the images of the user | In use |
+| [027](#adr-027-one-look-for-box3d-emupipeline-and-esth) | One look for box3d, EmuPipeline and ESTh | In use |
 
 ---
 
@@ -562,3 +563,31 @@ different program, and sometimes cut the same border off all of them.
 
 - `plan_prepare()` and `prepare_images()` are in `core/pipeline.py`. The window and the command line use the same functions.
 - A converted file keeps the date of the old one. Thus `--skip-existing` does not make the boxes again. After a crop, it does.
+
+---
+
+## ADR-027: One look for box3d, EmuPipeline and ESTh
+
+**Date:** 2027-01
+
+**Problem.** The same users have three programs: EmuPipeline prepares the library, box3d makes the art, and ESTh draws the
+theme of ES-DE. Each one had its own colors. In box3d, the outline of a field had a contrast of 1.3:1 with the card below it.
+WCAG asks for 3:1. Cyan was the color of titles, of the open tab and of buttons, thus it did not show what to do.
+
+**Decision.**
+
+- The three programs use the same colors, and each color has one meaning. Cyan is the main action, what is chosen and the
+  focus. Red is an error, and what changes or deletes files. Amber shows that something is missing, and green a good end.
+  Magenta is only in the name of the program.
+- `_BORDER` is only for lines that separate. Fields, buttons and menus use `_OUTLINE`.
+- All colors are in `gui/constants.py`. `tests/test_colors.py` measures their contrast and finds a color in a different module.
+- A status always has an icon and a text, because some users cannot tell the colors apart.
+- **The name in the top bar is a picture.** Tk can use a font file only when the font is installed. On Linux, CustomTkinter
+  copies the file to `~/.fonts`, and box3d does not write there without a question
+  ([ADR-023](#adr-023-box3d-adds-itself-to-the-linux-menu-after-a-question)). Pillow draws the name from the font in `engine/fonts/`.
+- All other texts keep the font of the system, for the same reason.
+
+**Result.**
+
+- No function of the window changed its position or its name.
+- The videos in `docs/videos/` still show the old look.

@@ -52,8 +52,8 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `cli/diagnostics.py` | `imagemagick_error()` usability check and startup diagnostic report (one file, replaced on each start) |
 | `cli/imagemagick.py` | `ensure_imagemagick()` — downloads the pinned AppImage (SHA-256 checked) to `data/tools/` when the library is missing; must run before `core.pipeline` or `engine` is imported |
 | `cli/utils.py` | `auto_logo()` finds a logo of a profile; `parse_rgb_str()` converts "R,G,B" to a color matrix |
-| `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale) |
-| `gui/constants.py` | Shared colour palette used by all GUI modules |
+| `gui/app.py` | Optional CustomTkinter desktop GUI — thin shell (header + inline tab nav + font scale). In the executable its `__file__` is not in `gui/`: read files from a different module |
+| `gui/constants.py` | All colors of the window, one meaning each (ADR-027): `_ACCENT` only for the main button, what is chosen and the focus; `_OUTLINE` for fields, buttons and menus; `_BORDER` only for lines that separate. No color code in the other modules |
 | `gui/fonts.py` | Font scale registry — `init_scale()`, `set_scale()`, `step_up/down()`, `F()` factory, `on_scale()` |
 | `gui/config.py` | GUI config persistence (`data/gui_config.json`) — `load_config()`, `save_config()` |
 | `gui/menu_entry.py` | Linux: `.desktop` file and icon in the application menu, only after `MenuQuestion` (ADR-023). `WM_CLASS` must stay the class of the window. The icon is `gui/icon.png`; `gui/icon.ico` for Windows |
@@ -66,7 +66,7 @@ The desktop GUI (`gui/`) sits alongside this stack and calls into `core/` direct
 | `gui/prepare_question.py` | `PrepareQuestion` — folder, WebP and the frame of the crop; `odd_ones_first()` sorts the images to look at |
 | `gui/jobs.py` | `in_background()` — runs work in a thread and hands the answer back to the window |
 | `gui/profile_picker.py` | `ProfilePicker` — pictures of the profiles of one type (Control) or of all types in groups (Designer) |
-| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion`, `ArchiveQuestion` and small helpers |
+| `gui/widgets.py` | Widgets of the tabs: `CoverList`, `PreviewPane`, `ValueSlider`, `Segments`, `Choice`, `set_active()`, `SaveQuestion`, `TypeQuestion`, `ReplaceQuestion`, `ArchiveQuestion` and small helpers |
 | `gui/designer_tab.py` | Designer Pro tab: profile editor beside the finished box. All that can be edited is one `_state()`; undo and "not saved" compare states |
 | `gui/designer_engine.py` | Pure canvas interaction engine (zoom/pan, quad/handle drag, hit-testing, selected corner with magnifier, `grouped` (only in the window, never in the profile): `_follow()` moves cover and spine together; call it after each change of a quad; logo spaces in perspective: on the spine, or on the cover when there is no spine) |
 
@@ -179,6 +179,9 @@ pytest tests/test_prepare.py -v
 
 # Documents: every option is described, links and pictures exist
 pytest tests/test_docs.py -v
+
+# Colors of the window: contrast, and no color outside gui/constants.py
+pytest tests/test_colors.py -v
 
 # GUI tests: need the [gui] extra and a display (skipped without them)
 xvfb-run -a pytest tests/test_gui.py -v

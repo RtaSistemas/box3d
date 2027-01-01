@@ -17,7 +17,9 @@ from PIL import Image, ImageDraw, ImageOps, ImageTk
 from core.models import Crop, PrepareOptions, PreparePlan
 from core.pipeline import plan_prepare
 
-from .constants import _ACCENT, _BG, _BORDER, _DIM, _ERROR, _PANEL, _TEXT, _WARN
+from .constants import (
+    _ACCENT, _ACCENT_HOVER, _BG, _DIM, _EMPTY, _ERROR, _ON_ACCENT, _OUTLINE, _PANEL, _TEXT, _WARN,
+)
 from .fonts import F
 from .jobs import in_background
 from .widgets import Choice, Question, button, megabytes, set_active, switch
@@ -86,7 +88,7 @@ class PrepareQuestion(Question):
         line.pack(anchor="e", padx=28, pady=(16, 22))
         self.buttons["Prepare"] = button(line, "Prepare", self._accept, height=30, text_color=_ERROR)
         self.buttons["Cancel"]  = button(line, "Cancel", lambda: self._close(None), height=30,
-                                         fg_color=_ACCENT, text_color="#000000", hover_color="#00c4d6")
+                                         fg_color=_ACCENT, text_color=_ON_ACCENT, hover_color=_ACCENT_HOVER)
         for choice in self.buttons.values():
             choice.pack(side="left", padx=(8, 0))
         self._key("<Return>", None)
@@ -102,7 +104,7 @@ class PrepareQuestion(Question):
 
     def _build_options(self, left: ctk.CTkFrame) -> None:
         def title(text: str) -> None:
-            ctk.CTkLabel(left, text=text, font=F(12, "bold"), text_color=_DIM, height=20).pack(anchor="w", pady=(0, 4))
+            ctk.CTkLabel(left, text=text, font=F(12, "bold"), text_color=_TEXT, height=20).pack(anchor="w", pady=(0, 4))
 
         title("Folder")
         Choice(left, self._folder, {name: name for name in self._folders}).pack(fill="x")
@@ -124,7 +126,7 @@ class PrepareQuestion(Question):
             ctk.CTkLabel(self._fields, text=side.capitalize(), font=F(12), text_color=_DIM, width=48,
                          anchor="w").grid(column=i % 2 * 3, **place)
             field = ctk.CTkEntry(self._fields, textvariable=self._sides[side], width=52, height=26, justify="center",
-                                 fg_color=_BG, border_color=_BORDER, border_width=1, text_color=_TEXT, font=F(12))
+                                 fg_color=_BG, border_color=_OUTLINE, border_width=1, text_color=_TEXT, font=F(12))
             field.grid(column=i % 2 * 3 + 1, **place)
             field.bind("<Escape>", lambda _e: self._close(None))   # it has the focus now, not the question
             ctk.CTkLabel(self._fields, text="%", font=F(12), text_color=_DIM, width=26).grid(column=i % 2 * 3 + 2, **place)
@@ -203,7 +205,7 @@ class PrepareQuestion(Question):
                     self._size = img.size[::-1] if turned else img.size
                 # A small logo grows too: the frame must be easy to put in the correct place.
                 small = ImageOps.contain(whole, _SPACE)
-                self._small = Image.new("RGB", small.size, "#5a6070")
+                self._small = Image.new("RGB", small.size, _EMPTY)
                 self._small.paste(small, mask=small.getchannel("A"))
             except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 pass   # it is gone or damaged: the other images can still be seen

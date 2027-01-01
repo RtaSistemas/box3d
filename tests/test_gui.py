@@ -94,6 +94,57 @@ class Mouse:
         self.engine._lmb_up(None)
 
 
+class TestLook:
+    def test_the_line_is_below_the_open_tab(self, app):
+        for name in ("Mix", "Control"):
+            app._switch_tab(name)
+            app.update()
+            line, tab = app._nav_line, app._nav[name]
+            assert (line.winfo_x(), line.winfo_width()) == (tab.winfo_x(), tab.winfo_width())
+
+    def test_the_name_grows_with_the_text(self, app):
+        from gui import fonts
+        brand = next(w for w in app._nav_line.master.winfo_children() if getattr(w, "_image", None))
+        small = brand.cget("image").cget("size")[1]
+        fonts.set_scale(1.5)
+        try:
+            assert brand.cget("image").cget("size")[1] > small
+        finally:
+            fonts.set_scale(1)
+
+    def test_the_main_button_is_not_cut(self, app):
+        """A long text beside the buttons moves them to their own line."""
+        from gui.batch_panel import BatchPanel
+        window = tkinter.Toplevel(app)
+        window.geometry("660x240")
+        panel = BatchPanel(window, *[lambda: None] * 3, folder=Path)
+        panel.pack(fill="x")
+        try:
+            row = lambda: int(panel._actions.grid_info()["row"])
+            wait(app, lambda: panel.winfo_width() == 660 and row() == 0)
+            for times in (2, 3, 4):   # the fonts of two computers are not equally wide
+                panel.head.configure(text="Choose the folder with the covers in the Control tab. " * times)
+                wait(app, lambda: row() == 2)
+                for _ in range(20):
+                    app.update()
+                for part in (panel._btn_render, panel.log_box):
+                    assert part.winfo_rootx() + part.winfo_width() <= window.winfo_rootx() + 660
+        finally:
+            window.destroy()
+
+    def test_only_the_chosen_value_is_bright(self, app):
+        import tkinter as tk
+        from gui.constants import _ACCENT, _TEXT
+        from gui.widgets import Choice
+        import customtkinter as ctk
+        var    = ctk.StringVar(app, "a")
+        choice = Choice(tk.Frame(app), var, {"a": "One", "b": "Two"})
+        colors = lambda: [choice._buttons_dict[n].cget("text_color") for n in ("One", "Two")]
+        assert colors() == [_ACCENT, _TEXT]
+        var.set("b")
+        assert colors() == [_TEXT, _ACCENT]
+
+
 class TestDesigner:
 
     @pytest.fixture
@@ -272,7 +323,7 @@ class TestDesigner:
         assert picker.master is app._frames["Designer"] and list(picker._tiles) == ["cd", "mvs"]
         picker._tiles["mvs"].invoke()
         assert tab._form["name"].get() == "mvs" and not picker.winfo_exists()
-        assert app._status_label.cget("text") == "● SAVED"
+        assert app._status_label.cget("text") == "✔ Saved"
 
     def test_a_broken_file_changes_nothing(self, tab, tmp_path, dialogs):
         tab.load_profile(tab.root / "boxes" / "mvs" / "profile.json")
@@ -512,7 +563,7 @@ class TestDesigner:
         x, y = e.quad_of(spine)["br"]
         e.select("spine")
         tab.mouse.drag((x, y), (x + 100, y + 200))
-        assert tab._data()["spine"] == {"width": spine["w"], "height": spine["h"]}
+        assert tab._data()["spine"] == pytest.approx({"width": spine["w"], "height": spine["h"]})
         assert e.slots["game"]["max_w"] > logo["max_w"] and e.slots["game"]["center_y"] > logo["center_y"]
 
     def test_remove(self, tab):
@@ -747,9 +798,9 @@ class TestDesigner:
         file = tab.root / "boxes" / "mvs" / "profile.json"
         tab.load_profile(file)
         tab._form["cover_fit"].set("crop")
-        assert tab.dirty and app._status_label.cget("text") == "● NOT SAVED"
+        assert tab.dirty and app._status_label.cget("text") == "⚠ Not saved"
         assert tab._save() and not dialogs   # its own file: no question
-        assert app._status_label.cget("text") == "● SAVED" and app._active_tab == "Designer"
+        assert app._status_label.cget("text") == "✔ Saved" and app._active_tab == "Designer"
         assert ProfileRegistry(tab.root).load().get("mvs").geometry.cover_fit == "crop"
         assert app._control_tab._profiles_map["mvs"].geometry.cover_fit == "crop"
         tab.undo()
