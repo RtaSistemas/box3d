@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**box3d** (v3.3.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
+**box3d** (v3.4.0) is a Python CLI application that renders photorealistic 3D box art from flat game cover images. It warps front cover + spine images onto box templates using perspective transforms, composites them with RGBA templates, and outputs WebP/PNG files.
 
 - **Language:** Python 3.11+
 - **Runtime dependencies:** `Wand >= 0.6.13` + the ImageMagick library (6.9 or 7)
